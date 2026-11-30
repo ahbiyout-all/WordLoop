@@ -64,16 +64,28 @@ import {
   rewardQuickFoodQuiz,
   startPetStudyBoost,
   syncPetHungerOverTime,
+  syncWeatherMoodLog,
   togglePetSound,
   unlockOrEquipRoom,
   unlockOrToggleCostume,
 } from '../services/petCompanionService';
+import {
+  PetWeatherData,
+  PetWeatherSearchResult,
+  PetWeatherSyncPrefs,
+  getWeatherEnvironmentMeta,
+  loadCachedWeather,
+  loadWeatherPrefs,
+  saveWeatherPrefs,
+  syncLocalWeather,
+} from '../services/petWeatherService';
 import { PET_ROOM_IMAGES, PetCompanionVisual } from './PetCompanionVisual';
 import { PetMoodTrendChart } from './PetMoodTrendChart';
 import { EvolutionOverlayPhase, PetEvolutionOverlay } from './PetEvolutionOverlay';
 import { PetFoodQuizOverlay, PetFoodQuizResult } from './PetFoodQuizOverlay';
 import { PetEvolutionPokedex } from './PetEvolutionPokedex';
 import { PetRecentMoodLogs } from './PetRecentMoodLogs';
+import { PetWeatherSyncCard } from './PetWeatherSyncCard';
 
 interface PetSanctuaryModalProps {
   isOpen: boolean;
@@ -111,6 +123,10 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
   const sentimentTimerRef = useRef<number | null>(null);
   const evolveAnimTimerRef = useRef<number | null>(null);
   const speakTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const reactionTimerRef = useRef<number | null>(null);
+  const petStateRef = useRef<PetCompanionState>(petState);
+  petStateRef.current = petState;
   const [tappedSpeech, setTappedSpeech] = useState<PetSpokenPhrase | null>(null);
   const [evolutionOverlay, setEvolutionOverlay] = useState<{
     isOpen: boolean;
@@ -122,6 +138,10 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
   const [isEditingName, setIsEditingName] = useState<boolean>(false);
   const [nameInput, setNameInput] = useState<string>(petState.name);
   const [showFoodQuiz, setShowFoodQuiz] = useState<boolean>(false);
+  const [weatherPrefs, setWeatherPrefs] = useState<PetWeatherSyncPrefs>(() => loadWeatherPrefs());
+  const [weather, setWeather] = useState<PetWeatherData | null>(() => loadCachedWeather(true));
+  const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
+  const [weatherError, setWeatherError] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -133,6 +153,12 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
       }
       if (speakTimerRef.current !== null) {
         window.clearTimeout(speakTimerRef.current);
+      }
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      if (reactionTimerRef.current !== null) {
+        window.clearTimeout(reactionTimerRef.current);
       }
     };
   }, []);
@@ -188,8 +214,40 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
     return () => window.removeEventListener(PET_UPDATED_EVENT, onUpdated);
   }, [isOpen]);
 
+  const runWeatherSync = async (options?: { forceRefresh?: boolean; allowBrowserGeo?: boolean }) => {
+    const prefs = loadWeatherPrefs();
+    setWeatherPrefs(prefs);
+    if (!prefs.enabled) {
+      setWeatherError(null);
+      return;
+    }
+    setWeatherLoading(true);
+    setWeatherError(null);
+    try {
+      const res = await syncLocalWeather({
+        forceRefresh: options?.forceRefresh,
+        allowBrowserGeo: options?.allowBrowserGeo,
+      });
+      if (res.weather) {
+        setWeather(res.weather);
+        const logged = syncWeatherMoodLog(res.weather);
+        setPetState(logged);
+      }
+      if (res.error) {
+        setWeatherError(res.error);
+      }
+    } finally {
+      setWeatherLoading(false);
+    }
+  };
+
   useEffect(() => {
     if (!isOpen) return;
+    const currentPrefs = loadWeatherPrefs();
+    setWeatherPrefs(currentPrefs);
+    if (currentPrefs.enabled) {
+      void runWeatherSync({ forceRefresh: false, allowBrowserGeo: true });
+    }
     const hungerIntervalId = window.setInterval(() => {
       const synced = syncPetHungerOverTime(Date.now());
       setPetState((prev) => (prev.fullness !== synced.fullness ? synced : prev));
@@ -197,19 +255,26 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
     return () => window.clearInterval(hungerIntervalId);
   }, [isOpen]);
 
+  const boostEndsAt = petState.studyBoost?.endsAt ?? null;
+
   useEffect(() => {
-    if (!isOpen || !petState.studyBoost) return;
+    if (!isOpen || !boostEndsAt) return;
     const id = window.setInterval(() => {
       const now = Date.now();
       setBoostNowMs(now);
-      const status = getStudyBoostStatus(petState, now);
+      const status = getStudyBoostStatus(petStateRef.current, now);
       if (status.isReadyToComplete) {
         const done = completePetStudyBoost(now);
         if (done.completed) {
           setPetState(done.state);
           setSentimentBurstKey((k) => k + 1);
           setIsSentimentReacting(true);
-          window.setTimeout(() => setIsSentimentReacting(false), 720);
+          if (sentimentTimerRef.current !== null) {
+            window.clearTimeout(sentimentTimerRef.current);
+          }
+          sentimentTimerRef.current = window.setTimeout(() => {
+            setIsSentimentReacting(false);
+          }, 720);
           try {
             confettiService.fireSideCannons();
             confettiService.fireGoldenStars();
@@ -219,7 +284,7 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isOpen, petState]);
+  }, [isOpen, boostEndsAt]);
 
   const boostStatus = useMemo(
     () => getStudyBoostStatus(petState, boostNowMs),
@@ -234,6 +299,7 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
       }),
     [petState, masteredCount, userProfile?.streakDays]
   );
+  const activeWeather = weatherPrefs.enabled ? weather : null;
   const moodInfo = useMemo(() => getPetMood(petState), [petState]);
   const moodTrend = useMemo(
     () =>
@@ -244,8 +310,9 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
         dueCount,
         masteredCount,
         streakDays: userProfile?.streakDays || 1,
+        weather: activeWeather,
       }),
-    [petState, history, vocabList, dueCount, masteredCount, userProfile?.streakDays]
+    [petState, history, vocabList, dueCount, masteredCount, userProfile?.streakDays, activeWeather]
   );
   const recentMoodLogs = useMemo(
     () =>
@@ -267,9 +334,10 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
       masteredCount,
       streakDays: userProfile?.streakDays || 1,
       nowMs: boostNowMs,
+      weather: activeWeather,
     });
-    return deriveSentimentFromConsistency(moodTrend, live);
-  }, [petState, moodTrend, dueCount, masteredCount, userProfile?.streakDays, boostNowMs]);
+    return deriveSentimentFromConsistency(moodTrend, live, activeWeather);
+  }, [petState, moodTrend, dueCount, masteredCount, userProfile?.streakDays, boostNowMs, activeWeather]);
   const todayStr = getLocalDateString();
   const canClaimDailySupply = petState.lastDailySupplyDate !== todayStr;
 
@@ -289,22 +357,29 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
         masteredCount,
         featuredWord,
         seedOffset: dialogueSeed,
+        weather: activeWeather,
       }),
-    [petState, dueCount, userProfile?.streakDays, masteredCount, featuredWord, dialogueSeed]
+    [petState, dueCount, userProfile?.streakDays, masteredCount, featuredWord, dialogueSeed, activeWeather]
   );
 
   if (!isOpen) return null;
 
   const showToast = (msg: string) => {
     setFeedbackMsg(msg);
-    setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
       setFeedbackMsg((prev) => (prev === msg ? null : prev));
     }, 3600);
   };
 
   const triggerReaction = () => {
     setReactionBurst(true);
-    setTimeout(() => setReactionBurst(false), 260);
+    if (reactionTimerRef.current !== null) {
+      window.clearTimeout(reactionTimerRef.current);
+    }
+    reactionTimerRef.current = window.setTimeout(() => setReactionBurst(false), 260);
   };
 
   const triggerSentimentReaction = () => {
@@ -485,6 +560,73 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
     showToast(res.message);
   };
 
+  const handleSyncAutoLocation = async () => {
+    const nextPrefs = saveWeatherPrefs({
+      ...weatherPrefs,
+      enabled: true,
+      mode: 'auto',
+      manualLocation: null,
+    });
+    setWeatherPrefs(nextPrefs);
+    setWeatherLoading(true);
+    setWeatherError(null);
+    try {
+      const res = await syncLocalWeather({ forceRefresh: true, allowBrowserGeo: true });
+      if (res.weather) {
+        setWeather(res.weather);
+        setPetState(syncWeatherMoodLog(res.weather));
+        const meta = getWeatherEnvironmentMeta(res.weather);
+        showToast(
+          `${meta.emoji} ${res.weather.locationName} 날씨(${res.weather.temperatureC}°C · ${res.weather.conditionLabelKo}) 동기화! ${meta.propLabelKo} 적용됨`
+        );
+      }
+      if (res.error) setWeatherError(res.error);
+    } finally {
+      setWeatherLoading(false);
+    }
+  };
+
+  const handleSelectManualLocation = async (loc: PetWeatherSearchResult) => {
+    const nextPrefs = saveWeatherPrefs({
+      enabled: true,
+      mode: 'manual',
+      manualLocation: {
+        label: loc.label || loc.name,
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+      },
+    });
+    setWeatherPrefs(nextPrefs);
+    setWeatherLoading(true);
+    setWeatherError(null);
+    try {
+      const res = await syncLocalWeather({ forceRefresh: true, allowBrowserGeo: false });
+      if (res.weather) {
+        setWeather(res.weather);
+        setPetState(syncWeatherMoodLog(res.weather));
+        const meta = getWeatherEnvironmentMeta(res.weather);
+        showToast(
+          `${meta.emoji} ${res.weather.locationName} 실시간 날씨(${res.weather.temperatureC}°C · ${res.weather.conditionLabelKo})로 환경이 변경되었어요!`
+        );
+      }
+      if (res.error) setWeatherError(res.error);
+    } finally {
+      setWeatherLoading(false);
+    }
+  };
+
+  const handleToggleWeatherSync = () => {
+    const nextEnabled = !weatherPrefs.enabled;
+    const nextPrefs = saveWeatherPrefs({ ...weatherPrefs, enabled: nextEnabled });
+    setWeatherPrefs(nextPrefs);
+    if (nextEnabled) {
+      void runWeatherSync({ forceRefresh: false, allowBrowserGeo: true });
+      showToast('실시간 날씨 연동을 켰어요! 지역 기상에 맞춰 펫 환경이 변합니다.');
+    } else {
+      showToast('실시간 날씨 연동을 잠시 껐어요.');
+    }
+  };
+
   const currentRoom = PET_ROOMS.find((r) => r.id === petState.equippedRoom) || PET_ROOMS[0];
 
   return (
@@ -642,6 +784,7 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
                 sentiment={sentiment}
                 isSentimentReacting={isSentimentReacting}
                 sentimentBurstKey={sentimentBurstKey}
+                weather={activeWeather}
                 onTapPet={handleTapPet}
                 onTapSentiment={handleTapSentiment}
               />
@@ -710,6 +853,17 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
                   </p>
                 )}
               </div>
+
+              {/* Real-World Weather Sync Card */}
+              <PetWeatherSyncCard
+                weather={weather}
+                prefs={weatherPrefs}
+                isLoading={weatherLoading}
+                errorMsg={weatherError}
+                onSyncAutoLocation={handleSyncAutoLocation}
+                onSelectManualLocation={handleSelectManualLocation}
+                onToggleEnabled={handleToggleWeatherSync}
+              />
 
               {/* Evolution CTA (When EXP Threshold Reached) */}
               {evoStatus.isReadyToEvolve && evoStatus.nextStage && (

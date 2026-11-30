@@ -2,7 +2,72 @@
 
 ---
 
-## 🚀 Version 4.9.0 (최신 업데이트)
+## 🚀 Version 4.12.1 (최신 업데이트)
+
+### 🛠️ 3차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 소프트 로테이션 3티어 분리 · 복구 동기화 & 폴링/스트림 안정화 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts`)
+- **⚖️ 소프트 로테이션 3티어 분리 (`healthy → degraded → cooldown`) & 복구 메타데이터 정리**:
+  - `selectWeightedProviders()` 내 `softWeightedDraw()`가 정상 가용 엔진(`healthy`, 비쿨다운) 내에서만 우선 확률 추첨을 수행하고 주의(`degraded`) 및 429 쿨다운 엔진을 후순위 티어로 분리해, 쿨다운/장애 엔진이 1순위로 선정되지 않도록 교정했습니다.
+  - 격리되었던 엔진이 자동·수동으로 복구될 때 대체 승격 엔진에 남아 있던 `replacedFromProviderId` 참조를 함께 초기화하고 `quarantineAndAutoReplace()`에도 `syncProviderComputedMetrics()`를 적용했습니다.
+- **⏱️ 모달 폴링 부하 최적화 · 저장 타이머 정리 & 서버 레이트리밋·스트림 가드**:
+  - `fetchFreeAiRegistryStatus(silent)` 및 `ApiKeyModal` 6초(백그라운드 탭 일시 정지) 폴링으로 이중 렌더링을 제거하고 `savedTimerRef` 언마운트 정리를 추가했습니다.
+  - `server.ts`의 읽기 전용 상태/로그 조회(`GET /api/free-ai/status|logs`)를 독립 Rate-Limit 버킷으로 분리하고, `/api/download/apk` 읽기 스트림의 `error`/`close` 리소스 해제 가드를 추가했습니다.
+
+---
+
+## 🚀 Version 4.12.0
+
+### ⚖️ 무료 AI 소프트 로테이션 가중치 조정 · 실시간 상태판 동기화 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `FreeAiStatusDashboard.tsx`, `ApiKeyModal.tsx`)
+- **🎯 호출 실패율 0% 근접 엔진 소프트 가중치 우대 (`computeSoftReliabilityAdjustment`, `computeProviderRotationWeight`)**:
+  - 라플라스 스무딩 기반 신뢰도(`reliabilityScore`)를 도입해 잔여 한도(`48%`)·응답 속도(`27%`)·신뢰도(`25%`)를 통합 산정하고, 호출 실패율이 `3%` 이하(0% 무장애 근접)인 검증된 엔진에 최대 **`+16점`**의 소프트 우대 보정을 부여합니다.
+  - 반면 실패율이 높아지거나 연속 실패가 누적되는 엔진은 급격한 차단 전 단계에서 최대 **`-35점`**까지 부드럽게 감쇠해 오탐·순간 지터에 따른 불필요한 요동을 줄였습니다.
+- **🎲 소프트 확률적 가중치 샘플링 (`selectWeightedProviders`)**:
+  - `weight^1.4` 기반 가중 비복원 추출과 황금비(`0.61803398875`) 기반 회전 커서 위상을 결합해 무장애·고신뢰 엔진이 우선 배정되면서도 안정적인 부하 분산을 유지합니다.
+- **📊 실시간 상태판 확장 & 4초 라이브 폴링 (`FreeAiStatusDashboard.tsx`, `ApiKeyModal.tsx`)**:
+  - Recharts 분포 차트에 **`로테이션 가중치`** 메트릭 탭을 추가하고(무장애 우대 엔진 에메랄드 강조), 상단 KPI에 **`호출 실패율 · 우대`**, 각 엔진 행에 **`· 무장애 우대 +N` 배지 · `실패율 %` · 소프트 보정 폭**을 추가했습니다.
+  - AI 설정 모달이 열려 있는 동안 **4초 주기**로 서버 텔레메트리와 가중치를 자동 동기화합니다.
+
+---
+
+## 🚀 Version 4.11.0
+
+### 📜 무료 AI 자동 로테이션 · 예비 풀 교체 시스템 로그 (최근 30건) 전용 탭 (`FreeAiSystemLogsTab.tsx`, `freeAiRegistryCore.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts`)
+- **🔄 자동 로테이션 & 장애 대체 전환 추적 고도화 (`weighted_rotated` · `failover_rotated`)**:
+  - 기존 예비 풀 교체(`auto_replaced`)·429 분산·일일 점검 로그에 더해, 사용량·속도 가중치에 따른 엔진 전환(`weighted_rotated`) 및 호출 실패 시 예비/폴백 엔진 전환(`failover_rotated`)까지 이전 엔진 → 대체 엔진 메타데이터(`previousProviderId`, `replacementProviderId`, 사유, 지연시간, 잔여 비율)와 함께 자동 기록합니다.
+- **🧭 AI 설정 모달 `[시스템 로그 (최근 30건)]` 탭 신설 (`FreeAiSystemLogsTab.tsx`, `ApiKeyModal.tsx`)**:
+  - AI 설정 모달에 전용 **시스템 로그 탭**을 추가하여 최근 30건 이력을 `전체`, `예비 풀 교체`, `로테이션·대체`, `점검·복구` 필터로 구분해 확인할 수 있습니다.
+  - 상단 **활성 대체 현황 배너**와 각 로그 카드의 **이전 엔진 → 교체 엔진 전환 표시줄**을 통해 장애 발생 시 어떤 예비 AI로 교체되었는지 즉시 파악할 수 있습니다.
+- **🔌 로그 조회 엔드포인트 추가 (`GET /api/free-ai/logs`)**:
+  - 최근 30건 시스템 로그와 현재 활성 중인 장애 격리·대체 매핑을 직접 반환하는 `/api/free-ai/logs` API를 추가했습니다.
+
+---
+
+## 🚀 Version 4.10.1
+
+### 🛠️ 2차 자아성찰 심층 감사 · 타이머 안정화 · 상태판 가독성 & 사설 IP 방어 (`PetSanctuaryModal.tsx`, `TodayHub.tsx`, `FreeAiStatusDashboard.tsx`, `server.ts`)
+- **⏱️ `Study Boost` 1초 인터벌 안정화 & 언마운트 타이머 누수 정리**:
+  - `PetSanctuaryModal`에서 `petState` 전체가 바뀔 때마다 5분 집중 타이머가 재시작되던 의존성 문제를 `petStateRef` + `boostEndsAt` 단일 의존성으로 교정하고, 토스트·클릭 버스트·감정 반응 타이머를 ref로 통합해 모달 종료/연속 클릭 시 레이스 컨디션을 차단했습니다.
+  - `TodayHub` 빠른 쓰다듬기·간식 주기 타이머 역시 `useRef` 기반 언마운트 정리로 안정화했습니다.
+- **📊 무료 AI 상태판 공식 명칭 표기 & 날씨 프록시 IP 대역 정밀화**:
+  - `FreeAiStatusDashboard` 자동 승격 표시에서 원시 ID 대신 공급자 공식 명칭(`Pollinations AI 대체 승격` 등)을 표기하고 Recharts `minWidth={0}`을 적용했습니다.
+  - `/api/weather`의 `extractClientPublicIp()`가 전체 RFC1918(`172.16.0.0/12`), CGNAT(`100.64.0.0/10`), 링크로컬 및 IPv6 사설 대역을 차단하도록 강화하고, `/api/weather/search` 결과의 좌표 유효성을 필터링했습니다.
+
+---
+
+## 🚀 Version 4.10.0
+
+### 🤖 API 키 없는 무료 AI 가중치 자동 로테이션 · 장애 자동 교체 & 실시간 상태판 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `server.ts`, `FreeAiStatusDashboard.tsx`, `ApiKeyModal.tsx`)
+- **⚖️ 잔여 사용량 비율(65%) + 응답 속도(35%) 기반 가중치 자동 로테이션**:
+  - 기존 고정 순서 순회에서 벗어나, 각 무료 AI의 시간/일일 잔여 한도 비율과 이동평균 응답 속도(`emaLatencyMs`)를 실시간 점수로 산출하고 상위 후보군 간 공정 순환 커서를 통해 트래픽을 자동 분산합니다.
+  - 개인 Gemini API 키가 없는 일반 사용자도 단어 생성·AI 뉘앙스 해설·원어민 롤플레잉·음소 발음 리포트 등 앱의 모든 AI 기능을 무료 AI 풀로 끊김 없이 이용할 수 있습니다.
+- **🛡️ 24시간 일일 정기 점검 · 호출 실패 시 즉시 재검증 · 3회 연속 실패 / 24시간 불통 시 예비 AI 자동 교체**:
+  - 서버가 24시간 주기로 전 엔진 생존 점검을 실행하고, 실제 호출 실패(429 레이트 리밋 제외)가 감지되면 비동기 즉시 재검증 프로브를 수행합니다.
+  - **3회 연속 실패** 또는 **24시간 이상 연속 불통** 상태에 도달한 활성 엔진은 자동으로 격리(`quarantined`)되며, 건강하게 대기 중이던 예비 풀(OVH Qwen 3.6 35B · Kilo Nemotron Ultra · OVH GPT-OSS 120B · MLVoca TinyLlama · OpenCode Zen · Chrome Gemini Nano)에서 즉시 승격 교체되고 감사 로그에 기록됩니다.
+- **📊 AI 설정 모달 실시간 상태판 · Recharts 사용량 차트 & 수동 복구 (`FreeAiStatusDashboard.tsx`, `ApiKeyModal.tsx`)**:
+  - AI 설정 모달(`엔진 상태 · 사용량 차트` 탭)에서 활성/예비 엔진 가용 상태, 잔여 한도(%), 금일 호출량, 응답 속도(ms) 비교 차트, `"전체 엔진 즉시 점검"` 버튼, 개별 엔진 즉시 점검/수동 복구, 그리고 자동 교체 이력 피드를 실시간으로 확인할 수 있습니다.
+
+---
+
+## 🚀 Version 4.9.0
 
 ### 🐾 펫 키우기 방 인터랙티브 생츄어리 고도화 (`PetSanctuaryModal.tsx`, `PetFoodQuizOverlay.tsx`, `PetMoodTrendChart.tsx`, `PetEvolutionOverlay.tsx`)
 - **🍖 실시간 Hunger 게이지 & `Earn Food` 빠른 단어 퀴즈**:

@@ -21,7 +21,7 @@ import { APP_VERSION } from './constants/version';
 import { calculateStudentLevel } from './services/studentGamificationService';
 import { getLocalDateString } from './utils/dateUtils';
 import { GitHubUpdateService, UpdateCheckResult } from './services/githubUpdateService';
-import { explainTextWithFreeAi } from './services/freeAiService';
+import { explainTextWithFreeAi, runClientSideDailyCheckIfDue } from './services/freeAiService';
 import {
   saveUserProfileToDevice,
   loadUserProfileFromDevice,
@@ -558,7 +558,14 @@ export default function App() {
       }
     }
 
-    return () => unbindSafeguards();
+    const dailyAiSyncTimer = window.setTimeout(() => {
+      void runClientSideDailyCheckIfDue();
+    }, 4000);
+
+    return () => {
+      window.clearTimeout(dailyAiSyncTimer);
+      unbindSafeguards();
+    };
   }, []);
 
   // Automatic lossless boot migration from localStorage -> IndexedDB Blob/Gzip + auto-recovery

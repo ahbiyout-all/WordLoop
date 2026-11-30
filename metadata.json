@@ -1,6 +1,6 @@
 {
   "name": "Self-Improvement & English Vocab",
-  "description": "WordLoop (v4.9.0): 학습 연동 5단계 진화 펫 키우기 & 인터랙티브 생츄어리(감정 말풍선·7일 Mood Trend 차트·터치 반응·5분 Study Boost 2배 코인·진화 세레머니·시간 경과 Hunger 바 & Earn Food 단어 퀴즈·방 꾸미기·코스튬·스트릭 보호막) · 학습과학 16종 인지게임 · 3계층 로컬 저장 · 무료 AI 7중 워터폴",
+  "description": "WordLoop (v4.12.1): 무료 AI 12종 소프트 가중치 자동 로테이션(0% 실패율 우대·3티어 상태 분리)·실시간 상태판·예비 풀 자동 교체(복구 연동)·최근 30건 시스템 로그 탭 · Cloud Run 프로덕션 안정화 · 5단계 진화 펫 생츄어리 · 16종 인지게임 · 3계층 로컬 저장",
   "requestFramePermissions": [
     "microphone"
   ],

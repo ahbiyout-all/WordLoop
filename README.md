@@ -1,6 +1,6 @@
-# 🔤 WordLoop (v4.6.0)
+# 🔤 WordLoop (v4.12.1)
 
-**WordLoop**는 초·중·고·수능 3,210개 필수 어휘(학년별 맞춤형 실전 예문 포함)와 **3계층 로컬 파일 시스템·IndexedDB 자동 저장 및 Gzip 동기화**, **API 키 없는 전 세계 무료 오픈 AI 7중 워터폴 엔진(OVHcloud 70B · Kilo 550B · Pollinations · Cloudflare Workers AI · LLM7 · MLVoca · 온디바이스 Chrome Gemini Nano)**, **TodayHub 3분 집중 루틴**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **12종+ 단어·문장 게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 1인 전용 온디바이스 영어 학습 플랫폼입니다.
+**WordLoop**는 초·중·고·수능 3,210개 필수 어휘(학년별 맞춤형 실전 예문 포함)와 **API 키 없는 12종(활성 6대 + 예비 6대) 무료 AI 소프트 가중치 자동 로테이션(0% 실패율 우대 · 3티어 분리) · 예비 풀 자동 교체 · 최근 30건 시스템 로그 탭**, **학습 연동 5단계 진화 펫 생츄어리**, **3계층 로컬 파일 시스템·IndexedDB 자동 저장 및 Gzip 동기화**, **TodayHub 3분 집중 루틴**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **학습과학 16종 인지게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 1인 전용 온디바이스 영어 학습 플랫폼입니다.
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -20,15 +20,17 @@
 - **🎙️ AI 음소(Phoneme) 단위 발음 교정 리포트 & 구강 SVG 시각화 (v4.3.0+)**:
   - 단순 0~100점 숫자 대신 각 음소의 IPA 변화(`/θ/→/s/`, `/r/→/l/`, 어말 자음 탈락 등), 구강 단면도 SVG 조음 위치(혀/치아/입술), 내 녹음 구간 슬라이스 재생, 최소대립쌍(`think ↔ sink`) 비교 드릴을 제공합니다.
   - API 키 없이 무료 AI 음소 교정을 기본 지원하며, 개인 Gemini 키 등록 시 녹음 오디오 직접 청취 멀티모달 분석(`/api/ai/pronunciation-report`)까지 지원합니다.
-- **🌐 API 키 없는 전 세계 무료 AI 7중 자동 워터폴 엔진 (v4.4.0 ~ v4.5.0)**:
-  - 회원가입·API 키 없이 **OVHcloud EU AI (DeepSeek V4.1 · Llama 3.3 70B · Mistral 24B · GPT-OSS 20B · Gemma 4)**, **Kilo AI Gateway (최대 550B Nemotron Ultra · 서버 프록시)**, **Pollinations AI**, **Cloudflare Workers AI**, **LLM7 Open Gateway**, **MLVoca Ollama (DeepSeek R1 · TinyLlama)**, 그리고 **Chrome 내장 온디바이스 Gemini Nano**까지 총 7중 워터폴 체인이 자동 동작합니다.
-  - AI 원어민 롤플레잉, AI 단어/목표 생성, AI 뉘앙스 해설, 오픈사전 한국어 분석, 발음 음소 교정 리포트, 부모님 맞춤 대본 생성을 모두 API 키 ZERO 상태로 바로 이용할 수 있습니다.
+- **🌐 API 키 없는 12종 무료 AI 소프트 가중치 자동 로테이션 · 장애 자동 교체 & 시스템 로그 30건 (v4.4.0 ~ v4.12.1)**:
+  - 회원가입·API 키 없이 **활성 6대 풀**(OVHcloud Gemma 4/Mistral/DeepSeek · Kilo Auto Free · Pollinations · Cloudflare Workers AI · LLM7 · MLVoca DeepSeek R1)과 **예비 6대 풀**(OVH Qwen 3.6 · Kilo Nemotron 550B · OVH GPT-OSS 120B · MLVoca TinyLlama · OpenCode Zen · Chrome Gemini Nano)을 운영합니다.
+  - `healthy → degraded → cooldown` 3티어 분리 후 잔여 한도(48%)·응답 속도(27%)·신뢰도(25%)에 더해 **호출 실패율이 0%에 가까운 엔진에 소프트 가산점(최대 +16점)**을 부여하는 확률적 가중치 로테이션(`weight^1.4`)으로 트래픽을 분산하고, **3회 연속 실패 또는 24시간 불통** 시 예비 엔진을 자동 승격 교체하며, **`[시스템 로그 (30건)]`** 탭에서 이력을 즉시 확인할 수 있습니다.
+  - AI 설정 모달에서 실시간 엔진 상태판(백그라운드 탭 일시 정지 6초 동기화), Recharts 로테이션 가중치·사용량·잔여 한도·응답 속도 차트, 무장애 우대 배지, 전체/개별 즉시 점검·수동 복구를 제공합니다.
 - **💾 3계층 로컬 파일 시스템 자동 저장 & 기기 간 Gzip 동기화 (`persistentStorageEngine.ts`, v4.6.0)**:
   - **5MB 한계 해소 및 이미지 Blob 분리:** 부모님 사진 등 대용량 이미지를 IndexedDB `media` Blob 스토어로 분리하고 `localStorage`는 `< 100KB` 빠른 부트스트랩/종료 캐시로 유지하며 부팅 시 기존 데이터를 무손실 자동 이전합니다.
   - **로컬 폴더 자동 동기화 & 7일 회전 스냅샷:** 웹 File System Access API 및 Electron 네이티브 FS IPC로 지정 폴더에 `wordloop-sync-latest.json.gz`, 7일 회전 `snapshots/`, `media/`를 자동 저장하고 브라우저 캐시 초기화 시 IndexedDB/동기화 폴더에서 자동 복원합니다.
   - **Schema v3 `.json.gz` 내보내기 & 스마트 병합:** 네이티브 `CompressionStream('gzip')` 압축 내보내기, FNV-1a 체크섬 무결성 검증, 충돌 Diff 미리보기 기반 스마트 병합(Smart Merge)을 지원합니다.
-- **⚡ `React.lazy` 온디맨드 코드 분할 & 12종+ 게이미피케이션**:
-  - 초기 진입 시 `TodayHub`와 오디오 루프만 즉시 로드하고, 3탭 `StatsDashboard`, 미니게임, 사전, AI 롤플레이 및 모달을 지연 로딩 청크로 분리했습니다.
+- **🐾 학습 연동 5단계 진화 펫 생츄어리 & 인지게임 16종 (v4.7.0 ~ v4.9.0)**:
+  - 실시간 Hunger 바·`Earn Food` 단어 퀴즈, 5분 `Study Boost`(2배 코인), 5단계 `Pet Evolution Pokedex`·진화 세레머니, 감정 말풍선·7일 `Mood Trend` 차트, Web Audio 상태별 효과음·학습 단어 말하기 및 스트릭 보호막을 제공합니다.
+  - SM-2·ZPD·JOL 기반 16종 인지게임 및 `React.lazy` 온디맨드 코드 분할로 빠른 부팅을 유지합니다.
 - **🛡️ 온디바이스 프라이버시 & 풀스택 보안 표준 준수**:
   - 100% 기기 로컬 저장, 비차단 온스크린 토스트 표준화(`alert()` 제거), API Rate Limiting, Origin/Referer 검증, `safeJsonParse` 프로토타입 오염 방어 및 XSS 살균 처리를 적용했습니다.
 
@@ -54,7 +56,7 @@ npm run build
 
 ## 💻 기기별 빌드 및 GitHub 자동 배포 파이프라인
 
-WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.6.0`)으로 동기화합니다.
+WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.12.1`)으로 동기화합니다.
 
 - **Windows PC 데스크톱 앱 (`.exe`)**: `npm run build:pc` 또는 `build-pc.bat`
 - **안드로이드 모바일 앱 (`.apk`)**: `npm run build:android` 또는 `build-android.bat`
@@ -70,23 +72,23 @@ WordLoop/
 ├── .github/workflows/          # GitHub Actions CI/CD (Web/PC/Android/iOS 자동 빌드)
 ├── docs/                       # 프로젝트 표준 문서
 │   ├── README.md               # 프로젝트 핵심 기능 및 스택 요약
-│   ├── ARCHITECTURE.md         # v4.6.0 3계층 저장소 · 클라이언트/서버 · 7중 무료 AI 아키텍처
-│   ├── USER_GUIDE.md           # 오늘 학습 · 무료 AI · 발음 교정 · 저장소 관리 가이드
-│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서
-│   ├── SELF_REFLECTION_AUDIT.md# 자아성찰 및 심층 감사 보고서
+│   ├── ARCHITECTURE.md         # v4.12.1 소프트 가중치 무료 AI 풀 · 3계층 저장소 · 시스템 아키텍처
+│   ├── USER_GUIDE.md           # 오늘 학습 · 무료 AI 상태판 · 펫 생츄어리 · 저장소 가이드
+│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서 (v4.12.1)
+│   ├── SELF_REFLECTION_AUDIT.md# 3차 자아성찰 및 심층 감사 보고서 (v4.12.1)
 │   ├── PATCH_NOTES.md          # 버전별 패치 노트
 │   └── WorkLog.md              # 마일스톤 작업 이력
 ├── electron/                   # PC 데스크톱 Electron 래퍼 및 샌드박스 FS IPC (main.cjs, preload.cjs)
 ├── scripts/                    # 멀티플랫폼 빌드 및 GitHub 동기화 스크립트
 ├── src/
-│   ├── components/             # TodayHub, FocusRoutinePlayer, JsonBackupModal, StatsDashboard 등
+│   ├── components/             # TodayHub, FreeAiStatusDashboard, PetSanctuaryModal, JsonBackupModal 등
 │   ├── constants/              # version.ts (Single Source of Truth)
 │   ├── data/                   # 3,210개 교육과정 어휘, 시나리오, 패치노트 데이터
-│   ├── services/               # persistentStorageEngine, deviceStorageService, freeAiService, srsEngineService 등
+│   ├── services/               # freeAiRegistryCore, freeAiService, petCompanionService, persistentStorageEngine 등
 │   ├── utils/                  # phonemeAnalysisUtils, audioWaveformUtils, meaningUtils 등
 │   └── App.tsx                 # 메인 라우트 및 전역 상태/영속성 조율
-├── server.ts                   # Express 프록시 (/api/dictionary, /api/ai/*, 무료 AI 6중 체인 + Origin/Rate-Limit 보안)
-└── package.json                # 의존성 및 버전 정보 (v4.6.0)
+├── server.ts                   # Express 프록시 (/api/free-ai/*, /api/ai/*, 일일 점검·자동 교체 + Origin/Rate-Limit 보안)
+└── package.json                # 의존성 및 버전 정보 (v4.12.1)
 ```
 
 ---

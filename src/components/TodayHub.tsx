@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Play,
   BookOpen,
@@ -103,6 +103,8 @@ export const TodayHub: React.FC<TodayHubProps> = ({
   const [petNotice, setPetNotice] = useState<string | null>(null);
   const [petBurst, setPetBurst] = useState<boolean>(false);
   const [petDialogueSeed, setPetDialogueSeed] = useState<number>(0);
+  const petNoticeTimerRef = useRef<number | null>(null);
+  const petBurstTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const refresh = () => setStorageVersion((v) => v + 1);
@@ -117,6 +119,12 @@ export const TodayHub: React.FC<TodayHubProps> = ({
       window.removeEventListener('wordloop_storage_updated', refresh);
       window.removeEventListener('wordloop_device_saved', refresh);
       window.removeEventListener(PET_UPDATED_EVENT, refreshPet);
+      if (petNoticeTimerRef.current !== null) {
+        window.clearTimeout(petNoticeTimerRef.current);
+      }
+      if (petBurstTimerRef.current !== null) {
+        window.clearTimeout(petBurstTimerRef.current);
+      }
     };
   }, []);
 
@@ -136,15 +144,28 @@ export const TodayHub: React.FC<TodayHubProps> = ({
 
   const triggerPetNotice = (msg: string) => {
     setPetNotice(msg);
-    setTimeout(() => setPetNotice((prev) => (prev === msg ? null : prev)), 2800);
+    if (petNoticeTimerRef.current !== null) {
+      window.clearTimeout(petNoticeTimerRef.current);
+    }
+    petNoticeTimerRef.current = window.setTimeout(
+      () => setPetNotice((prev) => (prev === msg ? null : prev)),
+      2800
+    );
+  };
+
+  const triggerPetBurst = () => {
+    setPetBurst(true);
+    if (petBurstTimerRef.current !== null) {
+      window.clearTimeout(petBurstTimerRef.current);
+    }
+    petBurstTimerRef.current = window.setTimeout(() => setPetBurst(false), 240);
   };
 
   const handleQuickPet = () => {
     const res = petInteract();
     setPetState(res.state);
     setPetDialogueSeed((s) => s + 1);
-    setPetBurst(true);
-    setTimeout(() => setPetBurst(false), 240);
+    triggerPetBurst();
     if (!res.cooldownActive) {
       triggerPetNotice(`친밀도 +${res.bondGain} · EXP +${res.expGain}`);
     }
@@ -154,8 +175,7 @@ export const TodayHub: React.FC<TodayHubProps> = ({
     const res = feedPet('snack');
     setPetState(res.state);
     if (res.success) {
-      setPetBurst(true);
-      setTimeout(() => setPetBurst(false), 240);
+      triggerPetBurst();
       setPetDialogueSeed((s) => s + 1);
     }
     triggerPetNotice(res.success ? `간식 냠냠! 포만감 ${res.state.fullness}% · EXP +${res.expGain}` : res.message);

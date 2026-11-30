@@ -77,8 +77,8 @@ export function getAuthHeaders(): Record<string, string> {
 
 export const AI_ENGINE_LABELS: Record<AiEngineMode, { title: string; subtitle: string; badge: string }> = {
   auto_free: {
-    title: '무료 AI 7중 자동 워터폴 (API 키 불필요)',
-    subtitle: 'OVHcloud 70B/DeepSeek · Kilo 550B · Pollinations · Workers AI · LLM7 · MLVoca · 온디바이스 AI 자동 연결',
+    title: '무료 AI 자동 로테이션 · 자가 치유 풀 (API 키 불필요)',
+    subtitle: '잔여 사용량·응답속도 가중치 로테이션 · 3회 연속 실패/24시간 장애 시 예비 풀 자동 교체',
     badge: '무료 자동',
   },
   kilo_free: {

@@ -13,6 +13,24 @@ import {
   getUserGeminiKey,
 } from './apiClient';
 import { safeJsonParse, sanitizeDeepObject, sanitizeSafeText } from './deviceStorageService';
+import type { FreeAiProviderId, FreeAiRegistrySnapshot } from '../types/freeAi';
+import {
+  FREE_AI_DAILY_CHECK_INTERVAL_MS,
+  VALID_FREE_PROVIDER_IDS,
+  applyHealthProbeResult,
+  computeProviderFailureRate,
+  computeProviderRotationWeight,
+  computeSoftReliabilityAdjustment,
+  createInitialRegistrySnapshot,
+  markDailyCheckCompleted,
+  normalizeRegistrySnapshot,
+  recordProviderUsageResult,
+  resetOrRecoverProvider,
+  rollUsageWindows,
+  selectWeightedProviders,
+} from './freeAiRegistryCore';
+
+export { computeProviderFailureRate, computeProviderRotationWeight, computeSoftReliabilityAdjustment };
 
 // Trusted, hardcoded keyless worldwide public HTTPS AI endpoints (zero user-controlled URLs -> no SSRF)
 const OVHCLOUD_CHAT_ENDPOINT = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions';
@@ -21,14 +39,17 @@ const CLOUDFLARE_WORKERS_FREE_ENDPOINT = 'https://devtoolbox-api.devtoolbox-api.
 const LLM7_CHAT_ENDPOINT = 'https://api.llm7.io/v1/chat/completions';
 
 const OVHCLOUD_FREE_MODELS = [
+  'gemma-4-26b-a4b',
   'Mistral-Small-3.2-24B-Instruct-2506',
-  'Meta-Llama-3_3-70B-Instruct',
   'DeepSeek-V4.1-Flash-1017',
   'gpt-oss-20b',
-  'gemma-4-26b-a4b',
 ];
+const OVHCLOUD_QWEN_MODELS = ['qwen3.6-35b-a3b', 'Qwen3.5-9B'];
+const OVHCLOUD_GPTOSS_MODELS = ['gpt-oss-120b', 'Meta-Llama-3_3-70B-Instruct'];
 
 const LLM7_FREE_MODELS = ['default', 'gpt-oss:20b', 'mistral-Nemo-Instruct-2407'];
+
+const REGISTRY_STORAGE_KEY = 'wordloop_free_ai_registry_v1';
 
 let browserPollinationsCooldownUntil = 0;
 let browserLlm7CooldownUntil = 0;
@@ -36,6 +57,8 @@ const browserOvhCooldownUntil = new Map<string, number>();
 
 export type BrowserFreeProviderId =
   | 'ovhcloud_free'
+  | 'ovhcloud_qwen'
+  | 'ovhcloud_gptoss'
   | 'pollinations'
   | 'cloudflare_free'
   | 'llm7_free'
@@ -45,6 +68,78 @@ export interface FreeAiGenerationResult {
   text: string;
   providerName: string;
   providerId: BrowserFreeProviderId;
+}
+
+export function getLocalFreeAiRegistry(): FreeAiRegistrySnapshot {
+  if (typeof window === 'undefined') return createInitialRegistrySnapshot();
+  try {
+    const raw = localStorage.getItem(REGISTRY_STORAGE_KEY);
+    if (raw) {
+      return normalizeRegistrySnapshot(JSON.parse(raw));
+    }
+  } catch {}
+  return createInitialRegistrySnapshot();
+}
+
+export function saveLocalFreeAiRegistry(snapshot: FreeAiRegistrySnapshot, silent: boolean = false): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(snapshot));
+    if (!silent) {
+      window.dispatchEvent(new Event('wordloop_free_ai_registry_changed'));
+    }
+  } catch {}
+}
+
+function isRateLimitErrorMessage(err: any): boolean {
+  const msg = String(err?.message || '');
+  return msg.includes('429') || msg.toLowerCase().includes('rate limit') || msg.toLowerCase().includes('quota');
+}
+
+function reportBrowserProviderTelemetry(params: {
+  providerId: BrowserFreeProviderId;
+  success: boolean;
+  latencyMs: number;
+  isRateLimit?: boolean;
+  errorMessage?: string;
+  fallbackFromProviderId?: FreeAiProviderId;
+  fallbackReason?: string;
+}): void {
+  const current = getLocalFreeAiRegistry();
+  const recorded = recordProviderUsageResult(current, {
+    ...params,
+    source: 'browser',
+  });
+  saveLocalFreeAiRegistry(recorded.snapshot);
+
+  if (typeof fetch === 'function') {
+    fetch('/api/free-ai/report-telemetry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        providerId: params.providerId,
+        success: params.success,
+        latencyMs: params.latencyMs,
+        isRateLimit: Boolean(params.isRateLimit),
+        errorMessage: params.errorMessage ? String(params.errorMessage).slice(0, 180) : '',
+        ...(params.fallbackFromProviderId ? { fallbackFromProviderId: params.fallbackFromProviderId } : {}),
+        ...(params.fallbackReason ? { fallbackReason: String(params.fallbackReason).slice(0, 120) } : {}),
+      }),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.registry) {
+          saveLocalFreeAiRegistry(normalizeRegistrySnapshot(data.registry));
+        } else if (recorded.needsImmediateReverify) {
+          setTimeout(() => void triggerFreeAiHealthCheck(params.providerId), 1500);
+        }
+      })
+      .catch(() => {
+        if (recorded.needsImmediateReverify) {
+          setTimeout(() => void triggerFreeAiHealthCheck(params.providerId), 1500);
+        }
+      });
+  }
 }
 
 function combineSignals(timeoutMs: number, externalSignal?: AbortSignal): AbortSignal {
@@ -366,7 +461,8 @@ async function callCloudflareFreeBrowser(
 async function callOvhCloudBrowser(
   prompt: string,
   systemInstruction: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  isProbe: boolean = false
 ): Promise<FreeAiGenerationResult> {
   const now = Date.now();
   let lastError: any = null;
@@ -380,7 +476,7 @@ async function callOvhCloudBrowser(
     try {
       const res = await fetch(OVHCLOUD_CHAT_ENDPOINT, {
         method: 'POST',
-        signal: combineSignals(11000, signal),
+        signal: combineSignals(isProbe ? 8500 : 11000, signal),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model,
@@ -388,7 +484,7 @@ async function callOvhCloudBrowser(
             ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
             { role: 'user', content: prompt },
           ],
-          max_tokens: 1024,
+          max_tokens: isProbe ? 120 : 1024,
           temperature: 0.35,
         }),
       });
@@ -397,7 +493,7 @@ async function callOvhCloudBrowser(
         browserOvhCooldownUntil.set(model, Date.now() + 35_000);
         consecutive429 += 1;
         lastError = new Error(`OVHcloud ${model} rate limited (429)`);
-        if (consecutive429 >= 2) break;
+        if (consecutive429 >= 2 || isProbe) break;
         continue;
       }
       consecutive429 = 0;
@@ -411,14 +507,18 @@ async function callOvhCloudBrowser(
       const rawContent = String(data?.choices?.[0]?.message?.content || '')
         .replace(/<think>[\s\S]*?<\/think>/gi, '')
         .trim();
+      const fallbackReasoning = isProbe
+        ? String(data?.choices?.[0]?.message?.reasoning || '').trim()
+        : '';
+      const clean = rawContent || fallbackReasoning;
 
-      if (!rawContent) {
+      if (!clean) {
         lastError = new Error(`OVHcloud ${model} empty content`);
         continue;
       }
 
       return {
-        text: rawContent,
+        text: clean,
         providerName: `OVHcloud EU AI (${model} · 무료)`,
         providerId: 'ovhcloud_free',
       };
@@ -538,32 +638,159 @@ async function callChromeBuiltinAi(
   }
 }
 
-function getBrowserProviderOrder(mode: AiEngineMode): BrowserFreeProviderId[] {
-  switch (mode) {
-    case 'ovhcloud_free':
-      return ['ovhcloud_free', 'pollinations', 'cloudflare_free', 'llm7_free', 'chrome_builtin'];
-    case 'pollinations':
-      return ['pollinations', 'ovhcloud_free', 'cloudflare_free', 'llm7_free', 'chrome_builtin'];
-    case 'cloudflare_free':
-      return ['cloudflare_free', 'ovhcloud_free', 'pollinations', 'llm7_free', 'chrome_builtin'];
-    case 'llm7_free':
-      return ['llm7_free', 'ovhcloud_free', 'pollinations', 'cloudflare_free', 'chrome_builtin'];
-    case 'chrome_builtin':
-      return ['chrome_builtin'];
-    default:
-      return ['ovhcloud_free', 'pollinations', 'cloudflare_free', 'llm7_free', 'chrome_builtin'];
+async function callOvhCloudModelListBrowser(
+  models: string[],
+  providerId: BrowserFreeProviderId,
+  labelPrefix: string,
+  prompt: string,
+  systemInstruction: string,
+  signal?: AbortSignal,
+  isProbe: boolean = false
+): Promise<FreeAiGenerationResult> {
+  const now = Date.now();
+  let lastError: any = null;
+  let consecutive429 = 0;
+
+  for (const model of models) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const cooldown = browserOvhCooldownUntil.get(model) || 0;
+    if (now < cooldown) continue;
+
+    try {
+      const res = await fetch(OVHCLOUD_CHAT_ENDPOINT, {
+        method: 'POST',
+        signal: combineSignals(isProbe ? 8500 : 11000, signal),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages: [
+            ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+            { role: 'user', content: prompt },
+          ],
+          max_tokens: isProbe ? 120 : 1024,
+          temperature: 0.35,
+        }),
+      });
+
+      if (res.status === 429) {
+        browserOvhCooldownUntil.set(model, Date.now() + 35_000);
+        consecutive429 += 1;
+        lastError = new Error(`${labelPrefix} ${model} rate limited (429)`);
+        if (consecutive429 >= 2 || isProbe) break;
+        continue;
+      }
+      consecutive429 = 0;
+
+      if (!res.ok) {
+        lastError = new Error(`${labelPrefix} ${model} HTTP ${res.status}`);
+        continue;
+      }
+
+      const data = await res.json();
+      const rawContent = String(data?.choices?.[0]?.message?.content || '')
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .trim();
+      const fallbackReasoning = isProbe
+        ? String(data?.choices?.[0]?.message?.reasoning || '').trim()
+        : '';
+      const clean = rawContent || fallbackReasoning;
+
+      if (!clean) {
+        lastError = new Error(`${labelPrefix} ${model} empty content`);
+        continue;
+      }
+
+      return {
+        text: clean,
+        providerName: `${labelPrefix} (${model} · 무료)`,
+        providerId,
+      };
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || signal?.aborted) throw err;
+      lastError = err;
+    }
   }
+
+  throw lastError || new Error(`${labelPrefix} 무료 티어 연결에 실패했습니다.`);
+}
+
+export function getFreeAiSoftRotationWeights(): Array<{
+  id: FreeAiProviderId;
+  name: string;
+  rotationWeight: number;
+  failureRatePct: number;
+  softReliabilityBonus: number;
+}> {
+  const rolled = rollUsageWindows(getLocalFreeAiRegistry());
+  return rolled.providers
+    .map((p) => {
+      const adj = computeSoftReliabilityAdjustment(p);
+      return {
+        id: p.id,
+        name: p.name,
+        rotationWeight: computeProviderRotationWeight(p),
+        failureRatePct: Number((adj.failureRate * 100).toFixed(1)),
+        softReliabilityBonus: adj.softBonusPoints,
+      };
+    })
+    .sort((a, b) => b.rotationWeight - a.rotationWeight);
+}
+
+function getBrowserProviderOrder(mode: AiEngineMode): BrowserFreeProviderId[] {
+  if (mode === 'chrome_builtin') return ['chrome_builtin'];
+  const snapshot = getLocalFreeAiRegistry();
+  const preferredId =
+    mode !== 'auto_free' && mode !== 'gemini_byok' && VALID_FREE_PROVIDER_IDS.has(mode as FreeAiProviderId)
+      ? (mode as FreeAiProviderId)
+      : 'auto_free';
+
+  const { orderedIds, nextCursor } = selectWeightedProviders(snapshot, {
+    preferredProviderId: preferredId,
+    allowedTransports: ['browser_and_server', 'on_device'],
+  });
+  saveLocalFreeAiRegistry({ ...rollUsageWindows(snapshot), rotationCursor: nextCursor }, true);
+  return orderedIds.filter(
+    (id): id is BrowserFreeProviderId =>
+      id === 'ovhcloud_free' ||
+      id === 'ovhcloud_qwen' ||
+      id === 'ovhcloud_gptoss' ||
+      id === 'pollinations' ||
+      id === 'cloudflare_free' ||
+      id === 'llm7_free' ||
+      id === 'chrome_builtin'
+  );
 }
 
 async function callBrowserProviderById(
   provider: BrowserFreeProviderId,
   prompt: string,
   systemInstruction: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  isProbe: boolean = false
 ): Promise<FreeAiGenerationResult> {
   switch (provider) {
     case 'ovhcloud_free':
-      return callOvhCloudBrowser(prompt, systemInstruction, signal);
+      return callOvhCloudBrowser(prompt, systemInstruction, signal, isProbe);
+    case 'ovhcloud_qwen':
+      return callOvhCloudModelListBrowser(
+        OVHCLOUD_QWEN_MODELS,
+        'ovhcloud_qwen',
+        'OVHcloud Qwen EU',
+        prompt,
+        systemInstruction,
+        signal,
+        isProbe
+      );
+    case 'ovhcloud_gptoss':
+      return callOvhCloudModelListBrowser(
+        OVHCLOUD_GPTOSS_MODELS,
+        'ovhcloud_gptoss',
+        'OVHcloud OSS 120B',
+        prompt,
+        systemInstruction,
+        signal,
+        isProbe
+      );
     case 'pollinations':
       return callPollinationsBrowser(prompt, systemInstruction, signal);
     case 'cloudflare_free':
@@ -572,11 +799,13 @@ async function callBrowserProviderById(
       return callLlm7Browser(prompt, systemInstruction, signal);
     case 'chrome_builtin':
       return callChromeBuiltinAi(prompt, systemInstruction, signal);
+    default:
+      throw new Error(`Unsupported browser provider: ${String(provider)}`);
   }
 }
 
 /**
- * Browser-direct keyless AI call (uses user's own IP, works on Dev/CloudRun/GitHub Pages/APK).
+ * Browser-direct keyless AI call (weighted rotation by remaining quota & latency).
  */
 export async function generateBrowserFreeAiText(
   prompt: string,
@@ -592,13 +821,40 @@ export async function generateBrowserFreeAiText(
   const order = getBrowserProviderOrder(mode);
 
   let lastError: any = null;
+  let lastFailedAttempt: { providerId: BrowserFreeProviderId; reason: string } | null = null;
   for (const provider of order) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const started = Date.now();
     try {
-      return await callBrowserProviderById(provider, prompt, systemInstruction, signal);
+      const result = await callBrowserProviderById(provider, prompt, systemInstruction, signal);
+      reportBrowserProviderTelemetry({
+        providerId: provider,
+        success: true,
+        latencyMs: Date.now() - started,
+        ...(lastFailedAttempt && lastFailedAttempt.providerId !== provider
+          ? {
+              fallbackFromProviderId: lastFailedAttempt.providerId,
+              fallbackReason: lastFailedAttempt.reason,
+            }
+          : {}),
+      });
+      return result;
     } catch (err: any) {
       if (err?.name === 'AbortError' || signal?.aborted) throw err;
       lastError = err;
+      const isRl = isRateLimitErrorMessage(err);
+      const errText = err?.message || 'Browser request failed';
+      lastFailedAttempt = {
+        providerId: provider,
+        reason: isRl ? '429 한도 도달' : String(errText).slice(0, 80),
+      };
+      reportBrowserProviderTelemetry({
+        providerId: provider,
+        success: false,
+        latencyMs: Date.now() - started,
+        isRateLimit: isRl,
+        errorMessage: errText,
+      });
     }
   }
 
@@ -620,22 +876,221 @@ async function generateBrowserFreeAiJson<T>(
   const order = getBrowserProviderOrder(mode);
 
   let lastError: any = null;
+  let lastFailedAttempt: { providerId: BrowserFreeProviderId; reason: string } | null = null;
   for (const provider of order) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const started = Date.now();
     try {
       const result = await callBrowserProviderById(provider, prompt, systemInstruction, signal);
       const parsed = extractJsonFromAiText<T>(result.text);
       if (parsed && validate(parsed)) {
+        reportBrowserProviderTelemetry({
+          providerId: provider,
+          success: true,
+          latencyMs: Date.now() - started,
+          ...(lastFailedAttempt && lastFailedAttempt.providerId !== provider
+            ? {
+                fallbackFromProviderId: lastFailedAttempt.providerId,
+                fallbackReason: lastFailedAttempt.reason,
+              }
+            : {}),
+        });
         return { data: parsed, providerName: result.providerName };
       }
       lastError = new Error(`${provider} JSON schema validation failed`);
+      lastFailedAttempt = { providerId: provider, reason: 'JSON 형식 불일치' };
+      reportBrowserProviderTelemetry({
+        providerId: provider,
+        success: false,
+        latencyMs: Date.now() - started,
+        isRateLimit: false,
+        errorMessage: 'JSON schema mismatch',
+      });
     } catch (err: any) {
       if (err?.name === 'AbortError' || signal?.aborted) throw err;
       lastError = err;
+      const isRl = isRateLimitErrorMessage(err);
+      const errText = err?.message || 'Browser JSON request failed';
+      lastFailedAttempt = {
+        providerId: provider,
+        reason: isRl ? '429 한도 도달' : String(errText).slice(0, 80),
+      };
+      reportBrowserProviderTelemetry({
+        providerId: provider,
+        success: false,
+        latencyMs: Date.now() - started,
+        isRateLimit: isRl,
+        errorMessage: errText,
+      });
     }
   }
 
   throw lastError || new Error('무료 AI JSON 응답 생성에 실패했습니다.');
+}
+
+export async function fetchFreeAiRegistryStatus(silent: boolean = false): Promise<FreeAiRegistrySnapshot> {
+  const local = getLocalFreeAiRegistry();
+  try {
+    const res = await fetch('/api/free-ai/status');
+    const data = await safeParseApiJson(res);
+    if (res.ok && data?.success && data?.registry) {
+      const normalized = normalizeRegistrySnapshot(data.registry);
+      saveLocalFreeAiRegistry(normalized, silent);
+      return normalized;
+    }
+  } catch {}
+  return local;
+}
+
+export async function triggerFreeAiHealthCheck(
+  providerId?: FreeAiProviderId
+): Promise<FreeAiRegistrySnapshot> {
+  // 1. Try server-side probe sweep first (covers both server_proxy and browser_and_server endpoints)
+  try {
+    if (providerId !== 'chrome_builtin') {
+      const res = await fetch('/api/free-ai/health-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(providerId ? { providerId } : {}),
+      });
+      const data = await safeParseApiJson(res);
+      if (res.ok && data?.success && data?.registry) {
+        let normalized = normalizeRegistrySnapshot(data.registry);
+        // Also check Chrome on-device capability cleanly in browser context
+        if (!providerId) {
+          const t0 = Date.now();
+          try {
+            await callChromeBuiltinAi('OK', 'Reply OK.');
+            normalized = applyHealthProbeResult(normalized, {
+              providerId: 'chrome_builtin',
+              ok: true,
+              latencyMs: Date.now() - t0,
+              source: 'manual',
+            });
+          } catch (err: any) {
+            normalized = applyHealthProbeResult(normalized, {
+              providerId: 'chrome_builtin',
+              ok: false,
+              latencyMs: Date.now() - t0,
+              isRateLimit: false,
+              errorMessage: err?.message || 'Browser LanguageModel unavailable',
+              source: 'manual',
+            });
+          }
+        }
+        saveLocalFreeAiRegistry(normalized);
+        return normalized;
+      }
+    }
+  } catch {}
+
+  // 2. Fallback: Browser-direct client health probe (for static hosting / APK / on-device check)
+  let current = getLocalFreeAiRegistry();
+  const targets = current.providers.filter((p) => {
+    if (p.transport === 'server_proxy') return false;
+    if (providerId) return p.id === providerId;
+    return p.transport === 'browser_and_server' || p.transport === 'on_device';
+  });
+
+  if (targets.length === 0) {
+    return current;
+  }
+
+  const hostGroups = new Map<string, typeof targets>();
+  for (const p of targets) {
+    const group = hostGroups.get(p.endpointHost) || [];
+    group.push(p);
+    hostGroups.set(p.endpointHost, group);
+  }
+
+  await Promise.allSettled(
+    Array.from(hostGroups.values()).map(async (group) => {
+      for (let i = 0; i < group.length; i++) {
+        const p = group[i];
+        if (i > 0) {
+          const staggerMs = p.endpointHost.includes('ovh.net') ? 1800 : 750;
+          await new Promise((r) => setTimeout(r, staggerMs));
+        }
+        const started = Date.now();
+        try {
+          await callBrowserProviderById(
+            p.id as BrowserFreeProviderId,
+            'Reply strictly with OK.',
+            'Connection check. 1 word.',
+            undefined,
+            true
+          );
+          current = applyHealthProbeResult(current, {
+            providerId: p.id,
+            ok: true,
+            latencyMs: Date.now() - started,
+            source: 'manual',
+          });
+        } catch (err: any) {
+          current = applyHealthProbeResult(current, {
+            providerId: p.id,
+            ok: false,
+            latencyMs: Date.now() - started,
+            isRateLimit: isRateLimitErrorMessage(err),
+            errorMessage: err?.message || 'Probe failed',
+            source: 'manual',
+          });
+        }
+      }
+    })
+  );
+
+  if (!providerId) {
+    const healthy = current.providers.filter((p) => p.status === 'healthy').length;
+    current = markDailyCheckCompleted(
+      current,
+      `[브라우저 수동 점검] ${healthy}/${current.providers.length}개 무료 AI 상태 확인`
+    );
+  }
+  saveLocalFreeAiRegistry(current);
+  return current;
+}
+
+export async function recoverFreeAiProvider(
+  providerId: FreeAiProviderId
+): Promise<FreeAiRegistrySnapshot> {
+  try {
+    const res = await fetch('/api/free-ai/recover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ providerId }),
+    });
+    const data = await safeParseApiJson(res);
+    if (res.ok && data?.success && data?.registry) {
+      const normalized = normalizeRegistrySnapshot(data.registry);
+      saveLocalFreeAiRegistry(normalized);
+      return normalized;
+    }
+  } catch {}
+
+  const updated = resetOrRecoverProvider(getLocalFreeAiRegistry(), providerId);
+  saveLocalFreeAiRegistry(updated);
+  return updated;
+}
+
+export async function runClientSideDailyCheckIfDue(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const reg = getLocalFreeAiRegistry();
+  const lastMs = reg.lastDailyCheckAt ? Date.parse(reg.lastDailyCheckAt) : 0;
+  const isDue = !reg.lastDailyCheckAt || !Number.isFinite(lastMs) || Date.now() - lastMs >= FREE_AI_DAILY_CHECK_INTERVAL_MS;
+  if (!isDue) return;
+
+  try {
+    const res = await fetch('/api/free-ai/status');
+    const data = await safeParseApiJson(res);
+    if (res.ok && data?.success && data?.registry) {
+      saveLocalFreeAiRegistry(normalizeRegistrySnapshot(data.registry));
+      return;
+    }
+  } catch {}
+
+  // Static hosting (GitHub Pages / Capacitor APK) without Express backend: run quiet client-side daily probe
+  await triggerFreeAiHealthCheck().catch(() => {});
 }
 
 function shouldPreferBrowserFreeAi(): boolean {

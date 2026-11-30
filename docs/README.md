@@ -1,4 +1,4 @@
-# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.8.0)
+# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.12.1)
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -9,7 +9,7 @@
 
 ---
 
-## 🔥 핵심 기능 (v4.8.0 기준)
+## 🔥 핵심 기능 (v4.12.1 기준)
 1. **TodayHub & 3단계 집중 루틴 (`TodayHub.tsx`, `FocusRoutinePlayer.tsx`)**
    - 초심자도 고민 없이 시작할 수 있는 단일 CTA(`오늘의 3분 루틴 시작`)와 오늘 복습 우선순위 5단어 제공
    - `듣고 뜻 확인 → 4지선다 회상 → 발음/SM-2 난이도 평가` 집중 학습 파이프라인 및 세션 큐 스냅샷 보호
@@ -36,19 +36,20 @@
    - **메타인지 확신도 결투**(`확실함/헷갈림` JOL 4사분면 교정) · **문맥·어근 3단계 추론** 신규 게임 및 3단계 점진적 비계 힌트·라운드 후 지연 재인출 지원
    - 반응속도(`ms`)·정답률 윈도우에 따른 ZPD 5단계 자동 난이도 조절 및 의미·형태 혼동 보기 생성
 
-7. **상업용 오픈 사전 & API 키 없는 7중 무료 AI 대화형 롤플레잉 (`freeAiService.ts`)**
-   - 내장 사전 + FreeDictionaryAPI + Wiktionary + 무료 AI(OVHcloud 70B · Kilo 550B · Pollinations · Workers AI · LLM7 · MLVoca · 온디바이스 Gemini Nano) 결합 검색
-   - API 키 없이 즉시 실행되는 원어민 AI 롤플레잉, 단어장 생성, 뉘앙스 해설, 음소 교정 리포트
+7. **상업용 오픈 사전 & 소프트 가중치 자동 로테이션 12종 무료 AI (`freeAiRegistryCore.ts`, `freeAiService.ts`)**
+   - 내장 사전 + FreeDictionaryAPI + Wiktionary + API 키 없는 12종 무료 AI(활성 6대 + 예비 6대) 결합 검색
+   - `healthy → degraded → cooldown` 3티어 우선순위 분리 기반 잔여 한도(48%)·응답 속도(27%)·신뢰도(25%) + **0% 실패율 근접 엔진 소프트 우대 보정(최대 +16점)** 로테이션, 24시간 일일 생존 점검 · 실패 시 즉시 재검증 · **3회 연속 실패 또는 24시간 불통 시 예비 풀 자동 승격 교체**
+   - AI 설정 모달 내 실시간 엔진 상태판, Recharts 가중치·사용량·한도·속도 차트 및 시스템 로그 30건 탭 제공
 
-8. **학습 연동 5단계 진화 펫 키우기 & 스트릭 보호막 (`petCompanionService.ts`, `PetSanctuaryModal.tsx`)**
-   - 단어 암기·발음·루틴·게임 활동으로 코인/EXP/간식을 모아 5단계(알→아기 버디→탐험가→지식의 수호자→전설 마스코트)로 진화
-   - 4종 테마 방 배경 & 5종 SVG 코스튬 장착, 맥락형 영어 한마디 TTS 상호작용 및 연속 학습 스트릭 보호막(최대 3칸) 지원
+8. **학습 연동 5단계 진화 펫 생츄어리 & 스트릭 보호막 (`petCompanionService.ts`, `PetSanctuaryModal.tsx`)**
+   - 실시간 Hunger 바·`Earn Food` 단어 퀴즈, 5분 `Study Boost` 2배 코인, `Pet Evolution Pokedex`·진화 세레머니, 감정 말풍선·7일 `Mood Trend` 차트, 상태별 효과음·학습 단어 말하기 지원
+   - 4종 테마 방 배경 & 5종 SVG 코스튬 장착, 연속 학습 스트릭 보호막(최대 3칸) 지원
 
 ---
 
 ## 🛠 기술 스택
 - **Frontend:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4 (`@custom-variant dark`), Lucide Icons, Recharts (지연 로딩)
 - **Backend / Proxy Server:** Node.js, Express 4, `tsx`, `esbuild`
-- **AI Integration:** Keyless 7-Layer Worldwide Free AI Waterfall (OVHcloud EU · Kilo Gateway · Pollinations · Cloudflare Workers AI · LLM7 · MLVoca · Chrome Built-in Gemini Nano) + 선택적 BYOK `@google/genai` (`gemini-4-hydrogen`, `gemini-3.1-flash-lite`)
+- **AI Integration:** Weighted Keyless Free AI Pool (6 Active + 6 Standby Auto-Replacement) + 선택적 BYOK `@google/genai` (`gemini-4-hydrogen`, `gemini-3.1-flash-lite`)
 - **Audio & Speech:** Web Speech API (TTS & SpeechRecognition), 싱글톤 `AudioContext`, `MediaRecorder` 오디오 분석
 - **Persistence:** 3-Tier Local Persistence (`localStorage` Bootstrap Cache · IndexedDB `wordloop_state_db` Blobs/Gzip Snapshots · Local File System / Electron FS IPC · Schema v3 `.json.gz`)

@@ -1,8 +1,8 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "4.9.0",
-  "description": "WordLoop English Vocabulary & Sentence Learning App with Interactive 5-Stage Study Pet Sanctuary (Sentiment Indicator, 7-Day Mood Trend Chart, Study Boost 2x Coins, Evolution Animation, Hunger Timer & Earn Food Quiz, Coins/Rooms/Costumes, Bilingual TTS, Streak Shield), Cognitive Game Engine (SM-2 SRS, JOL, ZPD), 3-Tier Local Storage, and 7-Layer Keyless Free AI",
+  "version": "4.12.1",
+  "description": "WordLoop English Vocabulary & Sentence Learning App with Interactive 5-Stage Study Pet Sanctuary (Sentiment Indicator, 7-Day Mood Trend Chart, Study Boost 2x Coins, Evolution Animation, Hunger Timer & Earn Food Quiz, Coins/Rooms/Costumes, Bilingual TTS, Streak Shield), Cognitive Game Engine (SM-2 SRS, JOL, ZPD), 3-Tier Local Storage, and Soft-Weighted Auto-Rotating Keyless Free AI Pool with Reliability Bonus & Standby Replacement",
   "author": "WordLoop Team",
   "type": "module",
   "main": "electron/main.cjs",

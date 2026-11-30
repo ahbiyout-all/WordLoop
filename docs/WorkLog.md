@@ -1,8 +1,64 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
-**최종 작업 일시:** 2026-11-27  
-**현재 버전:** WordLoop v4.8.0 (`40800`)  
+**최종 작업 일시:** 2026-11-30  
+**현재 버전:** WordLoop v4.12.1 (`41201`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.12.1 — 3차 자아성찰(Self-Reflection & Deep Audit) · 3티어 로테이션 · 복구 동기화 & 폴링/서버 안정화
+- **로테이션 및 상태 동기화 감사 수정 (`src/services/freeAiRegistryCore.ts`, `src/services/freeAiService.ts`)**:
+  - `softWeightedDraw()`를 `healthyReady → degradedReady → coolingDown` 3티어 구조로 분리해 쿨다운·장애 엔진이 정상 0% 실패율 엔진보다 먼저 1순위 선택되지 않도록 보강.
+  - `quarantineAndAutoReplace()`에 `syncProviderComputedMetrics()`를 반영하고, 자동/수동 복구 시 대체 승격 엔진의 잔여 `replacedFromProviderId`를 함께 정리해 UI 상태 일관성을 확보.
+- **UI 폴링 효율 · 타이머 누수 및 서버 하드닝 (`src/components/ApiKeyModal.tsx`, `server.ts`, `/docs/*`)**:
+  - `fetchFreeAiRegistryStatus(silent)` + 백그라운드 탭 중단(6초) 폴링 + `savedTimerRef` 언마운트 정리를 적용.
+  - `GET /api/free-ai/status|logs` 전용 Rate-Limit 버킷 분리, APK 스트림 `error`/`close` 해제 가드 및 `/docs` 전체 문서(`SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `USER_GUIDE.md`, `PATCH_NOTES.md`, `README.md`) v4.12.1 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.12.0 — 무료 AI 소프트 로테이션 가중치 조정(0% 실패율 우대) & 실시간 상태판 동기화
+- **소프트 로테이션 가중치 조정 알고리즘 (`src/types/freeAi.ts`, `src/services/freeAiRegistryCore.ts`, `src/services/freeAiService.ts`)**:
+  - `computeProviderFailureRate`, `computeSoftReliabilityAdjustment`, `syncProviderComputedMetrics`를 추가해 라플라스 스무딩 신뢰도(`reliabilityScore`)와 누적 실패율 기반 소프트 가감점(`-35 ~ +16점`)을 산정하고, `rotationWeight`(`0.48*잔여한도 + 0.27*속도 + 0.25*신뢰도 + softBonusPoints`)를 자동 동기화.
+  - `selectWeightedProviders()`를 `weight^1.4` + 황금비 위상 기반 확률적 가중 비복원 추출로 고도화해 실패율 0% 근접 엔진을 우선 선택하면서도 자연스럽게 부하를 분산.
+- **실시간 상태판 & 4초 라이브 폴링 UI (`src/components/FreeAiStatusDashboard.tsx`, `src/components/ApiKeyModal.tsx`)**:
+  - `로테이션 가중치` 차트 메트릭(우대 엔진 에메랄드 강조), 상단 `호출 실패율 · 우대` KPI, 행별 `무장애 우대 +N` 배지·`실패율 %`·소프트 보정 폭 표시, 그리고 모달 오픈 중 4초 라이브 폴링 동기화를 구현.
+
+---
+
+## 📌 Milestone: v4.11.0 — 무료 AI 자동 로테이션 · 예비 풀 교체 시스템 로그 (최근 30건) 전용 탭 신설
+- **로테이션 및 장애 대체 이력 구조화 (`src/types/freeAi.ts`, `src/services/freeAiRegistryCore.ts`, `src/services/freeAiService.ts`, `server.ts`)**:
+  - `FreeAiAuditEvent`에 `weighted_rotated`, `failover_rotated` 이벤트 유형과 `previousProviderId`, `replacementProviderId`, `reason`, `latencyMs`, `remainingPct`, `source` 메타데이터를 추가.
+  - 서버(`generateFreeAiText`, `generateFreeAiJson`)와 브라우저(`generateBrowserFreeAiText`, `generateBrowserFreeAiJson`) 양쪽에서 폴백 전환 시 직전 실패 엔진 → 대체 성공 엔진 관계를 즉시 기록하고 `GET /api/free-ai/logs` 엔드포인트를 신설.
+- **시스템 로그 30건 전용 탭 UI (`src/components/FreeAiSystemLogsTab.tsx`, `src/components/ApiKeyModal.tsx`, `src/components/FreeAiStatusDashboard.tsx`)**:
+  - AI 설정 모달에 `[시스템 로그 (30건)]` 탭을 신설해 활성 대체 현황 배너, 카테고리 필터(`전체`, `예비 풀 교체`, `로테이션·대체`, `점검·복구`), `이전 엔진 → 교체 엔진` 전환 흐름과 최근 30건 타임라인을 제공.
+
+---
+
+## 📌 Milestone: v4.10.1 — 2차 자아성찰(Self-Reflection) 심층 감사 · 타이머/렌더 안정화 & 전체 `/docs` 현행화
+- **펫 생츄어리 & TodayHub 타이머 수명주기 교정 (`PetSanctuaryModal.tsx`, `TodayHub.tsx`)**:
+  - `Study Boost` 1초 인터벌이 `petState` 변경마다 재설정되던 의존성을 `petStateRef` + `boostEndsAt`으로 분리하고, 토스트·반응 버스트·감정 반응 타이머를 ref 기반으로 언마운트 정리해 레이스 컨디션을 제거.
+- **무료 AI 상태판 UX & 날씨 사설 IP 필터 보강 (`FreeAiStatusDashboard.tsx`, `server.ts`)**:
+  - 대체 승격 안내에 공급자 공식 명칭(`providerNameMap`) 표시 및 Recharts `minWidth={0}` 적용.
+  - `extractClientPublicIp()`의 RFC1918 `172.16.0.0/12`, CGNAT `100.64.0.0/10`, 링크로컬, IPv6 사설 대역 차단 및 지오코딩 좌표 유효성 필터링 적용.
+  - `docs/` 전체 문서(`SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `USER_GUIDE.md`, `README.md`, `PATCH_NOTES.md`)를 v4.10.1 기준으로 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.10.0 — API 키 없는 무료 AI 가중치 자동 로테이션 · 일일 생존 점검 · 예비 풀 자동 교체 & 심층 감사
+- **공통 가중치 로테이션 & 장애 자동 교체 코어 (`src/types/freeAi.ts`, `src/services/freeAiRegistryCore.ts`)**:
+  - 활성 6대(`ovhcloud_free`, `kilo_free`, `pollinations`, `cloudflare_free`, `llm7_free`, `mlvoca`) + 예비 6대(`ovhcloud_qwen`, `kilo_nemotron`, `ovhcloud_gptoss`, `mlvoca_tiny`, `opencode_zen`, `chrome_builtin`) 12종 레지스트리 구축.
+  - 잔여 한도 비율(65%) + 이동평균 응답 속도(35%) 가중치 산정, 상위 후보군 공정 순환 커서, 429 쿨다운 분산, **3회 연속 실패 또는 24시간 이상 불통 시 자동 격리 및 예비 엔진 승격 교체** 구현.
+- **서버·클라이언트 생존 점검, 상태판 UI & Deep Audit 수정 (`server.ts`, `src/services/freeAiService.ts`, `src/components/FreeAiStatusDashboard.tsx`, `src/components/ApiKeyModal.tsx`, `src/App.tsx`)**:
+  - `/api/free-ai/status`, `/api/free-ai/health-check`, `/api/free-ai/report-telemetry`, `/api/free-ai/recover` 라우트, `.data/free-ai-registry.json` 원자적 영속화, 24시간 정기 점검 스케줄러, 호출 실패 즉시 비동기 재검증 구축.
+  - `ApiKeyModal`에 Recharts 기반 사용량·잔여 한도·응답 속도 분포 차트, 필터링 가능한 12종 엔진 상태판, 전체/개별 즉시 점검 및 수동 복구, 교체 이력 피드 통합.
+  - 자아성찰 감사에서 예비 풀 승격 정렬 버그, 동일 호스트 동시 헬스 스윕 자가 429 버스트, OVHcloud/Kilo 추론 모델 프로브(`message.reasoning`), OpenCode Zen 모델 ID(`mimo-v2.6-flash-free`/`deepseek-v4.1-flash-free`), 정적 호스트 일일 점검 폴백을 전수 수정 완료.
+
+---
+
+## 📌 Milestone: v4.9.0 — 펫 생츄어리 인터랙티브 고도화 & 렌더 오류 수정 (`PetSanctuaryModal.tsx`, `InactivityQuizToast.tsx`)
+- **생츄어리 확장 (`PetFoodQuizOverlay.tsx`, `PetMoodTrendChart.tsx`, `PetEvolutionPokedex.tsx`, `PetEvolutionOverlay.tsx`, `petSoundEffects.ts`)**:
+  - 시간 경과 Hunger 바 & `Earn Food` 단어 퀴즈, 5분 `Study Boost`(2배 코인), 5단계 `Pet Evolution Pokedex` 및 진화 세레머니 오버레이, 7일 `Mood Trend` 차트·`Recent Mood Logs`, 상태별 효과음 & 학습 단어 TTS 말하기 구현.
+  - `InactivityQuizToast`의 렌더 중 부모 `setState` 호출 오류(`useEffect` 분리) 및 `petCompanionService.ts` 타입(`repetitionCount`) 교정 완료.
 
 ---
 

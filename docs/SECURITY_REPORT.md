@@ -1,7 +1,7 @@
 # WordLoop 보안 점검 및 보안 강화 보고서 (Security Report)
 
-**문서 버전:** v4.8.0  
-**최종 점검일:** 2026-11-27  
+**문서 버전:** v4.12.1  
+**최종 점검일:** 2026-11-30  
 **대상 시스템:** WordLoop Web SPA (Vite/React 19), Express API 프록시(`server.ts`), PC 데스크톱(Electron) 및 모바일 패키징
 
 ---
@@ -17,19 +17,22 @@ WordLoop는 사용자의 학습 기록, 녹음 오디오, 프로필 사진 및 G
 ### 2.1 백엔드 API 프록시 · Origin 검증 · Dual-Tier Rate Limiting (`server.ts`)
 - **Cross-Origin / CSRF 방어:**
   - `/api/*` 경로 요청에 대해 `Origin` 및 `Referer` 헤더 허용 목록(localhost, 127.0.0.1, `*.run.app`, `*.google.com`, Electron/Capacitor 로컬 스킴)을 검증하여 비인가 외부 출처의 교차 호출을 HTTP 403으로 차단합니다.
-- **이중 티어 Rate Limiting & DoS 방어:**
+- **삼중 티어 Rate Limiting & DoS 방어 (v4.12.1 분리 강화):**
   - 일반 API(`/api/*`): IP당 분당 60회 제한
   - AI 생성 API(`/api/ai/*`): IP당 분당 20회 제한 및 만료 버킷 주기적 정리
+  - 읽기 전용 무료 AI 상태/로그 폴링(`GET /api/free-ai/status`, `GET /api/free-ai/logs`): 독립 읽기 버킷(분당 180회)으로 격리해 실시간 대시보드가 학습·사전 API 할당량을 소진시키지 않으며, 플랫폼 헬스(`/healthz`, `/api/health`)는 무제한 즉시 응답합니다.
 - **HTTP 보안 응답 헤더:**
   - `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Download-Options: noopen`, `X-Permitted-Cross-Domain-Policies: none`, `Cross-Origin-Opener-Policy: same-origin-allow-popups`, `Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=()`, `Content-Security-Policy: frame-ancestors 'self' https://*.google.com https://*.run.app https://*.aistudio.google.com;`
 - **오디오 업로드 멀티모달 엔드포인트 하드닝 (`/api/ai/pronunciation-report`):**
   - 해당 엔드포인트 전용 JSON 본문 상한을 `3mb`(기타 API는 `256kb`)로 엄격히 분리 제한했습니다.
   - 허용 오디오 MIME 화이트리스트(`audio/webm`, `audio/wav`, `audio/mp4`, `audio/ogg`, `audio/mpeg`, `audio/mp3`) 검증 및 Base64 문자열 길이(`<= 3,200,000`자) · 문자셋 정규식(`/^[A-Za-z0-9+/=]+$/`) 검증을 적용해 비정상 바이너리 인젝션을 차단합니다.
-- **API 키 격리 · BYOK 엄격 검증 · 무료 AI 엔드포인트 화이트리스트 (v4.4.1 보강):**
-  - 사용자 개인 API 키는 URL 쿼리가 아닌 `x-gemini-api-key` HTTP 헤더로만 수신(`extractSafeHeaderApiKey`)하고 로그에 남기지 않으며, 외부 제3자 무료 AI 엔드포인트 호출 시 절대 개인 Gemini 키를 포함하지 않습니다.
+- **API 키 격리 · BYOK 엄격 검증 · 무료 AI 엔드포인트 화이트리스트 및 텔레메트리 격리 (v4.4.1 ~ v4.10.0 보강):**
+  - 사용자 개인 API 키는 URL 쿼리가 아닌 `x-gemini-api-key` HTTP 헤더로만 수신(`extractSafeHeaderApiKey`)하고 로그에 남기지 않으며, 외부 제3자 무료 AI 엔드포인트 호출·점검 시 절대 개인 Gemini 키를 포함하지 않습니다.
   - `gemini_byok` 모드 요청 시 개인 키가 없거나 유효하지 않으면 서버 환경변수 키나 모조 성공 응답으로 우회하지 않고 HTTP `401`/`429`/`502`를 반환합니다. `ApiKeyModal` 키 테스트 역시 `sourcesUsed` 내 `'Gemini'` 실제 사용 여부와 `401`/`429`를 엄격히 확인합니다.
-  - 무료 오픈 AI 호출 대상 URL(`api.kilo.ai`, `oai.endpoints.kepler.ai.cloud.ovh.net`, `text.pollinations.ai`, `devtoolbox-api.devtoolbox-api.workers.dev`, `api.llm7.io`, `mlvoca.com`)은 코드 내 고정 HTTPS 상수 화이트리스트만 사용하며(사용자 입력 URL SSRF 원천 차단) `x-ai-engine` 헤더도 9종 허용 열거형 검증(`extractSafeAiEngine`)을 거칩니다.
-  - 서버 Gemini 호출 시 공식 지원 모델(`gemini-4-hydrogen`, `gemini-3.1-flash-lite`)만 사용하며(모달 직접 테스트 포함), `429 RESOURCE_EXHAUSTED` 오류를 안전하게 처리합니다.
+  - 무료 오픈 AI 호출 대상 URL(`api.kilo.ai`, `oai.endpoints.kepler.ai.cloud.ovh.net`, `text.pollinations.ai`, `devtoolbox-api.devtoolbox-api.workers.dev`, `api.llm7.io`, `mlvoca.com`, `opencode.ai`)은 코드 내 고정 HTTPS 상수 화이트리스트만 사용하며(사용자 입력 URL SSRF 원천 차단), `/api/free-ai/health-check`, `/api/free-ai/report-telemetry`, `/api/free-ai/recover` 모두 `VALID_FREE_PROVIDER_IDS` 열거형 검증과 텔레메트리 수치 범위 클램핑을 강제합니다.
+  - 서버 무료 AI 텔레메트리 파일(`.data/free-ai-registry.json`)은 `path.resolve` + `path.sep` 경계 검사 및 `.tmp -> rename` 원자적 쓰기로 격리 저장하며 개인 API 키는 기록하지 않습니다.
+  - 실시간 날씨 연동 프록시(`/api/weather`, `/api/weather/search`)는 `extractClientPublicIp()`에서 RFC1918(`10/8`, `172.16/12`, `192.168/16`), CGNAT(`100.64/10`), 루프백, 링크로컬, IPv6 사설 대역을 엄격히 제외하며, 위·경도 범위(`[-90,90]`/`[-180,180]`) 및 지오코딩 결과의 유한 좌표만 허용합니다.
+  - 서버 Gemini 호출 시 공식 지원 모델(`gemini-4-hydrogen`, `gemini-3.1-flash-lite`)만 사용하며 `429 RESOURCE_EXHAUSTED` 오류를 안전하게 처리합니다.
 
 ### 2.2 입력 살균 & JSON 프로토타입 오염 방어 (`deviceStorageService.ts`, `App.tsx`, `server.ts`)
 - **서버 입력 살균 (`sanitizeInputText`, `sanitizeDeepObject`):**
@@ -53,6 +56,6 @@ WordLoop는 사용자의 학습 기록, 녹음 오디오, 프로필 사진 및 G
 
 ---
 
-## 3. 🎯 점검 결론 (v4.7.0)
+## 3. 🎯 점검 결론 (v4.12.1)
 
-WordLoop v4.7.0은 결정론적 온디바이스 학습과학 인지게임 엔진(`cognitiveGameEngine.ts`), 3계층 온디바이스 격리 저장 및 경로 격리된 로컬 파일 동기화, 고정 HTTPS 화이트리스트 기반 7중 키리스 무료 AI 워터폴(개인 키 미전송 보장), BYOK/키 테스트 엄격 격리, 3MB 오디오 페이로드 및 MIME 검증, 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화, 정적 호스트 비-JSON `/api/*` 응답 방어 및 ESM 청크 무결성을 준수합니다.
+WordLoop v4.12.1은 고정 HTTPS 화이트리스트 기반 12종 무료 AI 소프트 가중치 로테이션(3티어 상태 분리·0% 실패율 우대)·일일 생존 점검·예비 풀 자동 교체(개인 키 미전송, `VALID_FREE_PROVIDER_IDS` 검증, `.data/` 경로 격리, 읽기/쓰기 Rate Limit 버킷 분리), Cloud Run 프로덕션 무중단 헬스체크(`/healthz`), 날씨 프록시 사설 IP/좌표 경계 검증, APK 스트림 안전 종료 가드, 학습 연동 5단계 진화 펫 생츄어리(타이머 수명주기 격리), 결정론적 온디바이스 학습과학 인지게임 엔진(`cognitiveGameEngine.ts`), 3계층 온디바이스 격리 저장 및 경로 격리된 로컬 파일 동기화, BYOK 엄격 격리, 3MB 오디오 페이로드 및 MIME 검증, 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화, 정적 호스트 비-JSON `/api/*` 응답 방어 및 ESM 청크 무결성을 준수합니다.

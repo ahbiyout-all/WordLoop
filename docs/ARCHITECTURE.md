@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.8.0)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.12.1)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -19,16 +19,18 @@
 │                            ▼                                               │
 │  ┌──────────────────────────────────────────────────────────────────────┐  │
 │  │ Core Services (/src/services & /src/utils)                           │  │
+│  │  • freeAiRegistryCore.ts     (가중치 로테이션·일일점검·예비풀 교체)  │  │
+│  │  • freeAiService.ts          (브라우저 직결·텔레메트리·정적폴백)    │  │
 │  │  • srsEngineService.ts       (SM-2 복습 간격 · Today 큐 생성)        │  │
 │  │  • cognitiveGameEngine.ts    (ZPD 난이도 · JOL 보정 · 3단계 비계)     │  │
-│  │  • petCompanionService.ts    (5단계 진화 펫 · 코인 · 스트릭 보호막)   │  │
+│  │  • petCompanionService.ts    (5단계 펫·Hunger·Boost·Pokedex·스트릭)  │  │
+│  │  • petWeatherService.ts      (Open-Meteo·IP 기반 실시간 날씨 연동)    │  │
 │  │  • persistentStorageEngine.ts(IndexedDB Blob · Gzip · 로컬폴더 동기화)│  │
 │  │  • deviceStorageService.ts   (Compact v2 델타 · Schema v3 .json.gz)  │  │
 │  │  • autoSavePersistenceService.ts (종료 동기 델타 스냅샷 보호)         │  │
 │  │  • speechService.ts          (싱글톤 AudioContext · TTS/STT 엔진)    │  │
 │  │  • pronunciationReportService.ts (AbortController 디바운스 AI 진단)  │  │
 │  │  • phonemeAnalysisUtils.ts   (자소-IPA 정렬 · 음소 오류 휴리스틱)    │  │
-│  │  • freeAiService.ts          (브라우저 직결 · 온디바이스 AI 체인)     │  │
 │  │  • voiceHistoryService.ts    (IndexedDB 녹음 Blob · 파형 히스토리)   │  │
 │  └─────────────────────────┬────────────────────────────────────────────┘  │
 └────────────────────────────┼───────────────────────────────────────────────┘
@@ -37,14 +39,17 @@
 ┌────────────────────────────────────────────────────────────────────────────┐
 │                      Express API Proxy Server (server.ts)                  │
 │                                                                            │
-│  • Security Middlewares: Origin/Referer 검증 · Dual-Tier Rate Limiting     │
-│  • GET  /api/health                  (서버 상태 및 live 4.8.0 버전/코드)   │
+│  • Security Middlewares: Origin/Referer 검증 · 삼중 티어 Rate Limiting     │
+│  • GET  /healthz · /api/health       (Cloud Run 헬스 & live 4.12.1 버전)   │
+│  • GET/POST /api/free-ai/status|logs|health-check|report-telemetry|recover │
+│  • GET  /api/weather|/api/weather/search (사설 IP 차단·좌표 검증 날씨 프록시)│
 │  • GET  /api/apk/info                (디스크 검증 기반 live APK 메타)      │
 │  • GET  /api/dictionary/lookup       (FreeDictionary + Wiktionary + AI)    │
 │  • POST /api/ai/pronunciation-report (3MB JSON · 오디오 MIME 검증 + 무료AI)│
 │  • POST /api/ai/roleplay/chat|report (AI 원어민 대화 & 스키마 정규화 응답) │
 │  • POST /api/ai/generate-vocab|explain|recommend-goals|generate-custom-nags│
-│    └── Server Chain: Kilo 550B -> OVHcloud -> Pollinations -> CF -> LLM7 -> MLVoca│
+│    └── Active Pool (6): OVHcloud · Kilo · Pollinations · CF · LLM7 · MLVoca│
+│    └── Standby Pool(6): OVH Qwen·OSS120B · Kilo 550B · MLVocaTiny · Zen·Nano│
 │    └── Optional BYOK Gemini: gemini-4-hydrogen -> gemini-3.1-flash-lite    │
 └────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -80,13 +85,18 @@
 - **`srsEngineService.ts` & `cognitiveGameEngine.ts`**:
   - `srsEngineService.ts`의 SM-2 알고리즘(`easeFactor`, `intervalDays`, `repetitions`, `nextReviewAt`)과 `cognitiveGameEngine.ts`의 인지 인터리빙 큐(`buildAdaptiveVocabQueue`, `buildAdaptiveSentenceQueue`), 반응속도 기반 ZPD 5단계, 3단계 비계 힌트, JOL 4사분면 보정, 유사도 기반 혼동 보기 추출이 16종 학습 게임과 양방향 연동됩니다.
 
-### 3. 백엔드 API 프록시 & 7중 키리스 무료 AI 워터폴 (`server.ts`, `freeAiService.ts`)
-- **API 키 없는 7중 무료 오픈 AI 체인**:
-  - **브라우저 직결 (`freeAiService.ts`)**: `OVHcloud EU AI`(DeepSeek V4.1 · Mistral 24B · Llama 3.3 70B · GPT-OSS 20B · Gemma 4, 5개 모델 65초 쿨다운 순환) → `Pollinations AI`(GPT-OSS 20B) → `Cloudflare Workers AI`(Llama 3.2 3B) → `LLM7 Open Gateway`(default / gpt-oss:20b / mistral-Nemo-Instruct-2407) → `Chrome Built-in Gemini Nano`(`LanguageModel` Prompt API).
-  - **Express 서버 프록시 (`server.ts`)**: 브라우저 CORS가 제한된 `Kilo AI Gateway`(kilo-auto/free · nvidia/nemotron-3.5-lightning:free, 시간당 ~200회) 및 `MLVoca Ollama`(deepseek-r1:1.5b → tinyllama)를 포함해 총 6종 클라우드 무료 공급자(`kilo_free`, `ovhcloud_free`, `pollinations`, `cloudflare_free`, `llm7_free`, `mlvoca`)를 서버 워터폴로 중계합니다.
-  - 각 공급자의 429/402/프리 티어 제한 감지 시 모델별 또는 공급자별 자동 쿨다운을 설정하고 다음 무료 엔진으로 즉시 페일오버합니다.
+### 3. 백엔드 API 프록시 & 가중치 기반 12종 키리스 무료 AI 풀 (`freeAiRegistryCore.ts`, `server.ts`, `freeAiService.ts`, `FreeAiStatusDashboard.tsx`, `FreeAiSystemLogsTab.tsx`)
+- **활성 6대 + 예비 6대 무료 AI 레지스트리 및 가중치 자동 로테이션 (`freeAiRegistryCore.ts`)**:
+  - **활성 6대 풀**: `ovhcloud_free`(Gemma 4/Mistral/DeepSeek V4.1), `kilo_free`(kilo-auto/free), `pollinations`(openai/GPT-OSS), `cloudflare_free`(Llama 3.2 3B), `llm7_free`, `mlvoca`(DeepSeek R1 1.5B).
+  - **예비 6대 풀**: `ovhcloud_qwen`(Qwen 3.6 35B), `kilo_nemotron`(Nemotron 550B/ERNIE), `ovhcloud_gptoss`(GPT-OSS 120B/Llama 3.3 70B), `mlvoca_tiny`(TinyLlama), `opencode_zen`(MiMo V2.6 Flash/DeepSeek V4.1/Big Pickle), `chrome_builtin`(온디바이스 Gemini Nano).
+  - **소프트 로테이션 가중치 산정 공식 (`computeSoftReliabilityAdjustment`, `computeProviderRotationWeight`)**: 각 엔진의 시간당/일일 잔여 사용량 비율(`48%`)·지수가중 이동평균 응답 속도(`27%`)·라플라스 스무딩 신뢰도(`25%`)를 합산하고 429 쿨다운·장애 감점을 반영한 뒤, 누적 실패율 `3%` 이하(0% 무장애 근접) 엔진에 검증 횟수에 비례한 소프트 우대 가산점(최대 `+16점`), 실패율 증가/연속 실패 누적 엔진에 점진적 감쇠(최대 `-35점`)를 적용합니다. `selectWeightedProviders()`는 `healthy → degraded → cooldown` 3티어 우선순위 분리 후 각 티어 내에서 `weight^1.4` 확률적 가중 비복원 추출과 황금비 위상 시드로 트래픽을 분산합니다.
+- **24시간 일일 생존 점검 · 호출 실패 즉시 재검증 · 자동 격리 및 예비 풀 승격**:
+  - 서버 부팅 6초 후 및 1시간 간격 스케줄러가 24시간 주기로 전 네트워크 엔진 생존 점검을 실행하며(정적 웹 환경에서는 `runClientSideDailyCheckIfDue()`가 클라이언트 측 일일 점검 수행), 동일 호스트 공유 엔드포인트(`ovhcloud_*` 등)는 호스트별 그룹화로 지연 간격을 두고 점검해 자체 429 버스트를 방지합니다.
+  - 실시간 호출 실패 시 45초 디바운스 비동기 재검증 프로브가 즉시 작동하며, **3회 연속 실패** 또는 **최초 실패 후 24시간 이상 연속 불통** 조건 충족 시 해당 엔진을 격리(`quarantined`)하고 건강한 예비 엔진을 `active`로 승격합니다. 복구 시 대체 파트너의 `replacedFromProviderId`까지 연쇄 정리합니다.
+  - 서버 영속 상태는 `.data/free-ai-registry.json` 경로 경계 검증 및 `.tmp -> renameSync` 원자적 쓰기로 보존됩니다.
+  - **시스템 로그 추적 및 최근 30건 뷰 (`FreeAiSystemLogsTab.tsx` · `GET /api/free-ai/logs`)**: 소프트 로테이션(`weighted_rotated`), 요청 중 장애 대체(`failover_rotated`), 429 분산(`rate_limit_rotated`), 예비 풀 승격(`auto_replaced`), 복구/점검 이력을 이전 엔진 → 교체 엔진 전환 정보와 함께 기록해 전용 탭에서 최근 30건까지 조회할 수 있습니다.
 - **선택적 개인 Gemini SDK (`@google/genai`) 및 엄격 BYOK 격리**:
   - `generateGeminiContent()`가 `["gemini-4-hydrogen", "gemini-3.1-flash-lite"]` 폴백 체인으로 호출하며, `gemini_byok` 모드에서는 개인 키 누락·인증 실패(`401`/`429`) 시 서버 키나 가짜 성공으로 우회하지 않습니다.
 - **동적 버전/APK 메타데이터 & 스키마 정규화**:
-  - `package.json`에서 버전(`4.7.0`)과 `SERVER_VERSION_CODE`(`40700`)를 동적 파싱해 `/api/health`와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `package.json`에서 버전(`4.12.1`)과 `SERVER_VERSION_CODE`(`41201`)를 동적 파싱해 `/api/health`와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
   - 정적 웹 배포(GitHub Pages) 시 `vendor-react` 청크(`react`, `react-dom`, `scheduler`) 통합으로 ESM 순환 참조 부팅 오류를 차단하며, `/api/*` HTML 404 응답 시 `safeParseApiJson()`으로 안전 폴백합니다.

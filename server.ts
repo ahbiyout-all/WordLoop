@@ -2,17 +2,35 @@ import express from "express";
 import path from "path";
 import fs from "fs";
 import { execSync } from "child_process";
-import { createServer as createViteServer } from "vite";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
+import type { FreeAiProviderId, FreeAiRegistrySnapshot } from "./src/types/freeAi";
+import {
+  FREE_AI_DAILY_CHECK_INTERVAL_MS,
+  VALID_FREE_PROVIDER_IDS,
+  applyHealthProbeResult,
+  createInitialRegistrySnapshot,
+  markDailyCheckCompleted,
+  normalizeRegistrySnapshot,
+  recordProviderUsageResult,
+  resetOrRecoverProvider,
+  rollUsageWindows,
+  selectWeightedProviders,
+} from "./src/services/freeAiRegistryCore";
 
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+app.set("trust proxy", 1);
+const PORT = Number(process.env.PORT) || 3000;
 
 // Disable Express server signature header
 app.disable("x-powered-by");
+
+// Lightweight platform health endpoints (always bypass rate limiters)
+app.get("/healthz", (_req, res) => {
+  res.status(200).json({ status: "ok" });
+});
 
 // Comprehensive Security HTTP response headers middleware
 app.use((_req, res, next) => {
@@ -24,7 +42,7 @@ app.use((_req, res, next) => {
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader(
     "Permissions-Policy",
-    "camera=(), microphone=(self), geolocation=(), payment=(), usb=()"
+    "camera=(), microphone=(self), geolocation=(self), payment=(), usb=()"
   );
   // Allow secure embedding in Google Cloud / AI Studio preview while defending against rogue clickjacking
   res.setHeader(
@@ -92,9 +110,36 @@ const GENERAL_MAX_REQUESTS = 60; // 60 req/min for general API
 const AI_RATE_WINDOW_MS = 60 * 1000;
 const AI_MAX_REQUESTS = 20; // 20 req/min for compute-heavy Gemini AI endpoints
 
+const statusReadRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
 app.use("/api", (req, res, next) => {
+  if (req.path === "/health") {
+    return next();
+  }
   const now = Date.now();
   const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+
+  // Dedicated high-ceiling limiter for live read-only status/log polling so dashboard refresh never starves functional routes
+  if (req.method === "GET" && (req.path === "/free-ai/status" || req.path === "/free-ai/logs")) {
+    const readRec = statusReadRateLimitMap.get(clientIp);
+    if (!readRec || now > readRec.resetAt) {
+      statusReadRateLimitMap.set(clientIp, { count: 1, resetAt: now + GENERAL_RATE_WINDOW_MS });
+    } else {
+      readRec.count += 1;
+      if (readRec.count > 180) {
+        res.setHeader("Retry-After", "60");
+        return res.status(429).json({
+          error: "상태 조회 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
+        });
+      }
+    }
+    if (statusReadRateLimitMap.size > 500) {
+      for (const [ip, data] of statusReadRateLimitMap.entries()) {
+        if (now > data.resetAt) statusReadRateLimitMap.delete(ip);
+      }
+    }
+    return next();
+  }
 
   // 1. General Rate Limiter
   const generalRecord = generalRateLimitMap.get(clientIp);
@@ -286,7 +331,7 @@ async function generateGeminiContent(ai: GoogleGenAI, params: any) {
 }
 
 // ============================================================================
-// Worldwide Keyless Free AI Waterfall (6 Providers: Kilo 550B -> OVHcloud 70B -> Pollinations -> Cloudflare Workers -> LLM7 -> MLVoca)
+// Worldwide Keyless Free AI Registry, Weighted Rotation & Auto-Replacement Engine
 // Security: Hardcoded HTTPS allowlisted endpoints only; zero user-supplied URLs, zero secrets sent.
 // ============================================================================
 const FREE_KILO_GATEWAY_URL = "https://api.kilo.ai/api/gateway/chat/completions";
@@ -295,30 +340,79 @@ const FREE_POLLINATIONS_URL = "https://text.pollinations.ai/";
 const FREE_CLOUDFLARE_WORKERS_URL = "https://devtoolbox-api.devtoolbox-api.workers.dev/ai/generate";
 const FREE_LLM7_URL = "https://api.llm7.io/v1/chat/completions";
 const FREE_MLVOCA_URL = "https://mlvoca.com/api/generate";
+const FREE_OPENCODE_ZEN_URL = "https://opencode.ai/zen/v1/chat/completions";
 
 const SERVER_KILO_MODELS = ["kilo-auto/free", "nvidia/nemotron-3.5-lightning:free"];
+const SERVER_KILO_STANDBY_MODELS = [
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "baidu/ernie-5.5-flash-preview:free",
+];
 const SERVER_OVHCLOUD_MODELS = [
+  "gemma-4-26b-a4b",
   "Mistral-Small-3.2-24B-Instruct-2506",
-  "Meta-Llama-3_3-70B-Instruct",
   "DeepSeek-V4.1-Flash-1017",
   "gpt-oss-20b",
-  "gemma-4-26b-a4b",
 ];
+const SERVER_OVHCLOUD_QWEN_MODELS = ["qwen3.6-35b-a3b", "Qwen3.5-9B"];
+const SERVER_OVHCLOUD_GPTOSS_MODELS = ["gpt-oss-120b", "Meta-Llama-3_3-70B-Instruct"];
 const SERVER_LLM7_MODELS = ["default", "gpt-oss:20b", "mistral-Nemo-Instruct-2407"];
 const SERVER_MLVOCA_MODELS = ["deepseek-r1:1.5b", "tinyllama"];
+const SERVER_MLVOCA_TINY_MODELS = ["tinyllama"];
+const SERVER_OPENCODE_ZEN_MODELS = ["mimo-v2.6-flash-free", "deepseek-v4.1-flash-free", "big-pickle"];
 
 let serverKiloCooldownUntil = 0;
 let serverPollinationsCooldownUntil = 0;
 let serverLlm7CooldownUntil = 0;
 const serverOvhCooldownUntil = new Map<string, number>();
 
-type ServerFreeProviderId =
-  | "kilo_free"
-  | "ovhcloud_free"
-  | "pollinations"
-  | "cloudflare_free"
-  | "llm7_free"
-  | "mlvoca";
+type ServerFreeProviderId = Exclude<FreeAiProviderId, "chrome_builtin">;
+
+const REGISTRY_DATA_DIR = path.resolve(process.cwd(), ".data");
+const REGISTRY_STATE_PATH = path.resolve(REGISTRY_DATA_DIR, "free-ai-registry.json");
+
+function loadPersistedRegistrySnapshot(): FreeAiRegistrySnapshot {
+  try {
+    if (!REGISTRY_STATE_PATH.startsWith(REGISTRY_DATA_DIR + path.sep)) {
+      return createInitialRegistrySnapshot();
+    }
+    if (fs.existsSync(REGISTRY_STATE_PATH)) {
+      const raw = fs.readFileSync(REGISTRY_STATE_PATH, "utf8");
+      const parsed = JSON.parse(raw);
+      return normalizeRegistrySnapshot(parsed);
+    }
+  } catch (err: any) {
+    console.warn("Failed to load Free AI registry snapshot, using defaults:", err?.message || err);
+  }
+  return createInitialRegistrySnapshot();
+}
+
+let serverFreeAiRegistry: FreeAiRegistrySnapshot = loadPersistedRegistrySnapshot();
+let saveRegistryTimer: ReturnType<typeof setTimeout> | null = null;
+const reverifyCooldownByProvider = new Map<FreeAiProviderId, number>();
+let healthSweepInFlight: Promise<FreeAiRegistrySnapshot> | null = null;
+
+function persistServerFreeAiRegistrySoon(): void {
+  if (saveRegistryTimer) clearTimeout(saveRegistryTimer);
+  saveRegistryTimer = setTimeout(() => {
+    try {
+      if (!REGISTRY_STATE_PATH.startsWith(REGISTRY_DATA_DIR + path.sep)) return;
+      if (!fs.existsSync(REGISTRY_DATA_DIR)) {
+        fs.mkdirSync(REGISTRY_DATA_DIR, { recursive: true });
+      }
+      const tmpPath = path.resolve(REGISTRY_DATA_DIR, "free-ai-registry.json.tmp");
+      if (!tmpPath.startsWith(REGISTRY_DATA_DIR + path.sep)) return;
+      fs.writeFileSync(tmpPath, JSON.stringify(serverFreeAiRegistry, null, 2), "utf8");
+      fs.renameSync(tmpPath, REGISTRY_STATE_PATH);
+    } catch (err: any) {
+      console.warn("Failed to persist Free AI registry:", err?.message || err);
+    }
+  }, 400);
+}
+
+function getServerRegistrySnapshot(): FreeAiRegistrySnapshot {
+  serverFreeAiRegistry = rollUsageWindows(serverFreeAiRegistry);
+  return serverFreeAiRegistry;
+}
 
 function extractJsonFromAiText<T = any>(rawText: string): T | null {
   if (!rawText || typeof rawText !== "string") return null;
@@ -386,7 +480,7 @@ function extractJsonFromAiText<T = any>(rawText: string): T | null {
   return null;
 }
 
-async function callServerKiloFree(prompt: string, systemInstruction: string) {
+async function callServerKiloFree(prompt: string, systemInstruction: string, isProbe: boolean = false) {
   if (Date.now() < serverKiloCooldownUntil) {
     throw new Error("Kilo Gateway cooldown active");
   }
@@ -395,7 +489,7 @@ async function callServerKiloFree(prompt: string, systemInstruction: string) {
     try {
       const res = await fetch(FREE_KILO_GATEWAY_URL, {
         method: "POST",
-        signal: AbortSignal.timeout(13000),
+        signal: AbortSignal.timeout(isProbe ? 8500 : 13000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
@@ -403,7 +497,7 @@ async function callServerKiloFree(prompt: string, systemInstruction: string) {
             ...(systemInstruction ? [{ role: "system", content: systemInstruction }] : []),
             { role: "user", content: prompt },
           ],
-          max_tokens: 2048,
+          max_tokens: isProbe ? 120 : 2048,
           temperature: 0.35,
         }),
       });
@@ -416,9 +510,13 @@ async function callServerKiloFree(prompt: string, systemInstruction: string) {
         continue;
       }
       const data: any = await res.json();
-      const clean = String(data?.choices?.[0]?.message?.content || "")
+      const rawContent = String(data?.choices?.[0]?.message?.content || "")
         .replace(/<think>[\s\S]*?<\/think>/gi, "")
         .trim();
+      const fallbackReasoning = isProbe
+        ? String(data?.choices?.[0]?.message?.reasoning || "").trim()
+        : "";
+      const clean = rawContent || fallbackReasoning;
       if (!clean) {
         lastError = new Error(`Kilo Gateway ${model} empty`);
         continue;
@@ -433,7 +531,7 @@ async function callServerKiloFree(prompt: string, systemInstruction: string) {
   throw lastError || new Error("Kilo AI Gateway unavailable");
 }
 
-async function callServerOvhCloudFree(prompt: string, systemInstruction: string) {
+async function callServerOvhCloudFree(prompt: string, systemInstruction: string, isProbe: boolean = false) {
   const now = Date.now();
   let lastError: any = null;
   let consecutive429 = 0;
@@ -443,7 +541,7 @@ async function callServerOvhCloudFree(prompt: string, systemInstruction: string)
     try {
       const res = await fetch(FREE_OVHCLOUD_URL, {
         method: "POST",
-        signal: AbortSignal.timeout(11000),
+        signal: AbortSignal.timeout(isProbe ? 8500 : 11000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
@@ -451,7 +549,7 @@ async function callServerOvhCloudFree(prompt: string, systemInstruction: string)
             ...(systemInstruction ? [{ role: "system", content: systemInstruction }] : []),
             { role: "user", content: prompt },
           ],
-          max_tokens: 1024,
+          max_tokens: isProbe ? 120 : 1024,
           temperature: 0.35,
         }),
       });
@@ -459,7 +557,7 @@ async function callServerOvhCloudFree(prompt: string, systemInstruction: string)
         serverOvhCooldownUntil.set(model, Date.now() + 35_000);
         consecutive429 += 1;
         lastError = new Error(`OVHcloud ${model} rate limited (429)`);
-        if (consecutive429 >= 2) break;
+        if (consecutive429 >= 2 || isProbe) break;
         continue;
       }
       consecutive429 = 0;
@@ -468,9 +566,13 @@ async function callServerOvhCloudFree(prompt: string, systemInstruction: string)
         continue;
       }
       const data: any = await res.json();
-      const clean = String(data?.choices?.[0]?.message?.content || "")
+      const rawContent = String(data?.choices?.[0]?.message?.content || "")
         .replace(/<think>[\s\S]*?<\/think>/gi, "")
         .trim();
+      const fallbackReasoning = isProbe
+        ? String(data?.choices?.[0]?.message?.reasoning || "").trim()
+        : "";
+      const clean = rawContent || fallbackReasoning;
       if (!clean) {
         lastError = new Error(`OVHcloud ${model} empty`);
         continue;
@@ -622,37 +724,118 @@ async function callServerMlvoca(prompt: string, systemInstruction: string) {
   throw lastError || new Error("MLVoca unavailable");
 }
 
-function getFreeProviderOrder(engine: ServerAiEngine): ServerFreeProviderId[] {
-  switch (engine) {
-    case "kilo_free":
-      return ["kilo_free", "ovhcloud_free", "pollinations", "cloudflare_free", "llm7_free", "mlvoca"];
-    case "ovhcloud_free":
-      return ["ovhcloud_free", "kilo_free", "pollinations", "cloudflare_free", "llm7_free", "mlvoca"];
-    case "pollinations":
-      return ["pollinations", "ovhcloud_free", "kilo_free", "cloudflare_free", "llm7_free", "mlvoca"];
-    case "cloudflare_free":
-      return ["cloudflare_free", "ovhcloud_free", "kilo_free", "pollinations", "llm7_free", "mlvoca"];
-    case "llm7_free":
-      return ["llm7_free", "ovhcloud_free", "kilo_free", "pollinations", "cloudflare_free", "mlvoca"];
-    case "mlvoca":
-      return ["mlvoca", "kilo_free", "ovhcloud_free", "cloudflare_free", "pollinations", "llm7_free"];
-    case "chrome_builtin":
-    case "auto_free":
-    default:
-      return ["kilo_free", "ovhcloud_free", "pollinations", "cloudflare_free", "llm7_free", "mlvoca"];
+async function callServerOpenAiCompatPool(params: {
+  url: string;
+  models: string[];
+  labelPrefix: string;
+  prompt: string;
+  systemInstruction: string;
+  headers?: Record<string, string>;
+  maxTokens?: number;
+  isProbe?: boolean;
+  cooldownMap?: Map<string, number>;
+}) {
+  const now = Date.now();
+  let lastError: any = null;
+  let consecutive429 = 0;
+
+  for (const model of params.models) {
+    const cd = params.cooldownMap?.get(model) || 0;
+    if (now < cd) continue;
+    try {
+      const res = await fetch(params.url, {
+        method: "POST",
+        signal: AbortSignal.timeout(params.isProbe ? 8500 : 12000),
+        headers: {
+          "Content-Type": "application/json",
+          ...(params.headers || {}),
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            ...(params.systemInstruction ? [{ role: "system", content: params.systemInstruction }] : []),
+            { role: "user", content: params.prompt },
+          ],
+          max_tokens: params.maxTokens ?? (params.isProbe ? 120 : 1200),
+          temperature: 0.35,
+        }),
+      });
+
+      if (res.status === 429) {
+        params.cooldownMap?.set(model, Date.now() + 45_000);
+        consecutive429 += 1;
+        lastError = new Error(`${params.labelPrefix} ${model} rate limited (429)`);
+        if (consecutive429 >= 2 || params.models.length === 1) break;
+        continue;
+      }
+      consecutive429 = 0;
+
+      if (!res.ok) {
+        lastError = new Error(`${params.labelPrefix} ${model} HTTP ${res.status}`);
+        continue;
+      }
+
+      const data: any = await res.json();
+      const rawContent = String(data?.choices?.[0]?.message?.content || "")
+        .replace(/<think>[\s\S]*?<\/think>/gi, "")
+        .trim();
+      const fallbackReasoning = params.isProbe
+        ? String(data?.choices?.[0]?.message?.reasoning || "").trim()
+        : "";
+      const clean = rawContent || fallbackReasoning;
+      if (!clean) {
+        lastError = new Error(`${params.labelPrefix} ${model} empty`);
+        continue;
+      }
+      const resolvedModel = sanitizeInputText(data?.model || model, 48);
+      return { text: clean, providerName: `${params.labelPrefix} (${resolvedModel} · 무료)` };
+    } catch (err: any) {
+      lastError = err;
+    }
   }
+  throw lastError || new Error(`${params.labelPrefix} unavailable`);
 }
 
 async function callServerFreeProvider(
   provider: ServerFreeProviderId,
   prompt: string,
-  systemInstruction: string
+  systemInstruction: string,
+  isProbe: boolean = false
 ): Promise<{ text: string; providerName: string }> {
   switch (provider) {
     case "kilo_free":
-      return callServerKiloFree(prompt, systemInstruction);
+      return callServerKiloFree(prompt, systemInstruction, isProbe);
+    case "kilo_nemotron":
+      return callServerOpenAiCompatPool({
+        url: FREE_KILO_GATEWAY_URL,
+        models: SERVER_KILO_STANDBY_MODELS,
+        labelPrefix: "Kilo Nemotron 550B",
+        prompt,
+        systemInstruction,
+        isProbe,
+      });
     case "ovhcloud_free":
-      return callServerOvhCloudFree(prompt, systemInstruction);
+      return callServerOvhCloudFree(prompt, systemInstruction, isProbe);
+    case "ovhcloud_qwen":
+      return callServerOpenAiCompatPool({
+        url: FREE_OVHCLOUD_URL,
+        models: SERVER_OVHCLOUD_QWEN_MODELS,
+        labelPrefix: "OVHcloud Qwen EU",
+        prompt,
+        systemInstruction,
+        isProbe,
+        cooldownMap: serverOvhCooldownUntil,
+      });
+    case "ovhcloud_gptoss":
+      return callServerOpenAiCompatPool({
+        url: FREE_OVHCLOUD_URL,
+        models: SERVER_OVHCLOUD_GPTOSS_MODELS,
+        labelPrefix: "OVHcloud OSS 120B",
+        prompt,
+        systemInstruction,
+        isProbe,
+        cooldownMap: serverOvhCooldownUntil,
+      });
     case "pollinations":
       return callServerPollinations(prompt, systemInstruction);
     case "cloudflare_free":
@@ -661,7 +844,170 @@ async function callServerFreeProvider(
       return callServerLlm7Free(prompt, systemInstruction);
     case "mlvoca":
       return callServerMlvoca(prompt, systemInstruction);
+    case "mlvoca_tiny": {
+      const combined = systemInstruction ? `${systemInstruction}\n\n${prompt}` : prompt;
+      const res = await fetch(FREE_MLVOCA_URL, {
+        method: "POST",
+        signal: AbortSignal.timeout(isProbe ? 8500 : 13000),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: SERVER_MLVOCA_TINY_MODELS[0], prompt: combined, stream: false }),
+      });
+      if (!res.ok) throw new Error(`MLVoca TinyLlama HTTP ${res.status}`);
+      const data: any = await res.json();
+      const clean = String(data?.response || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      if (!clean) throw new Error("MLVoca TinyLlama empty");
+      return { text: clean, providerName: "MLVoca TinyLlama (무료)" };
+    }
+    case "opencode_zen":
+      return callServerOpenAiCompatPool({
+        url: FREE_OPENCODE_ZEN_URL,
+        models: SERVER_OPENCODE_ZEN_MODELS,
+        labelPrefix: "OpenCode Zen",
+        prompt,
+        systemInstruction,
+        headers: { Authorization: "Bearer public" },
+        isProbe,
+      });
   }
+}
+
+function isRateLimitErrorMessage(err: any): boolean {
+  const msg = String(err?.message || "");
+  return msg.includes("429") || msg.toLowerCase().includes("rate limit") || msg.toLowerCase().includes("quota");
+}
+
+async function probeSingleServerProvider(
+  providerId: ServerFreeProviderId,
+  source: "daily_check" | "failure_recheck" | "manual"
+): Promise<FreeAiRegistrySnapshot> {
+  const started = Date.now();
+  try {
+    await callServerFreeProvider(
+      providerId,
+      "Reply strictly with OK.",
+      "Connection probe. Reply in 1-3 words.",
+      true
+    );
+    const latencyMs = Date.now() - started;
+    serverFreeAiRegistry = applyHealthProbeResult(serverFreeAiRegistry, {
+      providerId,
+      ok: true,
+      latencyMs,
+      source,
+    });
+  } catch (err: any) {
+    const latencyMs = Date.now() - started;
+    const is429 = isRateLimitErrorMessage(err);
+    serverFreeAiRegistry = applyHealthProbeResult(serverFreeAiRegistry, {
+      providerId,
+      ok: false,
+      latencyMs,
+      isRateLimit: is429,
+      errorMessage: err?.message || "Probe failed",
+      source,
+    });
+  }
+  persistServerFreeAiRegistrySoon();
+  return serverFreeAiRegistry;
+}
+
+function scheduleImmediateReverify(providerId: ServerFreeProviderId): void {
+  const now = Date.now();
+  const nextAllowed = reverifyCooldownByProvider.get(providerId) || 0;
+  if (now < nextAllowed) return;
+  reverifyCooldownByProvider.set(providerId, now + 45_000);
+  setTimeout(() => {
+    void probeSingleServerProvider(providerId, "failure_recheck");
+  }, 1200);
+}
+
+async function runServerHealthCheckSweep(
+  source: "daily_check" | "manual"
+): Promise<FreeAiRegistrySnapshot> {
+  if (healthSweepInFlight) return healthSweepInFlight;
+
+  healthSweepInFlight = (async () => {
+    const networkProviders = serverFreeAiRegistry.providers.filter(
+      (p): p is typeof p & { id: ServerFreeProviderId } => p.transport !== "on_device"
+    );
+
+    // Group by endpointHost so providers on distinct hosts probe concurrently while shared-host providers stagger safely
+    const hostGroups = new Map<string, Array<typeof networkProviders[number]>>();
+    for (const p of networkProviders) {
+      const group = hostGroups.get(p.endpointHost) || [];
+      group.push(p);
+      hostGroups.set(p.endpointHost, group);
+    }
+
+    await Promise.allSettled(
+      Array.from(hostGroups.values()).map(async (group) => {
+        for (let i = 0; i < group.length; i++) {
+          const p = group[i];
+          if (i > 0) {
+            const staggerMs = p.endpointHost.includes("ovh.net") ? 1800 : 750;
+            await new Promise((r) => setTimeout(r, staggerMs));
+          }
+          const started = Date.now();
+          try {
+            await callServerFreeProvider(
+              p.id,
+              "Reply strictly with OK.",
+              "Health probe. Keep output under 5 words.",
+              true
+            );
+            serverFreeAiRegistry = applyHealthProbeResult(serverFreeAiRegistry, {
+              providerId: p.id,
+              ok: true,
+              latencyMs: Date.now() - started,
+              source,
+            });
+          } catch (err: any) {
+            serverFreeAiRegistry = applyHealthProbeResult(serverFreeAiRegistry, {
+              providerId: p.id,
+              ok: false,
+              latencyMs: Date.now() - started,
+              isRateLimit: isRateLimitErrorMessage(err),
+              errorMessage: err?.message || "Health probe failed",
+              source,
+            });
+          }
+        }
+      })
+    );
+
+    const healthyCount = serverFreeAiRegistry.providers.filter(
+      (p) => p.transport !== "on_device" && p.status === "healthy"
+    ).length;
+    const totalNetwork = networkProviders.length;
+    const replacedCount = serverFreeAiRegistry.providers.filter((p) => p.status === "quarantined").length;
+    const label = source === "daily_check" ? "일일 정기 점검" : "수동 전체 점검";
+
+    serverFreeAiRegistry = markDailyCheckCompleted(
+      serverFreeAiRegistry,
+      `[${label}] ${healthyCount}/${totalNetwork}개 무료 AI 정상 가동 확인${replacedCount > 0 ? ` · 격리/교체 ${replacedCount}건` : ""}`
+    );
+    persistServerFreeAiRegistrySoon();
+    return serverFreeAiRegistry;
+  })().finally(() => {
+    healthSweepInFlight = null;
+  });
+
+  return healthSweepInFlight;
+}
+
+function getWeightedServerProviders(engine: ServerAiEngine): ServerFreeProviderId[] {
+  const snapshot = getServerRegistrySnapshot();
+  const preferredId =
+    engine !== "auto_free" && engine !== "gemini_byok" && engine !== "chrome_builtin"
+      ? (engine as FreeAiProviderId)
+      : "auto_free";
+
+  const { orderedIds, nextCursor } = selectWeightedProviders(snapshot, {
+    preferredProviderId: preferredId,
+    allowedTransports: ["browser_and_server", "server_proxy"],
+  });
+  serverFreeAiRegistry = { ...serverFreeAiRegistry, rotationCursor: nextCursor };
+  return orderedIds.filter((id): id is ServerFreeProviderId => id !== "chrome_builtin");
 }
 
 async function generateFreeAiText(
@@ -669,13 +1015,49 @@ async function generateFreeAiText(
   systemInstruction: string,
   engine: ServerAiEngine
 ): Promise<{ text: string; providerName: string }> {
-  const order = getFreeProviderOrder(engine);
+  const order = getWeightedServerProviders(engine);
   let lastError: any = null;
+  let lastFailedAttempt: { providerId: ServerFreeProviderId; reason: string } | null = null;
   for (const p of order) {
+    const started = Date.now();
     try {
-      return await callServerFreeProvider(p, prompt, systemInstruction);
-    } catch (err) {
+      const result = await callServerFreeProvider(p, prompt, systemInstruction);
+      const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
+        providerId: p,
+        success: true,
+        latencyMs: Date.now() - started,
+        source: "server",
+        ...(lastFailedAttempt && lastFailedAttempt.providerId !== p
+          ? {
+              fallbackFromProviderId: lastFailedAttempt.providerId,
+              fallbackReason: lastFailedAttempt.reason,
+            }
+          : {}),
+      });
+      serverFreeAiRegistry = recorded.snapshot;
+      persistServerFreeAiRegistrySoon();
+      return result;
+    } catch (err: any) {
       lastError = err;
+      const isRl = isRateLimitErrorMessage(err);
+      const errText = err?.message || "Call failed";
+      lastFailedAttempt = {
+        providerId: p,
+        reason: isRl ? "429 한도 도달" : String(errText).slice(0, 80),
+      };
+      const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
+        providerId: p,
+        success: false,
+        latencyMs: Date.now() - started,
+        isRateLimit: isRl,
+        errorMessage: errText,
+        source: "server",
+      });
+      serverFreeAiRegistry = recorded.snapshot;
+      persistServerFreeAiRegistrySoon();
+      if (recorded.needsImmediateReverify) {
+        scheduleImmediateReverify(p);
+      }
     }
   }
   throw lastError || new Error("Free AI providers unavailable");
@@ -699,18 +1081,64 @@ async function generateFreeAiJson<T>(
   engine: ServerAiEngine,
   validate: (parsed: T) => boolean
 ): Promise<{ data: T; providerName: string }> {
-  const order = getFreeProviderOrder(engine);
+  const order = getWeightedServerProviders(engine);
   let lastError: any = null;
+  let lastFailedAttempt: { providerId: ServerFreeProviderId; reason: string } | null = null;
   for (const p of order) {
+    const started = Date.now();
     try {
       const res = await callServerFreeProvider(p, prompt, systemInstruction);
       const parsed = extractJsonFromAiText<T>(res.text);
       if (parsed && validate(parsed)) {
+        const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
+          providerId: p,
+          success: true,
+          latencyMs: Date.now() - started,
+          source: "server",
+          ...(lastFailedAttempt && lastFailedAttempt.providerId !== p
+            ? {
+                fallbackFromProviderId: lastFailedAttempt.providerId,
+                fallbackReason: lastFailedAttempt.reason,
+              }
+            : {}),
+        });
+        serverFreeAiRegistry = recorded.snapshot;
+        persistServerFreeAiRegistrySoon();
         return { data: parsed, providerName: res.providerName };
       }
       lastError = new Error(`${p} returned invalid JSON schema`);
-    } catch (err) {
+      lastFailedAttempt = { providerId: p, reason: "JSON 형식 불일치" };
+      const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
+        providerId: p,
+        success: false,
+        latencyMs: Date.now() - started,
+        isRateLimit: false,
+        errorMessage: "JSON schema mismatch",
+        source: "server",
+      });
+      serverFreeAiRegistry = recorded.snapshot;
+      persistServerFreeAiRegistrySoon();
+    } catch (err: any) {
       lastError = err;
+      const isRl = isRateLimitErrorMessage(err);
+      const errText = err?.message || "Call failed";
+      lastFailedAttempt = {
+        providerId: p,
+        reason: isRl ? "429 한도 도달" : String(errText).slice(0, 80),
+      };
+      const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
+        providerId: p,
+        success: false,
+        latencyMs: Date.now() - started,
+        isRateLimit: isRl,
+        errorMessage: errText,
+        source: "server",
+      });
+      serverFreeAiRegistry = recorded.snapshot;
+      persistServerFreeAiRegistrySoon();
+      if (recorded.needsImmediateReverify) {
+        scheduleImmediateReverify(p);
+      }
     }
   }
   throw lastError || new Error("Free AI JSON parsing failed");
@@ -846,6 +1274,108 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+// Keyless Free AI Registry & Rotation Telemetry Endpoints
+app.get("/api/free-ai/status", (_req, res) => {
+  res.json({
+    success: true,
+    registry: getServerRegistrySnapshot(),
+  });
+});
+
+app.get("/api/free-ai/logs", (req, res) => {
+  const rawLimit = Number(req.query?.limit);
+  const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(60, Math.round(rawLimit))) : 30;
+  const snapshot = getServerRegistrySnapshot();
+  const activeReplacements = snapshot.providers
+    .filter((p) => p.status === "quarantined" || p.replacedByProviderId || p.replacedFromProviderId)
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      poolTier: p.poolTier,
+      status: p.status,
+      quarantineReason: p.quarantineReason,
+      replacedByProviderId: p.replacedByProviderId,
+      replacedFromProviderId: p.replacedFromProviderId,
+    }));
+  res.json({
+    success: true,
+    total: snapshot.auditLogs.length,
+    limit,
+    logs: snapshot.auditLogs.slice(0, limit),
+    activeReplacements,
+  });
+});
+
+app.post("/api/free-ai/health-check", async (req, res) => {
+  try {
+    const rawId = typeof req.body?.providerId === "string" ? req.body.providerId.trim() : "";
+    if (rawId) {
+      if (!VALID_FREE_PROVIDER_IDS.has(rawId as FreeAiProviderId) || rawId === "chrome_builtin") {
+        return res.status(400).json({ error: "유효하지 않은 무료 AI 엔진 식별자입니다." });
+      }
+      const registry = await probeSingleServerProvider(rawId as ServerFreeProviderId, "manual");
+      return res.json({ success: true, registry });
+    }
+    const registry = await runServerHealthCheckSweep("manual");
+    return res.json({ success: true, registry });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "무료 AI 점검 중 오류가 발생했습니다." });
+  }
+});
+
+app.post("/api/free-ai/report-telemetry", (req, res) => {
+  const rawId = typeof req.body?.providerId === "string" ? req.body.providerId.trim() : "";
+  if (!VALID_FREE_PROVIDER_IDS.has(rawId as FreeAiProviderId)) {
+    return res.status(400).json({ error: "유효하지 않은 무료 AI 엔진 식별자입니다." });
+  }
+  const providerId = rawId as FreeAiProviderId;
+  const success = Boolean(req.body?.success);
+  const latencyMs = Math.max(100, Math.min(25000, Math.round(Number(req.body?.latencyMs) || 1500)));
+  const isRateLimit = Boolean(req.body?.isRateLimit);
+  const errorMessage = sanitizeInputText(req.body?.errorMessage || "", 180);
+  const rawFallbackId =
+    typeof req.body?.fallbackFromProviderId === "string" ? req.body.fallbackFromProviderId.trim() : "";
+  const fallbackFromProviderId = VALID_FREE_PROVIDER_IDS.has(rawFallbackId as FreeAiProviderId)
+    ? (rawFallbackId as FreeAiProviderId)
+    : undefined;
+  const fallbackReason = fallbackFromProviderId
+    ? sanitizeInputText(req.body?.fallbackReason || "", 120)
+    : undefined;
+
+  const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
+    providerId,
+    success,
+    latencyMs,
+    isRateLimit,
+    errorMessage,
+    fallbackFromProviderId,
+    fallbackReason,
+    source: "browser",
+  });
+  serverFreeAiRegistry = recorded.snapshot;
+  persistServerFreeAiRegistrySoon();
+
+  if (recorded.needsImmediateReverify && providerId !== "chrome_builtin") {
+    scheduleImmediateReverify(providerId as ServerFreeProviderId);
+  }
+
+  return res.json({ success: true, registry: serverFreeAiRegistry });
+});
+
+app.post("/api/free-ai/recover", async (req, res) => {
+  const rawId = typeof req.body?.providerId === "string" ? req.body.providerId.trim() : "";
+  if (!VALID_FREE_PROVIDER_IDS.has(rawId as FreeAiProviderId)) {
+    return res.status(400).json({ error: "유효하지 않은 무료 AI 엔진 식별자입니다." });
+  }
+  const providerId = rawId as FreeAiProviderId;
+  serverFreeAiRegistry = resetOrRecoverProvider(serverFreeAiRegistry, providerId);
+  persistServerFreeAiRegistrySoon();
+  if (providerId !== "chrome_builtin") {
+    await probeSingleServerProvider(providerId as ServerFreeProviderId, "manual");
+  }
+  return res.json({ success: true, registry: getServerRegistrySnapshot() });
+});
+
 // Serve /downloads statically with strict APK package MIME headers
 app.use(
   "/downloads",
@@ -919,6 +1449,17 @@ app.get(["/api/download/apk", "/download/apk", "/WordLoop.apk"], (_req, res) => 
     res.setHeader("Cache-Control", "public, max-age=3600");
 
     const stream = fs.createReadStream(apkPath);
+    stream.on("error", (streamErr) => {
+      console.warn("APK download stream error:", streamErr?.message || streamErr);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "APK 파일을 읽는 중 오류가 발생했습니다." });
+      } else {
+        res.destroy();
+      }
+    });
+    res.on("close", () => {
+      if (!stream.destroyed) stream.destroy();
+    });
     return stream.pipe(res);
   }
 
@@ -2396,24 +2937,299 @@ Reply ONLY with compact valid JSON (max 3 phonemeItems, all feedback strings in 
   }
 });
 
+// =========================================================================
+// Pet Sanctuary Real-World Weather Sync Proxy (Open-Meteo Keyless Live API)
+// =========================================================================
+type NormalizedWeatherCondition =
+  | "sunny"
+  | "clear_night"
+  | "cloudy"
+  | "rain"
+  | "storm"
+  | "snow"
+  | "windy";
+
+const weatherResponseCache = new Map<string, { expiresAt: number; payload: any }>();
+const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
+
+function classifyWmoWeather(
+  wmoCode: number,
+  isDay: boolean,
+  windSpeedKmh: number
+): {
+  condition: NormalizedWeatherCondition;
+  conditionLabelKo: string;
+  conditionLabelEn: string;
+} {
+  if ([95, 96, 99].includes(wmoCode)) {
+    return { condition: "storm", conditionLabelKo: "천둥번개", conditionLabelEn: "Thunderstorm" };
+  }
+  if ([71, 73, 75, 77, 85, 86].includes(wmoCode)) {
+    return { condition: "snow", conditionLabelKo: "눈", conditionLabelEn: "Snow" };
+  }
+  if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(wmoCode)) {
+    return { condition: "rain", conditionLabelKo: "비", conditionLabelEn: "Rain" };
+  }
+  if (windSpeedKmh >= 28 && [0, 1, 2, 3].includes(wmoCode)) {
+    return { condition: "windy", conditionLabelKo: "강풍", conditionLabelEn: "Windy" };
+  }
+  if ([2, 3, 45, 48].includes(wmoCode)) {
+    return {
+      condition: "cloudy",
+      conditionLabelKo: wmoCode >= 45 ? "안개·흐림" : "구름 많음",
+      conditionLabelEn: wmoCode >= 45 ? "Foggy" : "Cloudy",
+    };
+  }
+  return isDay
+    ? { condition: "sunny", conditionLabelKo: "맑음", conditionLabelEn: "Sunny" }
+    : { condition: "clear_night", conditionLabelKo: "맑은 밤", conditionLabelEn: "Clear Night" };
+}
+
+function extractClientPublicIp(req: express.Request): string {
+  const forwarded = req.headers["x-forwarded-for"];
+  const rawIp =
+    (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : "") ||
+    req.ip ||
+    req.socket.remoteAddress ||
+    "";
+  const cleaned = rawIp.replace(/^::ffff:/, "").toLowerCase();
+  if (
+    !cleaned ||
+    cleaned === "::1" ||
+    cleaned === "127.0.0.1" ||
+    cleaned.startsWith("127.") ||
+    cleaned.startsWith("10.") ||
+    cleaned.startsWith("192.168.") ||
+    cleaned.startsWith("169.254.") ||
+    cleaned.startsWith("fe80:") ||
+    cleaned.startsWith("fc") ||
+    cleaned.startsWith("fd") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(cleaned) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(cleaned)
+  ) {
+    return "";
+  }
+  return cleaned;
+}
+
+app.get("/api/weather/search", async (req, res) => {
+  const q = sanitizeInputText(String(req.query.q || ""), 80);
+  if (!q) {
+    return res.status(400).json({ error: "검색할 도시 이름을 입력해 주세요." });
+  }
+  try {
+    const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+      q
+    )}&count=6&language=ko&format=json`;
+    const geoRes = await fetch(url, { signal: AbortSignal.timeout(4500) });
+    if (!geoRes.ok) {
+      return res.status(502).json({ error: "도시 검색 API 응답 오류" });
+    }
+    const geoJson = (await geoRes.json()) as { results?: any[] };
+    const results = Array.isArray(geoJson.results)
+      ? geoJson.results
+          .filter((r) => Number.isFinite(Number(r?.latitude)) && Number.isFinite(Number(r?.longitude)))
+          .map((r) => ({
+            id: String(r.id || `${r.latitude}_${r.longitude}`),
+            name: String(r.name || ""),
+            admin1: typeof r.admin1 === "string" ? r.admin1 : "",
+            country: typeof r.country === "string" ? r.country : "",
+            latitude: Number(r.latitude),
+            longitude: Number(r.longitude),
+            label: [r.name, r.admin1, r.country].filter(Boolean).slice(0, 2).join(", "),
+          }))
+      : [];
+    return res.json({ success: true, results });
+  } catch (err: any) {
+    console.warn("Weather city search failed:", err?.message || err);
+    return res.status(502).json({ error: "도시 검색 중 일시적인 네트워크 오류가 발생했습니다." });
+  }
+});
+
+app.get("/api/weather", async (req, res) => {
+  try {
+    const rawLat = req.query.lat;
+    const rawLon = req.query.lon;
+    const rawLabel = sanitizeInputText(String(req.query.label || ""), 80);
+
+    let lat = rawLat !== undefined ? Number(rawLat) : NaN;
+    let lon = rawLon !== undefined ? Number(rawLon) : NaN;
+    let locationName = rawLabel;
+    let locationMethod: "gps" | "manual" | "ip" | "default" = rawLabel
+      ? "manual"
+      : Number.isFinite(lat) && Number.isFinite(lon)
+      ? "gps"
+      : "ip";
+
+    if (
+      (rawLat !== undefined || rawLon !== undefined) &&
+      (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180)
+    ) {
+      return res.status(400).json({ error: "유효하지 않은 위도/경도 좌표입니다." });
+    }
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      const publicIp = extractClientPublicIp(req);
+      let resolvedFromIp = false;
+      try {
+        const ipLookupUrl = publicIp
+          ? `https://ipwho.is/${encodeURIComponent(publicIp)}`
+          : "https://ipwho.is/";
+        const ipRes = await fetch(ipLookupUrl, { signal: AbortSignal.timeout(2500) });
+        if (ipRes.ok) {
+          const ipJson = (await ipRes.json()) as any;
+          if (
+            ipJson?.success !== false &&
+            Number.isFinite(Number(ipJson?.latitude)) &&
+            Number.isFinite(Number(ipJson?.longitude))
+          ) {
+            lat = Number(ipJson.latitude);
+            lon = Number(ipJson.longitude);
+            locationName =
+              [ipJson.city, ipJson.region].filter(Boolean).slice(0, 2).join(", ") ||
+              ipJson.country ||
+              "현재 지역";
+            locationMethod = "ip";
+            resolvedFromIp = true;
+          }
+        }
+      } catch {
+        // Fallback smoothly below
+      }
+
+      if (!resolvedFromIp) {
+        lat = 37.5665;
+        lon = 126.978;
+        locationName = "서울";
+        locationMethod = "default";
+      }
+    }
+
+    const cacheKey = `${lat.toFixed(2)}:${lon.toFixed(2)}:${locationName}`;
+    const cached = weatherResponseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return res.json({ success: true, weather: cached.payload, cached: true });
+    }
+
+    if (!locationName) {
+      try {
+        const revUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=ko`;
+        const revRes = await fetch(revUrl, { signal: AbortSignal.timeout(2200) });
+        if (revRes.ok) {
+          const revJson = (await revRes.json()) as any;
+          locationName =
+            revJson.city ||
+            revJson.locality ||
+            revJson.principalSubdivision ||
+            revJson.countryName ||
+            `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+        }
+      } catch {
+        // Ignore reverse geocode failures
+      }
+      if (!locationName) {
+        locationName = `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+      }
+    }
+
+    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,precipitation,rain,showers,snowfall,weather_code,wind_speed_10m&timezone=auto`;
+    const omRes = await fetch(weatherUrl, { signal: AbortSignal.timeout(4500) });
+    if (!omRes.ok) {
+      return res.status(502).json({ error: "실시간 날씨 API 서버 응답 오류가 발생했습니다." });
+    }
+    const omJson = (await omRes.json()) as { current?: any; timezone?: string };
+    const cur = omJson.current;
+    if (!cur || typeof cur.temperature_2m !== "number") {
+      return res.status(502).json({ error: "날씨 데이터를 해석할 수 없습니다." });
+    }
+
+    const wmoCode = Number(cur.weather_code ?? 0);
+    const isDay = Number(cur.is_day ?? 1) === 1;
+    const windSpeedKmh = Math.round(Number(cur.wind_speed_10m ?? 0));
+    const classified = classifyWmoWeather(wmoCode, isDay, windSpeedKmh);
+
+    const payload = {
+      condition: classified.condition,
+      conditionLabelKo: classified.conditionLabelKo,
+      conditionLabelEn: classified.conditionLabelEn,
+      wmoCode,
+      temperatureC: Math.round(Number(cur.temperature_2m)),
+      apparentTemperatureC: Math.round(Number(cur.apparent_temperature ?? cur.temperature_2m)),
+      humidity: Math.round(Number(cur.relative_humidity_2m ?? 50)),
+      windSpeedKmh,
+      precipitationMm: Number(cur.precipitation ?? 0),
+      isDay,
+      locationName,
+      latitude: Number(lat.toFixed(4)),
+      longitude: Number(lon.toFixed(4)),
+      timezone: typeof omJson.timezone === "string" ? omJson.timezone : "auto",
+      fetchedAt: new Date().toISOString(),
+      source: "open-meteo",
+      locationMethod,
+    };
+
+    weatherResponseCache.set(cacheKey, {
+      expiresAt: Date.now() + WEATHER_CACHE_TTL_MS,
+      payload,
+    });
+    if (weatherResponseCache.size > 150) {
+      const now = Date.now();
+      for (const [k, entry] of weatherResponseCache.entries()) {
+        if (entry.expiresAt <= now) weatherResponseCache.delete(k);
+      }
+    }
+
+    return res.json({ success: true, weather: payload });
+  } catch (err: any) {
+    console.error("Weather API proxy error:", err?.message || err);
+    return res.status(502).json({ error: "실시간 날씨를 불러오는 중 오류가 발생했습니다." });
+  }
+});
+
 async function startServer() {
   if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), "dist");
+    const candidateDistCwd = path.join(process.cwd(), "dist");
+    const candidateDistDir = typeof __dirname !== "undefined" ? __dirname : candidateDistCwd;
+    const distPath = fs.existsSync(path.join(candidateDistCwd, "index.html"))
+      ? candidateDistCwd
+      : candidateDistDir;
     app.use(express.static(distPath));
     app.get("*", (_req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
+      const indexFile = path.join(distPath, "index.html");
+      if (fs.existsSync(indexFile)) {
+        return res.sendFile(indexFile);
+      }
+      return res.status(404).send("Not Found");
     });
   }
 
   app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+    console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
+
+  // Daily (24h) Keyless Free AI Health-Check Scheduler
+  const checkIfDailySweepDue = () => {
+    const lastIso = serverFreeAiRegistry.lastDailyCheckAt;
+    const lastMs = lastIso ? Date.parse(lastIso) : 0;
+    if (!lastIso || !Number.isFinite(lastMs) || Date.now() - lastMs >= FREE_AI_DAILY_CHECK_INTERVAL_MS) {
+      runServerHealthCheckSweep("daily_check").catch((err: any) => {
+        console.warn("Daily Free AI health sweep warning:", err?.message || err);
+      });
+    }
+  };
+
+  setTimeout(checkIfDailySweepDue, 6000);
+  setInterval(checkIfDailySweepDue, 60 * 60 * 1000);
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error("Fatal server startup error:", err);
+  process.exit(1);
+});

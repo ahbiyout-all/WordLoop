@@ -25,7 +25,12 @@ export const InactivityQuizToast: React.FC<InactivityQuizToastProps> = ({
   const [progressPct, setProgressPct] = useState<number>(100);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const totalSeconds = 20; // 20-second gentle auto-dismiss
-  const timerRef = useRef<any>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (isPaused) return;
@@ -36,8 +41,10 @@ export const InactivityQuizToast: React.FC<InactivityQuizToastProps> = ({
     timerRef.current = setInterval(() => {
       setProgressPct((prev) => {
         if (prev <= step) {
-          clearInterval(timerRef.current);
-          onClose();
+          if (timerRef.current) {
+            clearInterval(timerRef.current);
+            timerRef.current = null;
+          }
           return 0;
         }
         return prev - step;
@@ -45,9 +52,18 @@ export const InactivityQuizToast: React.FC<InactivityQuizToastProps> = ({
     }, interval);
 
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
     };
-  }, [isPaused, onClose]);
+  }, [isPaused]);
+
+  useEffect(() => {
+    if (progressPct <= 0) {
+      onCloseRef.current();
+    }
+  }, [progressPct]);
 
   const displayHours = Math.floor(elapsedHours) || 24;
 

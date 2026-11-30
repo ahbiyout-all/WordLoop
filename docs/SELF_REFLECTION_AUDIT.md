@@ -1,18 +1,59 @@
 # WordLoop 자아성찰 및 심층 시스템 감사 보고서 (Self-Reflection & Deep Audit)
 
-**문서 작성일:** 2026-11-27  
-**대상 버전:** WordLoop v4.8.0  
-**감사 범위:** 학습 연동 5단계 진화 펫 키우기 시스템(중복 보상 방지 · 스트릭 보호막 · 백업 동기화), 학습과학 기반 16종 인지게임 엔진 고도화, 3계층 로컬 파일 시스템·IndexedDB 영속성 개편, 7중 키리스 무료 AI 검증
+**문서 작성일:** 2026-11-30  
+**대상 버전:** WordLoop v4.12.1 (`41201`)  
+**감사 범위:** 3차 전수 자아성찰 감사 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts` Cloud Run 프로덕션 기동·레이트 리밋·APK 스트림), v4.12.0 소프트 로테이션 가중치 조정 & 실시간 상태판, v4.11.0 최근 30건 시스템 로그 탭, v4.10.1 2차 감사 및 펫 생츄어리/일일 점검 시스템
 
 ---
 
 ## Executive Summary (총괄 요약)
 
-v4.6.0 저장 아키텍처 개편에서는 기존 `localStorage` 단일 5MB 저장 구조에서 발생하던 **Base64 가족 사진 용량 포화**, **브라우저 캐시 초기화 시 데이터 유실 위험**, **기기 간 수동 파일 이동의 불편함**을 해소하기 위해 **Tier 1(`localStorage` <100KB 빠른 캐시) + Tier 2(IndexedDB Blob/Gzip 스냅샷 + `navigator.storage.persist()`) + Tier 3(로컬 폴더 File System Access API & Electron 샌드박스 IPC `.json.gz` 자동 동기화)** 3계층 저장 엔진(`persistentStorageEngine.ts`)을 구축하고, 부팅 시 기존 Base64 데이터를 무손실 자동 이전하도록 검증했습니다.
+v4.12.1 **3차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.11.0(시스템 로그 30건)·Cloud Run 배포 수정·v4.12.0(0% 실패율 우대 소프트 로테이션 및 실시간 상태판) 구현 전반을 대상으로 깊은 정적·실행 감사를 수행했습니다. 그 결과 **(1) `selectWeightedProviders()` 내 소프트 확률 추출 시 `degraded` 또는 429 `cooldownUntil` 상태인 엔진도 1순위 후보에 섞일 수 있던 순위 혼선 결함**, **(2) 격리 엔진 복구 시 대체 승격 엔진의 `replacedFromProviderId`가 영구 잔존해 상태판·시스템 로그 배너가 허위 대체 상태를 유지하던 동기화 누락**, **(3) `ApiKeyModal` 실시간 폴링이 비활성 탭 중단·`silent` 동기화·저장 타이머 `ref` 정리 없이 동작하며 일반 API Rate-Limit(60/min)과 버킷을 공유하던 경합 문제**, **(4) `/api/download/apk` 읽기 스트림의 에러·조기 종료 핸들러 누락**을 모두 발견해 수정하고 `/docs` 전체 문서를 `v4.12.1` 기준으로 현행화했습니다.
 
 ---
 
-## 0. 금번 v4.6.0 저장 구조 개선 & v4.5.1~v4.4.1 수정 내역
+## 0. 금번 v4.9.0 ~ v4.12.1 자아성찰 감사 및 수정 내역
+
+### -0.5 3차 심층 감사 — 소프트 로테이션 3티어 분리 · 복구 동기화 · 폴링/레이트리밋 격리 & Cloud Run 기동 하드닝 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts`)
+- **발견한 결함:**
+  1. **소프트 추첨 내 쿨다운/주의 엔진 1순위 선정 가능성 (`freeAiRegistryCore.ts`):** `selectWeightedProviders()`의 `softWeightedDraw()`가 `healthy`, `degraded`, `cooldownUntil > nowMs` 엔진을 단일 풀에서 가중 비복원 추출해, 429 쿨다운 중이거나 연속 실패 중인 엔진이 확률 구간(`phase`)에 따라 정상 0% 실패율 엔진보다 먼저 선택될 수 있었습니다.
+  2. **복구 후 `replacedFromProviderId` 잔존 & 승격 메트릭 누락 (`freeAiRegistryCore.ts`):** `quarantineAndAutoReplace()`에서 승격 엔진에 `syncProviderComputedMetrics` 대신 `rotationWeight`만 갱신했고, 격리 엔진이 복구(`recordProviderUsageResult`, `applyHealthProbeResult`, `resetOrRecoverProvider`)될 때 자신의 `replacedByProviderId`만 지우고 승격 파트너의 `replacedFromProviderId`를 지우지 않아 상태판과 시스템 로그 탭에 `"대체 승격"` 표시가 영구히 남는 문제가 있었습니다.
+  3. **라이브 폴링 이중 렌더 · 비활성 탭 호출 · 저장 타이머 누수 및 Rate-Limit 경합 (`ApiKeyModal.tsx`, `freeAiService.ts`, `server.ts`):**
+     - `fetchFreeAiRegistryStatus()`가 매 폴링마다 비-silent 이벤트를 발행해 `onChanged` + `.then(setRegistry)`가 이중 상태 업데이트를 일으켰고, 백그라운드 탭에서도 계속 폴링하며 일반 API(`/api/dictionary/lookup` 등) 60회/분 할당량을 소모했습니다.
+     - `ApiKeyModal.handleSave` / `handleRemove`의 `setTimeout(() => setSavedSuccess(false), 2500)`가 언마운트 시 정리되지 않고 있었습니다.
+  4. **APK 스트림 오류·조기 종료 리소스 정리 & Cloud Run 프로덕션 엔트리 (`server.ts`):**
+     - 정적 파일이 아닌 스트림 전송(`createReadStream().pipe(res)`)에서 `stream.on('error')` 및 `res.on('close')` 시 `stream.destroy()` 가드가 빠져 있었습니다. (직전 Cloud Run 배포 복구에서는 `process.env.PORT || 3000` 바인딩, `NODE_ENV !== 'production'` 전용 동적 `import("vite")`, `/healthz` 엔드포인트, `trust proxy` 및 `distPath` 탐색을 정착 완료)
+- **적용한 해결책:**
+  - `softWeightedDraw()`를 `healthyReady → degradedReady → coolingDown` 3티어로 엄격 분리하고, `quarantineAndAutoReplace()`에 `syncProviderComputedMetrics()` 적용 및 모든 복구 경로에서 파트너 `replacedFromProviderId: null` 연쇄 초기화를 추가했습니다.
+  - `fetchFreeAiRegistryStatus(silent)` 도입 및 `ApiKeyModal`의 `silent` 6초(백그라운드 탭 일시 정지) 폴링 + `savedTimerRef` 언마운트 정리를 적용하고, `server.ts`에서 읽기 전용 상태 조회(`GET /api/free-ai/status|logs`)에 독립 레이트 리밋 버킷(180회/분)과 APK 스트림 `error`/`close` 정리를 구현했습니다.
+
+### -0.4 2차 심층 감사 — 펫 생츄어리/홈 타이머 누수 · 상태판 UX · 날씨 사설 IP 필터 (`PetSanctuaryModal.tsx`, `TodayHub.tsx`, `FreeAiStatusDashboard.tsx`, `server.ts`)
+- **발견한 결함:**
+  1. **`Study Boost` 인터벌 재설정 & 미정리 `setTimeout` (`PetSanctuaryModal.tsx`, `TodayHub.tsx`):** `PetSanctuaryModal`의 `Study Boost` `useEffect`가 `[isOpen, petState]` 전체 객체에 의존해 쓰다듬기·먹이 주기·날씨 동기화 때마다 1초 타이머가 매번 재생성되었으며, 완료 시점의 `setIsSentimentReacting(false)` 및 `showToast`/`triggerReaction`과 `TodayHub`의 `triggerPetNotice`/`petBurst`가 ref cleanup 없이 원시 `setTimeout`을 사용하고 있었습니다.
+  2. **대체 승격 표기 원시 ID 노출 & 차트 반응형 가드 (`FreeAiStatusDashboard.tsx`):** 엔진 상태판에서 대체 승격 출처(`replacedFromProviderId`)가 `Pollinations AI` 같은 공식 명칭 대신 `pollinations` 슬러그로 노출되었고, `<ResponsiveContainer>`에 `minWidth={0}`가 빠져 있었습니다.
+  3. **사설 IP 대역 부분 검사 (`server.ts` `/api/weather`):** `extractClientPublicIp()`가 `172.16.` 프리픽스만 차단해 Docker·클라우드 리버스 프록시의 `172.17.x.x ~ 172.31.x.x` 및 `100.64.0.0/10` CGNAT 주소가 외부 `ipwho.is` 조회로 전달될 수 있었으며, `/api/weather/search` 결과의 좌표 유한성 필터가 빠져 있었습니다.
+- **적용한 해결책:**
+  - `PetSanctuaryModal`에 `petStateRef`, `[isOpen, boostEndsAt]` 단일 의존성, `toastTimerRef`/`reactionTimerRef` 언마운트 정리를 적용하고 `TodayHub` 역시 `petNoticeTimerRef`/`petBurstTimerRef`로 통일했습니다.
+  - `FreeAiStatusDashboard`에 `providerNameMap` 기반 공식 명칭 매핑과 `minWidth={0}`을 추가했습니다.
+  - `server.ts`의 `extractClientPublicIp()`에 `172.16.0.0/12`, `100.64.0.0/10`, `169.254.0.0/16`, `127.0.0.0/8`, IPv6 `fe80:`/`fc`/`fd` 필터를 추가하고 지오코딩 응답에 `Number.isFinite` 좌표 필터를 적용했습니다.
+
+### -0.3 무료 AI 가중치 로테이션 · 생존 점검 · 예비 풀 자동 교체 심층 감사 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `server.ts`)
+- **발견한 결함:**
+  1. **예비 풀 승격 우선순위 역전 (`freeAiRegistryCore.ts`):** `quarantineAndAutoReplace()` 내 `transportRank(b)`가 문자열(`b.transport`)이 아닌 레코드 객체(`b`)를 전달받아 모든 공급자가 rank `0`으로 평가되었고, 그 결과 클라우드 예비 풀(`ovhcloud_qwen`) 대신 브라우저 전용 `chrome_builtin`이 1순위로 승격되는 결함이 있었습니다.
+  2. **헬스 스윕 자가 429 버스트 & 추론 모델 프로브 누락 (`server.ts`, `freeAiService.ts`):** `runServerHealthCheckSweep` 및 브라우저 폴백이 동일 `endpointHost`를 공유하는 OVHcloud 3개 슬롯을 동시에 병렬 호출해 OVHcloud 2 RPM 제한에 자가 충돌했으며, `callServerOvhCloudFree`/`callServerKiloFree`/`callOvhCloudBrowser`가 `isProbe` 인자와 `message.reasoning` 폴백을 처리하지 않아 `gemma-4-26b-a4b` 프로브가 빈 응답으로 오인되어 연속 모델 호출로 이어졌습니다.
+  3. **OpenCode Zen 모델명 불일치 (`HTTP 400`) & 정적 호스트 폴백 누락 (`server.ts`, `freeAiService.ts`):** `opencode.ai/zen/v1/models` 실조회 기준 유효 모델 ID는 `deepseek-v4.1-flash-free` 및 `mimo-v2.6-flash-free`였으나 구명칭(`deepseek-v4-flash-free`)이 남아 매 점검 시 `HTTP 400` 영구 실패로 누적되었습니다. 또한 정적 호스팅 환경에서 `callBrowserProviderById`의 `default:` 가드가 빠져 `server_proxy` 엔진 점검 시 예외 없이 성공 처리될 수 있었고, `runClientSideDailyCheckIfDue()`가 백엔드 미존재 환경에서 브라우저 일일 점검을 생략하고 있었습니다.
+- **적용한 해결책:**
+  - `quarantineAndAutoReplace()`의 `transportRank(p)`가 `p.transport` 및 검증 수준을 정확히 판별하도록 교정하고 `npx tsx` 단위 테스트로 `pollinations` 3회 연속 실패 시 `ovhcloud_qwen` 승격·24시간 불통 격리·429 쿨다운 격리·수동 복구를 모두 단언 검증했습니다.
+  - `runServerHealthCheckSweep` 및 클라이언트 헬스 스윕에 `endpointHost`별 그룹화 + 순차 지연(`1800ms`/`750ms`)을 적용하고, 전 OVHcloud/Kilo 핸들러에 `isProbe` + `message.reasoning` 폴백을 통일했습니다.
+  - `SERVER_OPENCODE_ZEN_MODELS`를 `["mimo-v2.6-flash-free", "deepseek-v4.1-flash-free", "big-pickle"]`로 갱신하고 `.data/free-ai-registry.json` 원자적 쓰기(`.tmp -> renameSync`) 및 `ErrorBoundary` 캐시 초기화 시 레지스트리 캐시 정리를 반영했습니다.
+
+### -0.2 `InactivityQuizToast` 렌더 중 상태 업데이트 오류 & 펫 사운드/타입 수정 (`InactivityQuizToast.tsx`, `petCompanionService.ts`)
+- **발견한 결함:** `InactivityQuizToast`가 `setProgressPct` 업데이터 콜백 내부에서 부모 `App`의 `onClose()`를 직접 호출해 React 19 `Cannot update a component (App) while rendering a different component (InactivityQuizToast)` 오류가 발생했으며, `petCompanionService.ts` 내 존재하지 않는 `srs.reps` 참조가 타입 검사에서 감지되었습니다.
+- **적용한 해결책:** `onCloseRef`와 `useEffect([progressPct])`로 만료 콜백을 렌더 이후 이펙트로 분리해 React 경고를 근본 제거하고, `v.srs?.repetitionCount` 및 `Boolean(v.isLearned)`로 교정했습니다.
+
+---
+
+## 0.1 이전 감사(v4.6.0 ~ v4.4.1) 주요 해결 내역 (Reference)
 
 ### -0.1 `localStorage` 5MB 포화 · 대용량 사진 혼재 · 캐시 초기화 유실 위험 해소 (`persistentStorageEngine.ts`, `UserProfileModal.tsx`, `JsonBackupModal.tsx`, `electron/main.cjs`, `App.tsx`)
 - **발견한 구조적 한계:**
@@ -107,12 +148,12 @@ v4.6.0 저장 아키텍처 개편에서는 기존 `localStorage` 단일 5MB 저�
 
 ---
 
-## 3. 종합 품질 검증 지표 (v4.3.2 Verification)
+## 3. 종합 품질 검증 지표 (v4.12.1 Verification)
 
 | 검증 항목 | 상태 | 검증 근거 |
 | :--- | :---: | :--- |
-| **Compact v2 & 보안 유틸 런타임 검증** | **Verified** | `npx tsx` 단언 테스트로 ID 프리픽스, 중복 방지, 체크섬, `__proto__` 정화 확인 |
+| **소프트 로테이션 3티어·복구 동기화** | **Verified** | `freeAiRegistryCore.ts` 0% 실패율 우대(+16점) vs 실패(40%, -35점) 및 3티어 추첨·복구 시뮬레이션 통과 |
+| **실시간 폴링·타이머 누수·레이트 리밋** | **Verified** | `ApiKeyModal` `savedTimerRef`/백그라운드 정지/이중 렌더 차단 및 `server.ts` `/free-ai/status|logs` 버킷 분리 적용 |
 | **TypeScript & Lint (`tsc --noEmit`)** | **Verified** | `lint_applet` 0 에러 통과 |
-| **프로덕션 빌드 (`compile_applet`)** | **Verified** | Vite 클라이언트 + `esbuild` `server.cjs` 컴파일 성공 |
-| **Express 서버 헬스 & APK API** | **Verified** | 재기동 후 `/api/health`, `/api/apk/info` `4.3.2` / `40302` 응답 확인 |
+| **프로덕션 빌드 & Cloud Run 기동** | **Verified** | `npm run build` (`vite` + `dist/server.cjs`) 및 `/healthz`, `/api/health` (`4.12.1` / `41201`) 검증 완료 |
 | **블로킹 다이얼로그(`alert`) 제거** | **Verified** | `src/` 전역 `grep` 기준 실행 코드 0건 확인 |

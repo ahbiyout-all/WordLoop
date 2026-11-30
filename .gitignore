@@ -121,6 +121,7 @@ coverage/
 .turbo/
 .eslintcache
 .temp/
+.data/
 *.tmp
 *.temp
 *~

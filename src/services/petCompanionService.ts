@@ -6,6 +6,10 @@ import {
   playPetSoundEffect,
   resolvePetTapSoundCue,
 } from './petSoundEffects';
+import {
+  PetWeatherData,
+  getWeatherEnvironmentMeta,
+} from './petWeatherService';
 
 export { playPetSoundEffect, resolvePetTapSoundCue };
 export type { PetSoundEffectId };
@@ -1027,8 +1031,9 @@ export function getPetSentimentIndicator(params: {
   masteredCount: number;
   streakDays: number;
   nowMs?: number;
+  weather?: PetWeatherData | null;
 }): PetSentimentIndicator {
-  const { state, dueCount, masteredCount, streakDays, nowMs = Date.now() } = params;
+  const { state, dueCount, masteredCount, streakDays, nowMs = Date.now(), weather = null } = params;
   const boostStatus = getStudyBoostStatus(state, nowMs);
   if (boostStatus.isActive) {
     return {
@@ -1147,6 +1152,24 @@ export function getPetSentimentIndicator(params: {
   }
 
   if (hasStudiedToday && (state.dailyLedger.questClaimed || state.dailyLedger.vocabIds.length >= 3)) {
+    if (weather && (weather.condition === 'rain' || weather.condition === 'storm')) {
+      return {
+        sentiment: 'happy',
+        emoji: '☂️',
+        shortLabel: '빗소리 열공!',
+        detail: `${weather.locationName}에 ${weather.conditionLabelKo}(${weather.temperatureC}°C)가 내려 우산을 쓰고 단어 ${state.dailyLedger.vocabIds.length}개를 공부했어요!`,
+        tone: 'indigo',
+      };
+    }
+    if (weather && weather.condition === 'sunny') {
+      return {
+        sentiment: 'happy',
+        emoji: '😎',
+        shortLabel: '햇살 최고!',
+        detail: `${weather.locationName}의 맑은 햇살(${weather.temperatureC}°C) 아래 선글라스를 끼고 기분이 날아갈 것 같아요!`,
+        tone: 'emerald',
+      };
+    }
     return {
       sentiment: 'happy',
       emoji: '😄',
@@ -1158,6 +1181,15 @@ export function getPetSentimentIndicator(params: {
 
   // 5. Active today or all reviews cleared -> proud/focused
   if (hasStudiedToday || (dueCount === 0 && masteredCount > 0)) {
+    if (weather && weather.condition === 'snow') {
+      return {
+        sentiment: 'proud',
+        emoji: '❄️',
+        shortLabel: '눈 오는 날!',
+        detail: `${weather.locationName}에 눈이 내려 털모자를 쓰고 기분 좋게 복습 중이에요 (+4 기분).`,
+        tone: 'indigo',
+      };
+    }
     return {
       sentiment: 'proud',
       emoji: streakDays >= 3 ? '🔥' : '🤓',
@@ -1170,7 +1202,47 @@ export function getPetSentimentIndicator(params: {
     };
   }
 
-  // 6. Default curious state waiting to warm up
+  // 6. Weather-reactive idle/curious state
+  if (weather) {
+    if (weather.condition === 'rain' || weather.condition === 'storm') {
+      return {
+        sentiment: 'curious',
+        emoji: weather.condition === 'storm' ? '⛈️' : '☂️',
+        shortLabel: weather.condition === 'storm' ? '비바람 피신' : '빗속 우산',
+        detail: `${weather.locationName} 바깥에 ${weather.conditionLabelKo}(${weather.temperatureC}°C)가 와서 우산을 썼어요. 따뜻한 실내에서 단어 몇 개 같이 볼까요?`,
+        tone: 'indigo',
+      };
+    }
+    if (weather.condition === 'sunny') {
+      return {
+        sentiment: 'happy',
+        emoji: '😎',
+        shortLabel: '햇살 상쾌!',
+        detail: `${weather.locationName} 날씨가 맑아(${weather.temperatureC}°C) 선글라스를 꺼냈어요! 햇살 기운으로 학습을 시작해볼까요?`,
+        tone: 'amber',
+      };
+    }
+    if (weather.condition === 'snow') {
+      return {
+        sentiment: 'proud',
+        emoji: '❄️',
+        shortLabel: '첫눈 설렘!',
+        detail: `${weather.locationName}에 눈이 내려(${weather.temperatureC}°C) 겨울 모자를 썼어요! 오늘 단어도 가볍게 정복해봐요.`,
+        tone: 'indigo',
+      };
+    }
+    if (weather.condition === 'clear_night') {
+      return {
+        sentiment: 'curious',
+        emoji: '🌙',
+        shortLabel: '밤공기 집중',
+        detail: `${weather.locationName}의 고요한 밤(${weather.temperatureC}°C)에 랜턴을 켰어요. 잠들기 전 가벼운 복습 어때요?`,
+        tone: 'indigo',
+      };
+    }
+  }
+
+  // 7. Default curious state waiting to warm up
   return {
     sentiment: 'curious',
     emoji: dueCount > 0 ? '💭' : '🌱',
@@ -1205,6 +1277,7 @@ export function buildPetMoodTrend7Days(params: {
   masteredCount?: number;
   streakDays?: number;
   nowMs?: number;
+  weather?: PetWeatherData | null;
 }): PetMoodTrendSummary {
   const {
     state,
@@ -1214,6 +1287,7 @@ export function buildPetMoodTrend7Days(params: {
     masteredCount = 0,
     streakDays = 1,
     nowMs = Date.now(),
+    weather = null,
   } = params;
 
   const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
@@ -1251,6 +1325,7 @@ export function buildPetMoodTrend7Days(params: {
     masteredCount,
     streakDays,
     nowMs,
+    weather,
   });
 
   const days: PetMoodTrendPoint[] = [];
@@ -1296,7 +1371,8 @@ export function buildPetMoodTrend7Days(params: {
       label = liveSentiment.shortLabel;
       const unitBoost = Math.min(8, studyUnits);
       const vitalityShift = Math.round((state.fullness - 60) * 0.12);
-      moodScore = Math.min(100, Math.max(15, meta.baseScore + unitBoost + vitalityShift));
+      const weatherShift = weather ? getWeatherEnvironmentMeta(weather).moodDelta : 0;
+      moodScore = Math.min(100, Math.max(15, meta.baseScore + unitBoost + vitalityShift + weatherShift));
     } else if (isConsistent) {
       sentiment = studyUnits >= 6 || consecutiveActive >= 3 ? 'happy' : 'proud';
       const base = sentiment === 'happy' ? 84 : 72;
@@ -1354,14 +1430,21 @@ export function buildPetMoodTrend7Days(params: {
  */
 export function deriveSentimentFromConsistency(
   trend: PetMoodTrendSummary,
-  liveSentiment: PetSentimentIndicator
+  liveSentiment: PetSentimentIndicator,
+  weather?: PetWeatherData | null
 ): PetSentimentIndicator {
+  const weatherTag = weather
+    ? ` · ${getWeatherEnvironmentMeta(weather).emoji} ${weather.locationName} ${weather.temperatureC}°C`
+    : '';
   if (
     liveSentiment.sentiment === 'focused' ||
     liveSentiment.sentiment === 'ecstatic' ||
     liveSentiment.sentiment === 'hungry'
   ) {
-    return liveSentiment;
+    return {
+      ...liveSentiment,
+      detail: `${liveSentiment.detail}${weatherTag}`,
+    };
   }
 
   if (trend.consistentDays <= 1 && trend.avgMoodScore < 48) {
@@ -1369,7 +1452,7 @@ export function deriveSentimentFromConsistency(
       sentiment: 'bored',
       emoji: '🥱',
       shortLabel: '심심해...',
-      detail: `최근 7일 학습 일관성 ${trend.consistentDays}/7일(평균 ${trend.avgMoodScore}점)이라 공부가 고파요!`,
+      detail: `최근 7일 학습 일관성 ${trend.consistentDays}/7일(평균 ${trend.avgMoodScore}점)이라 공부가 고파요!${weatherTag}`,
       tone: 'rose',
     };
   }
@@ -1379,7 +1462,7 @@ export function deriveSentimentFromConsistency(
       sentiment: 'happy',
       emoji: liveSentiment.sentiment === 'happy' ? liveSentiment.emoji : '🥳',
       shortLabel: liveSentiment.sentiment === 'happy' ? liveSentiment.shortLabel : `주간 ${trend.consistentDays}일 열공!`,
-      detail: `최근 7일 중 ${trend.consistentDays}일 학습 달성 (평균 기분 ${trend.avgMoodScore}점)으로 최고조예요!`,
+      detail: `최근 7일 중 ${trend.consistentDays}일 학습 달성 (평균 기분 ${trend.avgMoodScore}점)으로 최고조예요!${weatherTag}`,
       tone: 'emerald',
     };
   }
@@ -1387,17 +1470,46 @@ export function deriveSentimentFromConsistency(
   if (trend.consistentDays >= 3 && liveSentiment.sentiment === 'curious') {
     return {
       sentiment: 'proud',
-      emoji: '🔥',
+      emoji: weather?.condition === 'rain' || weather?.condition === 'storm' ? '☂️' : '🔥',
       shortLabel: `주간 ${trend.consistentDays}일 꾸준함`,
-      detail: `최근 7일 중 ${trend.consistentDays}일 학습을 이어가며 성장 중이에요 (평균 ${trend.avgMoodScore}점).`,
+      detail: `최근 7일 중 ${trend.consistentDays}일 학습을 이어가며 성장 중이에요 (평균 ${trend.avgMoodScore}점)${weatherTag}.`,
       tone: 'indigo',
     };
   }
 
   return {
     ...liveSentiment,
-    detail: `${liveSentiment.detail} (7일 학습 ${trend.consistentDays}/7일 · 평균 ${trend.avgMoodScore}점)`,
+    detail: `${liveSentiment.detail} (7일 학습 ${trend.consistentDays}/7일 · 평균 ${trend.avgMoodScore}점)${weatherTag}`,
   };
+}
+
+/**
+ * Record today's real-world weather sync event in Recent Mood Logs (deduplicated per day & condition).
+ */
+export function syncWeatherMoodLog(weather: PetWeatherData): PetCompanionState {
+  const todayStr = getLocalDateString();
+  const current = loadPetState();
+  const existing = current.moodLogs || [];
+  const dedupeKey = `weather_${todayStr}_${weather.condition}`;
+  if (existing.some((entry) => entry.id === dedupeKey)) {
+    return current;
+  }
+  const meta = getWeatherEnvironmentMeta(weather);
+  const entry: PetMoodLogEntry = {
+    id: dedupeKey,
+    at: new Date().toISOString(),
+    dateStr: todayStr,
+    sentiment: meta.moodDelta >= 2 ? 'happy' : meta.moodDelta < 0 ? 'curious' : 'proud',
+    emoji: meta.emoji,
+    triggerTitle: `Weather Sync · ${weather.conditionLabelEn} (${weather.temperatureC}°C)`,
+    detail: `${weather.locationName} ${weather.conditionLabelKo} · ${meta.propLabelKo} (${meta.moodEffectTextKo})`,
+    category: meta.moodDelta >= 2 ? 'positive' : meta.moodDelta < 0 ? 'neutral' : 'positive',
+    source: 'recorded',
+  };
+  return savePetState({
+    ...current,
+    moodLogs: [entry, ...existing].slice(0, 60),
+  });
 }
 
 function appendMoodLog(
@@ -2627,10 +2739,45 @@ export function generatePetDialogue(params: {
   masteredCount: number;
   featuredWord?: VocabItem | null;
   seedOffset?: number;
+  weather?: PetWeatherData | null;
 }): PetDialogueLine {
-  const { state, dueCount, streakDays, masteredCount, featuredWord, seedOffset = 0 } = params;
+  const { state, dueCount, streakDays, masteredCount, featuredWord, seedOffset = 0, weather = null } = params;
   const hour = new Date().getHours();
   const candidates: PetDialogueLine[] = [];
+
+  if (weather) {
+    if (weather.condition === 'rain' || weather.condition === 'storm') {
+      candidates.push({
+        en: `It's ${weather.condition === 'storm' ? 'stormy' : 'rainy'} and ${weather.temperatureC}°C in ${weather.locationName}! Good thing I have my umbrella—let's review cozy indoors.`,
+        ko: `${weather.locationName}에 ${weather.conditionLabelKo}(${weather.temperatureC}°C)가 내려 우산을 펼쳤어요! 따뜻한 방에서 함께 단어를 복습해요.`,
+        tag: '실시간 날씨 · 비',
+      });
+    } else if (weather.condition === 'sunny') {
+      candidates.push({
+        en: `Sunny skies and ${weather.temperatureC}°C in ${weather.locationName}! I put on my sunglasses—let's shine on today's English quiz!`,
+        ko: `${weather.locationName} 날씨가 화창해서(${weather.temperatureC}°C) 선글라스를 썼어요! 햇살 기운으로 오늘의 영단어도 빛내봐요.`,
+        tag: '실시간 날씨 · 맑음',
+      });
+    } else if (weather.condition === 'snow') {
+      candidates.push({
+        en: `Snowflakes are falling in ${weather.locationName} at ${weather.temperatureC}°C! Bundle up warm and conquer 3 new words with me.`,
+        ko: `${weather.locationName}에 눈이 내리고 있어요(${weather.temperatureC}°C)! 털모자 쓰고 따뜻하게 단어 3개만 같이 정복해요.`,
+        tag: '실시간 날씨 · 눈',
+      });
+    } else if (weather.condition === 'clear_night') {
+      candidates.push({
+        en: `Clear starry night in ${weather.locationName} (${weather.temperatureC}°C). My study lantern is lit for a peaceful review!`,
+        ko: `맑은 밤하늘 아래(${weather.temperatureC}°C) 공부 랜턴을 켰어요. 조용한 밤에 복습하면 기억이 오래 남아요!`,
+        tag: '실시간 날씨 · 밤',
+      });
+    } else if (weather.condition === 'windy') {
+      candidates.push({
+        en: `Breezy winds at ${weather.windSpeedKmh} km/h outside! Stay steady at your desk and keep your study streak strong.`,
+        ko: `밖에 바람이 세차게 불어요(${weather.windSpeedKmh} km/h)! 실내 책상에서 흔들리지 않고 연속 학습을 이어가요.`,
+        tag: '실시간 날씨 · 강풍',
+      });
+    }
+  }
 
   if (state.fullness < 35) {
     candidates.push(

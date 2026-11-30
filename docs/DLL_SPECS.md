@@ -1,6 +1,6 @@
 # WordLoop 모듈 및 네이티브 패키지 명세서 (DLL & Module Specs)
 
-**문서 버전:** v3.40.0  
+**문서 버전:** v4.12.1  
 **프로젝트:** WordLoop AI Multi-Platform Suite  
 **레포지토리:** https://github.com/ahbiyout-all/WordLoop  
 **순수 창작 DLL 상세 기술 문서:** [/docs/NATIVE_DLL_ARCHITECTURE.md](./NATIVE_DLL_ARCHITECTURE.md)
@@ -14,7 +14,9 @@ WordLoop는 크로스 플랫폼 호환성과 독립적인 실행을 보장하기
 ```
 [UI / Presentation Layer (React 19 + Tailwind CSS + Lucide)]
                         │
-[Application State & Learning Engines (Vocab, Quiz, Roleplay, Games)]
+[Application State & Learning Engines (Vocab, Quiz, 16 Games, Pet Sanctuary)]
+                        │
+[Multi-Engine AI Layer (12 Keyless Free AI Rotation + Optional Gemini BYOK)]
                         │
 [Audio Processing & Waveform Analysis (VAD, PCM, Web Audio API)]
                         │
@@ -55,7 +57,7 @@ WordLoop는 크로스 플랫폼 호환성과 독립적인 실행을 보장하기
   - 무설치 포터블: `WordLoop-v{version}-Windows-Portable.exe`
 - **주요 기능:**
   - 창 크기 자동 저장 및 복원
-  - 로컬 오프라인 모드(인터넷 연결 없이도 3,210단어 및 14종 게임 100% 실행)
+  - 로컬 오프라인 모드(인터넷 연결 없이도 3,210단어 및 16종 인지/아케이드 게임 100% 실행)
   - 마이크 권한 네이티브 요청 및 백그라운드 오디오 유지
 
 ### 2.2 📱 모바일 네이티브 브릿지 (Capacitor Android & iOS)

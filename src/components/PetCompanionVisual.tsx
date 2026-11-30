@@ -6,6 +6,10 @@ import {
   PetSentimentIndicator,
   PetStage,
 } from '../services/petCompanionService';
+import {
+  PetWeatherData,
+  getWeatherEnvironmentMeta,
+} from '../services/petWeatherService';
 
 import stage1EggImg from '../assets/images/pet_stage1_egg_1795772976376.jpg';
 import stage2BabyImg from '../assets/images/pet_stage2_baby_1795772976792.jpg';
@@ -158,6 +162,280 @@ export const CostumeOverlaySvg: React.FC<CostumeOverlayProps> = ({ costume, stag
   return null;
 };
 
+interface WeatherOverlayProps {
+  weather: PetWeatherData | null;
+  stage: PetStage;
+}
+
+export const WeatherPropOverlaySvg: React.FC<WeatherOverlayProps> = ({ weather, stage }) => {
+  if (!weather) return null;
+  const meta = getWeatherEnvironmentMeta(weather);
+
+  if (meta.propType === 'sunglasses') {
+    const glassesTop = stage === 1 ? 'top-[39%]' : 'top-[31%]';
+    return (
+      <svg
+        viewBox="0 0 130 46"
+        aria-hidden="true"
+        data-testid="pet-weather-prop-sunglasses"
+        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 ${glassesTop} w-[58%] z-20 drop-shadow-md`}
+      >
+        <defs>
+          <linearGradient id="petSunLens" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#0f172a" stopOpacity="0.95" />
+            <stop offset="60%" stopColor="#1e293b" stopOpacity="0.92" />
+            <stop offset="100%" stopColor="#334155" stopOpacity="0.88" />
+          </linearGradient>
+        </defs>
+        <path
+          d="M14 14 Q36 10 56 16 L54 32 Q36 39 18 32 Z"
+          fill="url(#petSunLens)"
+          stroke="#f59e0b"
+          strokeWidth="2.6"
+        />
+        <path
+          d="M116 14 Q94 10 74 16 L76 32 Q94 39 112 32 Z"
+          fill="url(#petSunLens)"
+          stroke="#f59e0b"
+          strokeWidth="2.6"
+        />
+        <path d="M56 17 Q65 13 74 17" fill="none" stroke="#f59e0b" strokeWidth="3" strokeLinecap="round" />
+        <path d="M5 14 L15 16 M115 16 L125 14" stroke="#f59e0b" strokeWidth="2.6" strokeLinecap="round" />
+        <path d="M23 18 L34 29 M81 18 L92 29" stroke="#ffffff" strokeOpacity="0.48" strokeWidth="2.2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (meta.propType === 'umbrella') {
+    const canopyColor = weather.condition === 'storm' ? '#4338ca' : '#0284c7';
+    const canopyAccent = weather.condition === 'storm' ? '#818cf8' : '#38bdf8';
+    return (
+      <svg
+        viewBox="0 0 180 120"
+        aria-hidden="true"
+        data-testid="pet-weather-prop-umbrella"
+        className="pointer-events-none absolute left-1/2 -translate-x-1/2 -top-[34%] w-[108%] z-20 drop-shadow-lg"
+      >
+        {/* Canopy shadow */}
+        <path
+          d="M14 58 Q90 4 166 58 Q144 48 126 58 Q108 48 90 58 Q72 48 54 58 Q36 48 14 58 Z"
+          fill={canopyColor}
+          stroke="#e0f2fe"
+          strokeWidth="2.2"
+        />
+        <path
+          d="M90 12 Q66 34 54 57 M90 12 Q114 34 126 57 M90 12 L90 57"
+          fill="none"
+          stroke={canopyAccent}
+          strokeWidth="2.4"
+        />
+        {/* Finial tip */}
+        <path d="M90 4 L90 12" stroke="#bae6fd" strokeWidth="3.2" strokeLinecap="round" />
+        {/* Wooden handle descending neatly to the side */}
+        <path
+          d="M90 57 L90 98 Q90 112 78 112 Q69 112 69 103"
+          fill="none"
+          stroke="#d97706"
+          strokeWidth="4.2"
+          strokeLinecap="round"
+        />
+        {/* Water sheen droplets */}
+        <circle cx="44" cy="34" r="2.2" fill="#e0f2fe" opacity="0.85" />
+        <circle cx="136" cy="36" r="2" fill="#e0f2fe" opacity="0.85" />
+      </svg>
+    );
+  }
+
+  if (meta.propType === 'snow_gear') {
+    const hatTop = stage === 1 ? '-top-[4%]' : '-top-[18%]';
+    return (
+      <svg
+        viewBox="0 0 140 72"
+        aria-hidden="true"
+        data-testid="pet-weather-prop-snow"
+        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 ${hatTop} w-[66%] z-20 drop-shadow-md`}
+      >
+        <circle cx="70" cy="12" r="9" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="1.5" />
+        <path d="M32 50 Q38 16 70 16 Q102 16 108 50 Z" fill="#0284c7" stroke="#bae6fd" strokeWidth="2" />
+        <rect x="26" y="46" width="88" height="15" rx="7.5" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="2" />
+        <path d="M44 46 V61 M70 46 V61 M96 46 V61" stroke="#7dd3fc" strokeWidth="2" />
+      </svg>
+    );
+  }
+
+  if (meta.propType === 'lantern') {
+    return (
+      <svg
+        viewBox="0 0 60 76"
+        aria-hidden="true"
+        data-testid="pet-weather-prop-lantern"
+        className="pointer-events-none absolute -left-[12%] bottom-[8%] w-[28%] z-20 drop-shadow-lg"
+      >
+        <circle cx="30" cy="46" r="20" fill="rgba(251,191,36,0.28)" />
+        <path d="M22 22 Q30 10 38 22" fill="none" stroke="#cbd5e1" strokeWidth="2.4" />
+        <rect x="17" y="22" width="26" height="34" rx="6" fill="#fef08a" stroke="#d97706" strokeWidth="2.5" />
+        <rect x="14" y="20" width="32" height="5" rx="2.5" fill="#475569" />
+        <rect x="14" y="54" width="32" height="5" rx="2.5" fill="#475569" />
+        <ellipse cx="30" cy="40" rx="5" ry="9" fill="#f59e0b" />
+      </svg>
+    );
+  }
+
+  if (meta.propType === 'windbreaker') {
+    return (
+      <svg
+        viewBox="0 0 80 40"
+        aria-hidden="true"
+        data-testid="pet-weather-prop-wind"
+        className="pointer-events-none absolute -right-[14%] bottom-[16%] w-[36%] z-20 drop-shadow-sm"
+      >
+        <path
+          d="M6 22 Q28 10 48 19 T74 14"
+          fill="none"
+          stroke="#38bdf8"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M10 30 Q34 22 52 28 T76 24"
+          fill="none"
+          stroke="#bae6fd"
+          strokeWidth="2.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
+  return null;
+};
+
+const WeatherAtmosphereOverlay: React.FC<{ weather: PetWeatherData | null }> = ({ weather }) => {
+  if (!weather) return null;
+
+  if (weather.condition === 'sunny') {
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 86% 14%, rgba(253, 224, 71, 0.36) 0%, rgba(251, 191, 36, 0.14) 36%, transparent 68%)',
+          }}
+        />
+        <div className="absolute -top-6 -right-6 w-28 h-28 rounded-full bg-amber-300/35 blur-xl" />
+        <svg viewBox="0 0 80 80" className="absolute top-3 right-3 w-12 h-12 text-amber-300 drop-shadow">
+          <circle cx="40" cy="40" r="15" fill="currentColor" opacity="0.92" />
+          <g stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" opacity="0.85">
+            <line x1="40" y1="8" x2="40" y2="17" />
+            <line x1="40" y1="63" x2="40" y2="72" />
+            <line x1="8" y1="40" x2="17" y2="40" />
+            <line x1="63" y1="40" x2="72" y2="40" />
+            <line x1="17" y1="17" x2="24" y2="24" />
+            <line x1="56" y1="56" x2="63" y2="63" />
+            <line x1="63" y1="17" x2="56" y2="24" />
+            <line x1="24" y1="56" x2="17" y2="63" />
+          </g>
+        </svg>
+      </div>
+    );
+  }
+
+  if (weather.condition === 'rain' || weather.condition === 'storm') {
+    const drops = [8, 16, 25, 34, 43, 52, 61, 70, 79, 88, 94];
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        <div
+          className={`absolute inset-0 ${
+            weather.condition === 'storm'
+              ? 'bg-gradient-to-b from-indigo-950/55 via-slate-900/30 to-slate-950/45'
+              : 'bg-gradient-to-b from-sky-950/40 via-slate-900/20 to-slate-950/35'
+          }`}
+        />
+        {drops.map((leftPct, idx) => (
+          <span
+            key={leftPct}
+            style={{
+              left: `${leftPct}%`,
+              animationDelay: `${(idx % 5) * 0.22}s`,
+              animationDuration: weather.condition === 'storm' ? '0.85s' : '1.15s',
+            }}
+            className="absolute -top-6 w-[1.5px] h-6 rounded-full bg-sky-200/75 animate-pet-weather-rain"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (weather.condition === 'snow') {
+    const flakes = [10, 20, 31, 42, 54, 65, 76, 87];
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-b from-sky-200/20 via-transparent to-cyan-950/25" />
+        {flakes.map((leftPct, idx) => (
+          <span
+            key={leftPct}
+            style={{
+              left: `${leftPct}%`,
+              animationDelay: `${(idx % 4) * 0.75}s`,
+            }}
+            className="absolute -top-4 w-2 h-2 rounded-full bg-white/90 shadow-xs animate-pet-weather-snow"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (weather.condition === 'clear_night') {
+    const stars = [
+      { left: '14%', top: '16%' },
+      { left: '28%', top: '10%' },
+      { left: '66%', top: '14%' },
+      { left: '84%', top: '26%' },
+      { left: '74%', top: '34%' },
+    ];
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-b from-indigo-950/55 via-slate-950/20 to-slate-950/45" />
+        <div className="absolute top-3 right-4 w-8 h-8 rounded-full bg-amber-100/90 shadow-md">
+          <div className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-indigo-950/90" />
+        </div>
+        {stars.map((s, idx) => (
+          <span
+            key={idx}
+            style={{ left: s.left, top: s.top }}
+            className="absolute w-1.5 h-1.5 rounded-full bg-amber-100/85"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  if (weather.condition === 'windy') {
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        <div className="absolute inset-0 bg-gradient-to-r from-cyan-900/15 via-transparent to-sky-900/20" />
+        {[18, 34, 52].map((topPct, idx) => (
+          <span
+            key={topPct}
+            style={{ top: `${topPct}%`, animationDelay: `${idx * 0.55}s` }}
+            className="absolute left-0 w-24 h-[2px] rounded-full bg-sky-100/60 animate-pet-weather-wind"
+          />
+        ))}
+      </div>
+    );
+  }
+
+  // Cloudy
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+      <div className="absolute inset-0 bg-gradient-to-b from-slate-700/25 via-transparent to-slate-950/30" />
+      <div className="absolute top-3 left-8 w-24 h-7 rounded-full bg-white/30 blur-xs animate-pet-weather-cloud" />
+      <div className="absolute top-6 right-10 w-28 h-8 rounded-full bg-white/25 blur-xs animate-pet-weather-cloud" />
+    </div>
+  );
+};
+
 interface PetCompanionVisualProps {
   stage: PetStage;
   roomId: PetRoomId;
@@ -169,6 +447,7 @@ interface PetCompanionVisualProps {
   sentiment?: PetSentimentIndicator | null;
   isSentimentReacting?: boolean;
   sentimentBurstKey?: number;
+  weather?: PetWeatherData | null;
   onTapPet?: () => void;
   onTapSentiment?: () => void;
   className?: string;
@@ -185,6 +464,7 @@ export const PetCompanionVisual: React.FC<PetCompanionVisualProps> = ({
   sentiment = null,
   isSentimentReacting = false,
   sentimentBurstKey = 0,
+  weather = null,
   onTapPet,
   onTapSentiment,
   className = '',
@@ -255,7 +535,17 @@ export const PetCompanionVisual: React.FC<PetCompanionVisualProps> = ({
               </div>
             )}
             <CostumeOverlaySvg costume={costume} stage={stage} />
+            <WeatherPropOverlaySvg weather={weather} stage={stage} />
           </div>
+          {weather && (
+            <span
+              aria-hidden="true"
+              title={`${weather.locationName} ${weather.conditionLabelKo} ${weather.temperatureC}°C`}
+              className="absolute bottom-1 right-1 z-20 px-1 py-0.5 rounded-md bg-slate-950/75 text-white text-[10px] font-mono-tabular leading-none"
+            >
+              {getWeatherEnvironmentMeta(weather).emoji}
+            </span>
+          )}
         </div>
       </button>
     );
@@ -278,6 +568,22 @@ export const PetCompanionVisual: React.FC<PetCompanionVisualProps> = ({
         <div className={`absolute inset-0 bg-gradient-to-br ${ROOM_FALLBACK_BG[roomId]}`} />
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-950/15 to-slate-950/20" />
+      <WeatherAtmosphereOverlay weather={weather} />
+
+      {weather && (() => {
+        const wMeta = getWeatherEnvironmentMeta(weather);
+        return (
+          <div
+            data-testid="pet-weather-hud"
+            className="absolute top-3 left-3 z-20 flex items-center gap-1.5 rounded-xl bg-slate-950/60 backdrop-blur-xs px-2.5 py-1.5 text-[11px] text-white/95 border border-white/15 max-w-[78%]"
+          >
+            <span aria-hidden="true" className="text-sm leading-none shrink-0">{wMeta.emoji}</span>
+            <span className="font-mono-tabular tabular-nums font-semibold truncate">
+              {weather.temperatureC}°C · {weather.locationName} · {wMeta.propLabelKo}
+            </span>
+          </div>
+        );
+      })()}
 
       <div className="relative z-10 w-full h-full flex items-center justify-center p-4">
         <div className="relative flex items-center justify-center">
@@ -323,6 +629,7 @@ export const PetCompanionVisual: React.FC<PetCompanionVisualProps> = ({
               )}
             </div>
             <CostumeOverlaySvg costume={costume} stage={stage} />
+            <WeatherPropOverlaySvg weather={weather} stage={stage} />
           </button>
 
           {sentiment && (() => {
