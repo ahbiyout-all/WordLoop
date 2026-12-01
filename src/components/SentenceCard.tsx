@@ -5,6 +5,7 @@ import { speechService } from '../services/speechService';
 import { formatEduVocabMeaning } from '../utils/meaningUtils';
 import { InlinePronunciationWaveform } from './InlinePronunciationWaveform';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface SentenceCardProps {
   item: SentenceItem;
@@ -157,7 +158,15 @@ export const SentenceCard: React.FC<SentenceCardProps> = React.memo(({
       <div className="mb-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-lg font-bold leading-relaxed group-hover:text-emerald-500 dark:group-hover:text-emerald-400 transition-colors">
-            "{item.text}"
+            <BatonTrackedText
+              text={item.text}
+              sourceIds={[item.id, `sentence-card-once-${item.id}`]}
+              quoteWrap
+              surface={isCurrentlyLooping ? 'dark' : 'auto'}
+              onWordClick={(charIdx) =>
+                speechService.playItemFromChar(item.id, item.text, charIdx, formattedMeaning)
+              }
+            />
           </h3>
           <button
             type="button"
@@ -165,7 +174,9 @@ export const SentenceCard: React.FC<SentenceCardProps> = React.memo(({
             onTouchStart={() => window.dispatchEvent(new CustomEvent('audio-prepare'))}
             onClick={(e) => {
               e.stopPropagation();
-              speechService.speakOnce(item.text, 'en-US');
+              speechService.speakOnce(item.text, 'en-US', undefined, {
+                sourceId: `sentence-card-once-${item.id}`,
+              });
             }}
             className="p-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-slate-950 transition-all shadow-xs flex items-center gap-1.5 active:scale-95 cursor-pointer shrink-0"
             title="원어민 발음 듣기"

@@ -28,6 +28,7 @@ import { DailyGoalHistory, UserProfile, VocabItem } from '../types';
 import { speechService } from '../services/speechService';
 import { confettiService } from '../services/confettiService';
 import { getLocalDateString } from '../utils/dateUtils';
+import { BatonTrackedText } from './BatonTrackedText';
 import {
   PetCompanionState,
   PetCostumeId,
@@ -450,7 +451,9 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
     }
     if (res.state.soundEnabled) {
       speakTimerRef.current = window.setTimeout(() => {
-        speechService.speakOnce(spoken.englishText, 'en-US');
+        speechService.speakOnce(spoken.englishText, 'en-US', undefined, {
+          sourceId: 'pet-sanctuary-dialogue',
+        });
       }, 240);
     }
 
@@ -832,7 +835,9 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
                       onClick={() =>
                         speechService.speakOnce(
                           tappedSpeech ? tappedSpeech.englishText : dialogue.en,
-                          'en-US'
+                          'en-US',
+                          undefined,
+                          { sourceId: 'pet-sanctuary-dialogue' }
                         )
                       }
                       aria-label="영어 한마디 발음 듣기"
@@ -845,7 +850,23 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
                 </div>
 
                 <p className="text-sm font-semibold text-slate-900 dark:text-white leading-relaxed">
-                  “{tappedSpeech ? tappedSpeech.englishText : dialogue.en}”
+                  <BatonTrackedText
+                    text={tappedSpeech ? tappedSpeech.englishText : dialogue.en}
+                    sourceIds={['pet-sanctuary-dialogue']}
+                    quoteWrap
+                    compact
+                    onWordClick={(charIdx) =>
+                      speechService.speakOnce(
+                        tappedSpeech ? tappedSpeech.englishText : dialogue.en,
+                        'en-US',
+                        undefined,
+                        {
+                          sourceId: 'pet-sanctuary-dialogue',
+                          startFromChar: charIdx,
+                        }
+                      )
+                    }
+                  />
                 </p>
                 {showKorean && (
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">

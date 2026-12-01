@@ -18,6 +18,7 @@ import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue, shuffleFisherYates } from '../../services/cognitiveGameEngine';
 import { playSfx } from '../../services/sfxEngine';
+import { BatonTrackedText } from '../BatonTrackedText';
 
 interface SentenceScrambleGameProps {
   sentences: SentenceItem[];
@@ -121,7 +122,9 @@ export const SentenceScrambleGame: React.FC<SentenceScrambleGameProps> = ({
       playSfx(nextCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
 
       // Play native audio
-      speechService.speakOnce(currentSentence.text);
+      speechService.speakOnce(currentSentence.text, 'en-US', undefined, {
+        sourceId: `sentence-scramble-${currentSentence.id}`,
+      });
     } else {
       playSfx('quiz_wrong');
       setStatus('wrong');
@@ -168,7 +171,9 @@ export const SentenceScrambleGame: React.FC<SentenceScrambleGameProps> = ({
 
   const handlePlayAudio = () => {
     if (currentSentence) {
-      speechService.speakOnce(currentSentence.text);
+      speechService.speakOnce(currentSentence.text, 'en-US', undefined, {
+        sourceId: `sentence-scramble-${currentSentence.id}`,
+      });
     }
   };
 
@@ -273,9 +278,25 @@ export const SentenceScrambleGame: React.FC<SentenceScrambleGameProps> = ({
 
       {/* Feedback Message */}
       {status === 'correct' && (
-        <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-center font-black text-xs sm:text-sm flex items-center justify-center gap-2 animate-in fade-in zoom-in-95">
-          <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-          <span>🎉 완벽한 어순입니다! 정확한 문장을 완성했습니다.</span>
+        <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-center space-y-1.5 animate-in fade-in zoom-in-95">
+          <div className="font-black text-xs sm:text-sm flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0" />
+            <span>🎉 완벽한 어순입니다! 정확한 문장을 완성했습니다.</span>
+          </div>
+          <p className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+            <BatonTrackedText
+              text={currentSentence.text}
+              sourceIds={[`sentence-scramble-${currentSentence.id}`]}
+              quoteWrap
+              compact
+              onWordClick={(charIdx) =>
+                speechService.speakOnce(currentSentence.text, 'en-US', undefined, {
+                  sourceId: `sentence-scramble-${currentSentence.id}`,
+                  startFromChar: charIdx,
+                })
+              }
+            />
+          </p>
         </div>
       )}
 

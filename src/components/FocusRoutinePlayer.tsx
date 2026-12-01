@@ -19,6 +19,7 @@ import {
 } from '../services/srsEngineService';
 import { recordWordExplored, recordGameDone } from '../services/habitQuestService';
 import { confettiService } from '../services/confettiService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface FocusRoutinePlayerProps {
   isOpen: boolean;
@@ -284,10 +285,35 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
                       {getCleanKoreanMeaning(currentItem)}
                     </p>
                     {currentItem.sentence && (
-                      <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1">
-                        <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed">
-                          {currentItem.sentence}
-                        </p>
+                      <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-1.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed flex-1">
+                            <BatonTrackedText
+                              text={currentItem.sentence}
+                              sourceIds={[`routine-sentence-${currentItem.id}`]}
+                              compact
+                              onWordClick={(charIdx) =>
+                                speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                  sourceId: `routine-sentence-${currentItem.id}`,
+                                  startFromChar: charIdx,
+                                })
+                              }
+                            />
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                sourceId: `routine-sentence-${currentItem.id}`,
+                              })
+                            }
+                            aria-label="예문 발음 듣기"
+                            className="min-h-[34px] px-2.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-600 dark:text-indigo-300 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors"
+                          >
+                            <Volume2 className="w-3.5 h-3.5" />
+                            <span>예문 듣기</span>
+                          </button>
+                        </div>
                         {currentItem.sentenceMeaning && (
                           <p className="text-xs text-slate-500 dark:text-slate-400">
                             {currentItem.sentenceMeaning}

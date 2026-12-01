@@ -186,6 +186,41 @@ export const RealtimeAudioSpeedWidget: React.FC<RealtimeAudioSpeedWidgetProps> =
             </div>
           </div>
 
+          {/* Baton Speed Calibration Quick Selector */}
+          <div className="space-y-1 pt-1.5 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
+              <span>🪄 지시봉 단어 이동 보정</span>
+              <span className="font-mono text-amber-600 dark:text-amber-400 tabular-nums">
+                {Math.abs((settings.batonPace ?? 1.0) - 1.0) < 0.02
+                  ? '자동 1.0x'
+                  : `${(settings.batonPace ?? 1.0).toFixed(2)}x`}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {[
+                { label: '여유 0.85x', val: 0.85 },
+                { label: '자동 1.0x', val: 1.0 },
+                { label: '빠름 1.15x', val: 1.15 },
+              ].map((b) => {
+                const isActive = Math.abs((settings.batonPace ?? 1.0) - b.val) < 0.03;
+                return (
+                  <button
+                    key={b.val}
+                    type="button"
+                    onClick={() => speechService.setBatonPace(b.val)}
+                    className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                      isActive
+                        ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
+                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-amber-500/50'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Korean Meaning Quick Toggle, SFX Mute Toggle & Test Play */}
           <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
             <button

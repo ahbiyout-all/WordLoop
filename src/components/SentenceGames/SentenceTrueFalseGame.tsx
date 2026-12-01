@@ -16,6 +16,7 @@ import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
 import { playSfx } from '../../services/sfxEngine';
+import { BatonTrackedText } from '../BatonTrackedText';
 
 interface SentenceTrueFalseGameProps {
   sentences: SentenceItem[];
@@ -160,7 +161,9 @@ export const SentenceTrueFalseGame: React.FC<SentenceTrueFalseGameProps> = ({
       if (onChangeMastery) onChangeMastery(currentQuestion.sentence.id, 2);
 
       // Play original correct sentence audio
-      speechService.speakOnce(currentQuestion.sentence.text);
+      speechService.speakOnce(currentQuestion.sentence.text, 'en-US', undefined, {
+        sourceId: `sentence-tf-${currentQuestion.sentence.id}`,
+      });
     } else {
       setCombo(0);
       playSfx('game_wrong');
@@ -180,7 +183,9 @@ export const SentenceTrueFalseGame: React.FC<SentenceTrueFalseGameProps> = ({
 
   const handlePlayAudio = () => {
     if (currentQuestion) {
-      speechService.speakOnce(currentQuestion.sentence.text);
+      speechService.speakOnce(currentQuestion.sentence.text, 'en-US', undefined, {
+        sourceId: `sentence-tf-${currentQuestion.sentence.id}`,
+      });
     }
   };
 
@@ -301,12 +306,23 @@ export const SentenceTrueFalseGame: React.FC<SentenceTrueFalseGameProps> = ({
                 <strong className="text-emerald-600 dark:text-emerald-400">올바른 문장</strong>이었습니다.
               </p>
               <div className="flex items-center gap-2 pt-1">
-                <span className="text-xs font-mono font-black text-emerald-600 dark:text-emerald-400">
-                  "{currentQuestion.sentence.text}"
+                <span className="text-xs sm:text-sm font-mono font-black text-emerald-600 dark:text-emerald-400">
+                  <BatonTrackedText
+                    text={currentQuestion.sentence.text}
+                    sourceIds={[`sentence-tf-${currentQuestion.sentence.id}`]}
+                    quoteWrap
+                    compact
+                    onWordClick={(charIdx) =>
+                      speechService.speakOnce(currentQuestion.sentence.text, 'en-US', undefined, {
+                        sourceId: `sentence-tf-${currentQuestion.sentence.id}`,
+                        startFromChar: charIdx,
+                      })
+                    }
+                  />
                 </span>
                 <button
                   onClick={handlePlayAudio}
-                  className="p-1 rounded-full bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-emerald-600 dark:text-emerald-300"
+                  className="p-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900 text-emerald-600 dark:text-emerald-300 shrink-0 cursor-pointer"
                   title="원어민 발음 듣기"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
@@ -332,15 +348,31 @@ export const SentenceTrueFalseGame: React.FC<SentenceTrueFalseGameProps> = ({
                 </div>
 
                 <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-2">
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
                     <span className="text-emerald-600 font-bold shrink-0">⭕ 올바른 정답 문장:</span>
-                    <span className="text-emerald-700 dark:text-emerald-300 font-extrabold break-all">
-                      "{currentQuestion.sentence.text}"
+                    <span className="text-emerald-700 dark:text-emerald-300 font-extrabold break-words">
+                      <BatonTrackedText
+                        text={currentQuestion.sentence.text}
+                        sourceIds={[`sentence-tf-${currentQuestion.sentence.id}`]}
+                        quoteWrap
+                        compact
+                        onWordClick={(charIdx) =>
+                          speechService.speakOnce(
+                            currentQuestion.sentence.text,
+                            'en-US',
+                            undefined,
+                            {
+                              sourceId: `sentence-tf-${currentQuestion.sentence.id}`,
+                              startFromChar: charIdx,
+                            }
+                          )
+                        }
+                      />
                     </span>
                   </div>
                   <button
                     onClick={handlePlayAudio}
-                    className="p-1 rounded-full bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900 dark:hover:bg-emerald-800 text-emerald-600 dark:text-emerald-300 shrink-0"
+                    className="p-1.5 rounded-full bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900 dark:hover:bg-emerald-800 text-emerald-600 dark:text-emerald-300 shrink-0 cursor-pointer"
                     title="원어민 발음 듣기"
                   >
                     <Volume2 className="w-3.5 h-3.5" />

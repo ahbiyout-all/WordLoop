@@ -28,6 +28,7 @@ import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
 import { playSfx } from '../../services/sfxEngine';
 import { AudioWaveform } from '../AudioWaveform';
+import { BatonTrackedText } from '../BatonTrackedText';
 import {
   getVoiceHistoryForTarget,
   saveVoiceRecordingForTarget,
@@ -174,7 +175,9 @@ export const SentenceShadowingGame: React.FC<SentenceShadowingGameProps> = ({
 
     let cancelled = false;
     if (currentSentence) {
-      speechService.speakOnce(currentSentence.text);
+      speechService.speakOnce(currentSentence.text, 'en-US', undefined, {
+        sourceId: `sentence-shadowing-${currentSentence.id}`,
+      });
 
       getVoiceHistoryForTarget(currentSentence.text)
         .then((rec) => {
@@ -526,6 +529,7 @@ export const SentenceShadowingGame: React.FC<SentenceShadowingGameProps> = ({
       }
       setIsPlayingTargetAudio(true);
       speechService.speakWithCallbacks(currentSentence.text, {
+        sourceId: `sentence-shadowing-${currentSentence.id}`,
         rate: speed,
         onStart: () => setIsPlayingTargetAudio(true),
         onEnd: () => setIsPlayingTargetAudio(false),
@@ -746,7 +750,19 @@ export const SentenceShadowingGame: React.FC<SentenceShadowingGameProps> = ({
 
         {/* English Sentence Display */}
         <h2 className="text-base sm:text-2xl font-black text-slate-900 dark:text-white leading-snug sm:leading-relaxed break-words">
-          {currentSentence.text}
+          <BatonTrackedText
+            text={currentSentence.text}
+            sourceIds={[`sentence-shadowing-${currentSentence.id}`]}
+            onWordClick={(charIdx) =>
+              speechService.speakOnce(currentSentence.text, 'en-US', undefined, {
+                sourceId: `sentence-shadowing-${currentSentence.id}`,
+                startFromChar: charIdx,
+                onStart: () => setIsPlayingTargetAudio(true),
+                onEnd: () => setIsPlayingTargetAudio(false),
+                onError: () => setIsPlayingTargetAudio(false),
+              })
+            }
+          />
         </h2>
 
         {/* Korean Meaning */}

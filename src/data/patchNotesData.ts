@@ -14,9 +14,31 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.14.0',
+    version: '4.15.0',
     date: '2026-12',
     isLatest: true,
+    tagline: '말하기 속도 연동 단어별 지시봉 이동을 단어/문장 카드·하단 플레이어·루틴·발음/파형·쉐도잉·문장게임·펫·오디오 설정 등 앱 전 영역으로 확대 적용',
+    highlights: [
+      {
+        category: '🪄 전 학습 영역 중앙 지시봉 추적 엔진 & 공용 컴포넌트 (speechService.ts · speechBatonUtils.ts · BatonTrackedText.tsx)',
+        items: [
+          '⚡ [중앙 SpeechService 지시봉 브로드캐스트 & O(1) 선택적 렌더링]: playItem·playItemFromChar·speakOnce·speakWithCallbacks 전 경로에서 말하기 속도(rate^0.92 / rate^0.78)·지시봉 보정(batonPace 0.7x~1.3x)을 반영한 단어 경계 상태를 송출하며, useSpeechBatonMatch 훅으로 현재 재생 중인 카드/문장만 정밀 렌더링해 수천 개 단어 목록에서도 지연이 없습니다.',
+          '🎛️ [글로벌 지시봉 속도 보정(0.7x~1.3x) & 실시간 중도 재동기화]: 오디오 설정 모달(AudioSettingsModal) 테스트 미리보기와 상단 배속 위젯(RealtimeAudioSpeedWidget)에 지시봉 보정 컨트롤을 통합해 전 화면에서 동일하게 속도와 지시봉 템포를 조절할 수 있으며, 단어 클릭 시 해당 위치부터 즉시 이어 듣습니다.',
+        ],
+      },
+      {
+        category: '📚 전 학습·발음·문장게임·펫 화면 확대 적용 (14개 핵심 학습 UI 통합)',
+        items: [
+          '🃏 [단어/문장 카드 · 하단 오디오 바 · 3분 루틴 · 플래시카드/빠른 복습]: SentenceCard, VocabCard 예문, AudioPlayerBar, FocusRoutinePlayer 예문, QuizMode(라이트너·플래시카드·말하기 회상), QuickReviewModal에서 음성 속도에 맞춰 지시봉이 단어를 따라가며 클릭한 단어부터 재생을 시작합니다.',
+          '🎙️ [발음/파형 · 쉐도잉 · 문장 게임 · 펫 한마디]: PronunciationModal, InlinePronunciationWaveform, ShadowAudioRecorder, ShadowingQuizView, SentenceShadowingGame, SentenceScrambleGame, SentenceTrueFalseGame, TodayHub/PetSanctuaryModal에 지시봉을 적용했고, SentenceListeningFillGame은 빈칸 [ ? ]을 가린 상태에서도 정답 누설 없이 빈칸 타이밍에 지시봉이 정확히 짚어주도록 구현했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.14.0',
+    date: '2026-12',
+    isLatest: false,
     tagline: '새 버전 감지 시 사용자 사전 알림 배너 제공 · 사용자 [확인] 시에만 안전 백업 후 자동 셀프 교체 업데이트(웹/PWA·Electron PC·Android APK) 실행',
     highlights: [
       {

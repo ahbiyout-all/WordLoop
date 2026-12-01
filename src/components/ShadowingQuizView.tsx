@@ -42,6 +42,7 @@ import { PronunciationCorrectionReport } from './PronunciationCorrectionReport';
 import { recordPronunciationDone } from '../services/habitQuestService';
 import { unlockPronunciationMasterBadge } from '../services/badgeService';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 export interface ShadowingQuizViewProps {
   initialTargetText: string;
@@ -231,7 +232,8 @@ export const ShadowingQuizView: React.FC<ShadowingQuizViewProps> = ({
     setPhase('listening_ai');
 
     speechService.speakWithCallbacks(quizText, {
-      rate: 0.9,
+      sourceId: 'shadowing-quiz-target',
+      rate: speechService.getSettings().speed || 0.9,
       lang: 'en-US',
       onEnd: () => {
         // Phase 2: Immediate Countdown (3..2..1)
@@ -537,7 +539,17 @@ export const ShadowingQuizView: React.FC<ShadowingQuizViewProps> = ({
             Target Shadowing Sentence
           </span>
           <h2 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-snug break-words px-2">
-            "{quizText}"
+            <BatonTrackedText
+              text={quizText}
+              sourceIds={['shadowing-quiz-target']}
+              quoteWrap
+              onWordClick={(charIdx) =>
+                speechService.speakOnce(quizText, 'en-US', undefined, {
+                  sourceId: 'shadowing-quiz-target',
+                  startFromChar: charIdx,
+                })
+              }
+            />
           </h2>
         </div>
 

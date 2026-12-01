@@ -37,6 +37,12 @@ import { RoleplayMessage, RoleplayReport, VocabItem, SentenceItem } from '../typ
 import { speechService } from '../services/speechService';
 import { playSfx } from '../services/sfxEngine';
 import {
+  computeBatonHighlightTransitionMs,
+  findWordIndexAtChar,
+  tokenizeTextForBaton,
+} from '../utils/speechBatonUtils';
+import { ReadingBatonIndicator } from './BatonTrackedText';
+import {
   AI_ENGINE_LABELS,
   AiEngineMode,
   getAiEngineMode,
@@ -54,81 +60,6 @@ interface AIRoleplayViewProps {
   onIncrementGoal?: () => void;
   onOpenApiKeyModal?: () => void;
 }
-
-interface WordPointerToken {
-  text: string;
-  start: number;
-  end: number;
-  wordIdx: number | null;
-}
-
-function tokenizeTextForPointer(text: string): WordPointerToken[] {
-  const tokens: WordPointerToken[] = [];
-  const regex = /(\S+|\s+)/g;
-  let match: RegExpExecArray | null;
-  let wordCounter = 0;
-  while ((match = regex.exec(text)) !== null) {
-    const chunk = match[0];
-    const isWord = /\S/.test(chunk);
-    tokens.push({
-      text: chunk,
-      start: match.index,
-      end: match.index + chunk.length,
-      wordIdx: isWord ? wordCounter++ : null,
-    });
-  }
-  return tokens;
-}
-
-function findWordIndexAtChar(tokens: WordPointerToken[], charIndex: number): number | null {
-  let lastWordIdx: number | null = null;
-  for (const tok of tokens) {
-    if (tok.wordIdx === null) continue;
-    lastWordIdx = tok.wordIdx;
-    if (charIndex < tok.end) {
-      return tok.wordIdx;
-    }
-  }
-  return lastWordIdx;
-}
-
-const ROLEPLAY_BATON_PACE_KEY = 'wordloop_roleplay_baton_pace';
-
-const ReadingBatonIndicator: React.FC<{ combinedPace?: number }> = ({ combinedPace = 1.0 }) => {
-  const bounceSec = Math.max(0.26, Math.min(0.95, 0.65 / Math.max(0.45, combinedPace)));
-  return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center select-none motion-safe:animate-bounce"
-      style={{ animationDuration: `${bounceSec.toFixed(2)}s` }}
-    >
-    <svg
-      width="16"
-      height="18"
-      viewBox="0 0 16 18"
-      fill="none"
-      className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
-    >
-      {/* Angled Baton Handle */}
-      <path
-        d="M12.5 1.5L8.2 10.2"
-        stroke="#F59E0B"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-      />
-      <path
-        d="M12.5 1.5L11.4 3.7"
-        stroke="#0F172A"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-      />
-      {/* Glowing Tip & Downward Pointer */}
-      <circle cx="8" cy="11" r="2.2" fill="#10B981" stroke="#FFFFFF" strokeWidth="1" />
-      <path d="M8 17L5.3 13H10.7L8 17Z" fill="#10B981" />
-    </svg>
-  </span>
-  );
-};
 
 export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   onAddBookmarkVocab,
@@ -185,15 +116,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [speakingWordIndex, setSpeakingWordIndex] = useState<number | null>(null);
   const [speechSpeed, setSpeechSpeed] = useState<number>(() => speechService.getSettings().speed || 0.9);
-  const [batonPace, setBatonPace] = useState<number>(() => {
-    try {
-      const raw = localStorage.getItem(ROLEPLAY_BATON_PACE_KEY);
-      const parsed = raw ? parseFloat(raw) : 1.0;
-      return Number.isFinite(parsed) && parsed >= 0.7 && parsed <= 1.3 ? parsed : 1.0;
-    } catch {
-      return 1.0;
-    }
-  });
+  const [batonPace, setBatonPace] = useState<number>(() => speechService.getSettings().batonPace ?? 1.0);
   const [showSpeedControlPopover, setShowSpeedControlPopover] = useState<boolean>(false);
   const speakingMsgIdRef = useRef<string | null>(null);
   const activeUtteranceRef = useRef<{
@@ -294,7 +217,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
       return;
     }
 
-    const tokens = tokenizeTextForPointer(text);
+    const tokens = tokenizeTextForBaton(text);
     const startWordIdx = Math.max(0, options?.startWordIdx ?? 0);
     const startTok = tokens.find((t) => t.wordIdx === startWordIdx);
     const startChar = startTok ? startTok.start : 0;
@@ -351,22 +274,25 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
     });
   }, [stopTrackingSpeech]);
 
-  // Sync with global speechService speaking speed and live-adjust active baton/voice mid-utterance
+  // Sync with global speechService speaking speed & batonPace and live-adjust active baton/voice mid-utterance
   useEffect(() => {
     const unsubscribe = speechService.subscribe((state) => {
       const nextSpeed = state.settings.speed || 0.9;
+      const nextGlobalPace = state.settings.batonPace ?? 1.0;
       setSpeechSpeed(nextSpeed);
+      setBatonPace(nextGlobalPace);
       const active = activeUtteranceRef.current;
       if (
         active &&
         speakingMsgIdRef.current === active.msgId &&
-        Math.abs(nextSpeed - active.rate) >= 0.02
+        (Math.abs(nextSpeed - active.rate) >= 0.02 ||
+          Math.abs(nextGlobalPace - active.batonPace) >= 0.02)
       ) {
         speakMessageWithTracking(active.msgId, active.text, {
           startWordIdx: active.wordIndex,
           forceRestart: true,
           overrideSpeed: nextSpeed,
-          overrideBatonPace: batonPaceRef.current,
+          overrideBatonPace: nextGlobalPace,
         });
       }
     });
@@ -376,9 +302,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   const updateBatonPace = useCallback((nextPace: number) => {
     const clamped = Math.max(0.7, Math.min(1.3, Math.round(nextPace * 100) / 100));
     setBatonPace(clamped);
-    try {
-      localStorage.setItem(ROLEPLAY_BATON_PACE_KEY, String(clamped));
-    } catch {}
+    speechService.setBatonPace(clamped);
     const active = activeUtteranceRef.current;
     if (
       active &&
@@ -1727,9 +1651,9 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
           const isTransVisible = showTranslations[msg.id];
           const isFeedbackOpen = expandedFeedbackId === msg.id;
           const isSpeakingThis = speakingMsgId === msg.id;
-          const wordTokens = isSpeakingThis ? tokenizeTextForPointer(msg.text) : null;
+          const wordTokens = isSpeakingThis ? tokenizeTextForBaton(msg.text) : null;
           const combinedBatonPace = speechSpeed * batonPace;
-          const wordTransitionMs = Math.max(45, Math.min(180, Math.round(110 / Math.max(0.45, combinedBatonPace))));
+          const wordTransitionMs = computeBatonHighlightTransitionMs(speechSpeed, batonPace);
 
           return (
             <div

@@ -1,8 +1,18 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
 **최종 작업 일시:** 2026-12-01  
-**현재 버전:** WordLoop v4.14.0 (`41400`)  
+**현재 버전:** WordLoop v4.15.0 (`41500`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.15.0 — 말하기 속도 연동 지시봉 단어 이동 전 학습 영역 확대
+- **중앙 지시봉 엔진 & 공용 컴포넌트 (`src/utils/speechBatonUtils.ts`, `src/services/speechService.ts`, `src/components/BatonTrackedText.tsx`, `src/types.ts`)**:
+  - `speechBatonUtils.ts` 추출 및 `speechService`의 `playItem`/`playItemFromChar`/`speakOnce`/`speakWithCallbacks` 전 경로에 속도 보정(`rate^0.92`, `rate^0.78`)·HTML5 폴백 `onTimeProgress`·중도 배속 재동기화(`maybeResyncActiveBatonSpeed`)·글로벌 `batonPace`(`0.7x~1.3x`) 영속화 구현.
+  - `BatonTrackedText` 및 `useSpeechBatonMatch`를 통해 발화 중인 `sourceId`만 선택적으로 렌더링하도록 최적화.
+- **전 화면 통합 적용 (15개 뷰·모달·게임)**:
+  - `AIRoleplayView.tsx` 공용 모듈 전환, `AudioSettingsModal.tsx` 실시간 테스트 지시봉 & 보정 슬라이더 추가, `RealtimeAudioSpeedWidget.tsx` 빠른 보정 프리셋 추가.
+  - `SentenceCard.tsx`, `VocabCard.tsx`, `AudioPlayerBar.tsx`(`setSpeed` 연동), `FocusRoutinePlayer.tsx`, `TodayHub.tsx`, `PetSanctuaryModal.tsx`, `PronunciationModal.tsx`, `InlinePronunciationWaveform.tsx`, `ShadowAudioRecorder.tsx`, `ShadowingQuizView.tsx`, `SentenceShadowingGame.tsx`, `SentenceListeningFillGame.tsx`(빈칸 마스킹 연동), `SentenceScrambleGame.tsx`, `SentenceTrueFalseGame.tsx`, `QuizMode.tsx`, `QuickReviewModal.tsx` 일괄 연동 완료.
 
 ---
 

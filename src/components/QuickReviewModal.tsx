@@ -18,6 +18,7 @@ import { VocabItem } from '../types';
 import { speechService } from '../services/speechService';
 import { getCleanKoreanMeaning } from '../utils/meaningUtils';
 import { confettiService } from '../services/confettiService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface QuickReviewModalProps {
   isOpen: boolean;
@@ -198,14 +199,42 @@ export const QuickReviewModal: React.FC<QuickReviewModalProps> = ({
                 }`}
               >
                 {isMeaningRevealed ? (
-                  <div className="space-y-1 animate-in fade-in duration-150">
+                  <div className="space-y-1.5 animate-in fade-in duration-150">
                     <p className="text-base font-extrabold text-white">
                       "{getCleanKoreanMeaning(currentItem)}"
                     </p>
                     {currentItem.sentence && (
-                      <p className="text-xs text-slate-300 italic font-mono mt-1">
-                        "{currentItem.sentence}"
-                      </p>
+                      <div className="flex items-center justify-center gap-1.5 mt-1">
+                        <p className="text-xs text-slate-300 italic font-mono">
+                          <BatonTrackedText
+                            text={currentItem.sentence}
+                            sourceIds={[`quick-review-sentence-${currentItem.id}`]}
+                            quoteWrap
+                            compact
+                            surface="dark"
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                sourceId: `quick-review-sentence-${currentItem.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        </p>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                              sourceId: `quick-review-sentence-${currentItem.id}`,
+                            });
+                          }}
+                          aria-label="예문 발음 듣기"
+                          title="예문 발음 듣기"
+                          className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 shrink-0 cursor-pointer"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
                   </div>
                 ) : (

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { speechService } from '../services/speechService';
 import { AudioSettings } from '../types';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface AudioPlayerBarProps {
   onOpenPronunciationModal?: (text: string) => void;
@@ -61,7 +62,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
   };
 
   const handleSpeedChange = (speed: number) => {
-    speechService.updateSettings({ speed });
+    speechService.setSpeed(speed);
   };
 
   const handleDelayChange = (repeatDelay: number) => {
@@ -154,9 +155,21 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
               <Volume2 className="w-3.5 h-3.5" />
             )}
           </div>
-          <p className="text-xs font-semibold text-slate-100 truncate max-w-[190px] xs:max-w-[260px] sm:max-w-md md:max-w-xl">
-            "{activeText}"
-          </p>
+          <div className="min-w-0 flex-1 overflow-x-auto custom-scrollbar pt-1">
+            <p className="text-xs font-semibold text-slate-100 leading-normal">
+              <BatonTrackedText
+                text={activeText}
+                sourceIds={[activeItemId]}
+                quoteWrap
+                compact
+                singleLine
+                surface="dark"
+                onWordClick={(charIdx) =>
+                  speechService.playItemFromChar(activeItemId, activeText, charIdx)
+                }
+              />
+            </p>
+          </div>
         </div>
 
         {/* Right: Loop Badge, Progress, Minimize & Close Buttons */}

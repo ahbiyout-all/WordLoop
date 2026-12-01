@@ -6,6 +6,7 @@ import { formatEduVocabMeaning, formatEduSentenceMeaning } from '../utils/meanin
 import { recordWordExplored } from '../services/habitQuestService';
 import { InlinePronunciationWaveform } from './InlinePronunciationWaveform';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface VocabCardProps {
   item: VocabItem;
@@ -233,7 +234,21 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
       >
         <div className="flex items-start justify-between gap-2">
           <p className="text-sm font-medium text-slate-700 dark:text-slate-300 leading-snug group-hover/sent:text-emerald-600 dark:group-hover/sent:text-emerald-400 transition-colors">
-            "{item.sentence}"
+            <BatonTrackedText
+              text={item.sentence}
+              sourceIds={[`${item.id}-sentence`, `vocab-sentence-once-${item.id}`]}
+              quoteWrap
+              compact
+              surface={isCurrentlyLooping ? 'dark' : 'auto'}
+              onWordClick={(charIdx) =>
+                speechService.playItemFromChar(
+                  `${item.id}-sentence`,
+                  item.sentence,
+                  charIdx,
+                  formattedSentenceMeaning
+                )
+              }
+            />
           </p>
           <button
             type="button"
@@ -241,7 +256,9 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
             onTouchStart={() => window.dispatchEvent(new CustomEvent('audio-prepare'))}
             onClick={(e) => {
               e.stopPropagation();
-              speechService.speakOnce(item.sentence, 'en-US');
+              speechService.speakOnce(item.sentence, 'en-US', undefined, {
+                sourceId: `vocab-sentence-once-${item.id}`,
+              });
             }}
             className="p-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-slate-950 transition-all shrink-0 cursor-pointer"
             title="문장 발음 듣기"

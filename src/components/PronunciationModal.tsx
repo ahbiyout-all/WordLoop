@@ -12,6 +12,7 @@ import { ShadowAudioRecorder } from './ShadowAudioRecorder';
 import { recordPronunciationDone } from '../services/habitQuestService';
 import { getPronunciationMasterBadgeStatus } from '../services/badgeService';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 import {
   getVoiceHistoryForTarget,
   saveVoiceRecordingForTarget,
@@ -973,6 +974,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
     }
 
     speechService.speakWithCallbacks(currentTargetText, {
+      sourceId: 'pronunciation-modal-target',
       onStart: () => setIsPlayingTargetAudio(true),
       onEnd: () => setIsPlayingTargetAudio(false),
       onError: () => setIsPlayingTargetAudio(false),
@@ -1617,7 +1619,20 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                   <p className={`text-base sm:text-xl font-black transition-colors ${
                     isFlipping ? 'text-amber-600 dark:text-amber-300' : 'text-slate-900 dark:text-white'
                   } leading-snug break-words`}>
-                    "{currentTargetText}"
+                    <BatonTrackedText
+                      text={currentTargetText}
+                      sourceIds={['pronunciation-modal-target']}
+                      quoteWrap
+                      onWordClick={(charIdx) =>
+                        speechService.speakOnce(currentTargetText, 'en-US', undefined, {
+                          sourceId: 'pronunciation-modal-target',
+                          startFromChar: charIdx,
+                          onStart: () => setIsPlayingTargetAudio(true),
+                          onEnd: () => setIsPlayingTargetAudio(false),
+                          onError: () => setIsPlayingTargetAudio(false),
+                        })
+                      }
+                    />
                   </p>
                 </div>
 

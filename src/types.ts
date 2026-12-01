@@ -78,6 +78,7 @@ export interface DailyGoalHistory {
 
 export interface AudioSettings {
   speed: number;       // Playback rate e.g., 0.5, 0.8, 1.0, 1.2
+  batonPace?: number;  // Fine-tuning multiplier for reading baton movement speed (0.7 to 1.3)
   pitch: number;       // Pitch 0.8 to 1.2
   voiceURI: string | null;
   repeatDelay: number; // Delay between loops in seconds (e.g. 1.0, 1.5, 2.0, 3.0)

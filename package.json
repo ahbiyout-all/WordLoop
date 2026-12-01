@@ -1,8 +1,8 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "4.14.0",
-  "description": "WordLoop English Vocabulary & Sentence Learning App with Confirm-First Self-Replacing Auto-Updater (Web/PWA/Electron/APK), Speed-Synchronized AI Roleplay Reading Baton, Unified Retro Arcade Web Audio SFX Engine, Interactive 5-Stage Study Pet Sanctuary, Cognitive Game Engine (SM-2 SRS, JOL, ZPD), 3-Tier Local Storage, and Soft-Weighted Auto-Rotating Keyless Free AI Pool",
+  "version": "4.15.0",
+  "description": "WordLoop English Vocabulary & Sentence Learning App with Universal Speech-Speed-Synchronized Reading Baton (Vocab/Sentence Cards, Audio Bar, Routine, Pronunciation, Shadowing & Sentence Games, Pet Dialogue, Audio Settings), Confirm-First Self-Replacing Auto-Updater (Web/PWA/Electron/APK), Unified Retro Arcade Web Audio SFX Engine, Interactive 5-Stage Study Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Auto-Rotating Keyless Free AI Pool",
   "author": "WordLoop Team",
   "type": "module",
   "main": "electron/main.cjs",

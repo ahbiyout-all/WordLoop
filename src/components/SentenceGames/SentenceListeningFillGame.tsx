@@ -17,6 +17,12 @@ import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
 import { playSfx } from '../../services/sfxEngine';
+import {
+  BatonTrackedText,
+  ReadingBatonIndicator,
+  useSpeechBatonMatch,
+} from '../BatonTrackedText';
+import { computeBatonHighlightTransitionMs } from '../../utils/speechBatonUtils';
 
 interface SentenceListeningFillGameProps {
   sentences: SentenceItem[];
@@ -57,7 +63,14 @@ export const SentenceListeningFillGame: React.FC<SentenceListeningFillGameProps>
   // Pick a target keyword to blank out (prefer longer words > 3 chars)
   const questionData = useMemo(() => {
     if (!currentSentence) {
-      return { blankedText: '', targetWord: '', cleanTarget: '', options: [] };
+      return {
+        blankedText: '',
+        blankedTokens: [] as string[],
+        chosenIdx: 0,
+        targetWord: '',
+        cleanTarget: '',
+        options: [] as string[],
+      };
     }
 
     const tokens = currentSentence.text.trim().split(/\s+/);
@@ -109,18 +122,28 @@ export const SentenceListeningFillGame: React.FC<SentenceListeningFillGameProps>
 
     return {
       blankedText,
+      blankedTokens,
+      chosenIdx: chosen.idx,
       targetWord,
       cleanTarget,
       options,
     };
   }, [currentSentence, shuffledSentences]);
 
+  const fillSourceId = currentSentence ? `sentence-fill-${currentSentence.id}` : '';
+  const batonMatch = useSpeechBatonMatch(
+    fillSourceId ? [fillSourceId] : [],
+    currentSentence?.text ?? ''
+  );
+
   // Play audio with selected speed without mutating global settings
   const playAudio = useCallback(
     (customSpeed?: number) => {
       if (!currentSentence) return;
       const speed = customSpeed ?? selectedSpeed;
-      speechService.speakOnce(currentSentence.text, 'en-US', speed);
+      speechService.speakOnce(currentSentence.text, 'en-US', speed, {
+        sourceId: `sentence-fill-${currentSentence.id}`,
+      });
     },
     [currentSentence, selectedSpeed]
   );
@@ -131,7 +154,9 @@ export const SentenceListeningFillGame: React.FC<SentenceListeningFillGameProps>
     setStatus('playing');
     setShowMeaningHint(false);
     if (currentSentence) {
-      speechService.speakOnce(currentSentence.text, 'en-US', selectedSpeed);
+      speechService.speakOnce(currentSentence.text, 'en-US', selectedSpeed, {
+        sourceId: `sentence-fill-${currentSentence.id}`,
+      });
     }
   }, [currentIndex, currentSentence]);
 
@@ -241,23 +266,61 @@ export const SentenceListeningFillGame: React.FC<SentenceListeningFillGameProps>
           소리를 듣고 빈칸에 들어갈 단어를 맞추세요
         </span>
 
-        {/* Blanked Sentence Display */}
+        {/* Blanked Sentence Display with Baton Tracking */}
         <h2 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white leading-relaxed max-w-xl mx-auto">
           {status === 'correct' ? (
-            <span>
-              {questionData.blankedText.split('______')[0]}
-              <span className="text-emerald-500 underline decoration-2 decoration-emerald-500 px-1 font-black animate-in zoom-in-95">
-                {questionData.cleanTarget}
-              </span>
-              {questionData.blankedText.split('______')[1]}
-            </span>
+            <BatonTrackedText
+              text={currentSentence.text}
+              sourceIds={[`sentence-fill-${currentSentence.id}`]}
+              onWordClick={(charIdx) =>
+                speechService.speakOnce(currentSentence.text, 'en-US', selectedSpeed, {
+                  sourceId: `sentence-fill-${currentSentence.id}`,
+                  startFromChar: charIdx,
+                })
+              }
+            />
           ) : (
-            <span>
-              {questionData.blankedText.split('______')[0]}
-              <span className="inline-block px-3 py-0.5 rounded-lg bg-teal-500/10 border-2 border-dashed border-teal-500 text-teal-600 dark:text-teal-400 font-black animate-pulse">
-                [ ? ]
-              </span>
-              {questionData.blankedText.split('______')[1]}
+            <span className={batonMatch.isActive ? 'leading-[2.05] pt-3 inline-block' : ''}>
+              {questionData.blankedTokens.map((tok, idx) => {
+                const isBlank = idx === questionData.chosenIdx;
+                const isActiveWord = batonMatch.isActive && batonMatch.wordIndex === idx;
+                const combinedPace = batonMatch.rate * batonMatch.batonPace;
+                const transitionMs = computeBatonHighlightTransitionMs(
+                  batonMatch.rate,
+                  batonMatch.batonPace
+                );
+
+                return (
+                  <React.Fragment key={idx}>
+                    {idx > 0 && ' '}
+                    {isBlank ? (
+                      <span
+                        style={{ transitionDuration: `${transitionMs}ms` }}
+                        className={`relative inline-block px-3 py-0.5 rounded-lg border-2 border-dashed font-black transition-colors ${
+                          isActiveWord
+                            ? 'bg-amber-300/60 dark:bg-amber-400/30 border-amber-500 text-slate-950 dark:text-amber-100 ring-1 ring-amber-500/80'
+                            : 'bg-teal-500/10 border-teal-500 text-teal-600 dark:text-teal-400 animate-pulse'
+                        }`}
+                      >
+                        {isActiveWord && <ReadingBatonIndicator combinedPace={combinedPace} />}
+                        [ ? ]
+                      </span>
+                    ) : (
+                      <span
+                        style={{ transitionDuration: `${transitionMs}ms` }}
+                        className={`relative inline-block rounded-md transition-colors ${
+                          isActiveWord
+                            ? 'px-1 -mx-0.5 bg-amber-300/65 dark:bg-amber-400/30 text-slate-950 dark:text-amber-100 ring-1 ring-amber-500/80'
+                            : ''
+                        }`}
+                      >
+                        {isActiveWord && <ReadingBatonIndicator combinedPace={combinedPace} />}
+                        {tok}
+                      </span>
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </span>
           )}
         </h2>

@@ -20,6 +20,7 @@ import {
   decodeAndExtractVoiceSegment,
 } from '../utils/audioWaveformUtils';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 export interface ShadowAudioRecorderProps {
   /** The target word or sentence to shadow */
@@ -136,20 +137,29 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
       baseAudioPlayerRef.current = audio;
       audio.onended = () => setIsPlayingBase(false);
       audio.onerror = () => {
-        setIsPlayingBase(false);
-        speechService.speakOnce(targetText, 'en-US');
+        speechService.speakWithCallbacks(targetText, {
+          sourceId: 'shadow-recorder-base',
+          onStart: () => setIsPlayingBase(true),
+          onEnd: () => setIsPlayingBase(false),
+          onError: () => setIsPlayingBase(false),
+        });
       };
       setIsPlayingBase(true);
       audio.play().catch(() => {
-        setIsPlayingBase(false);
-        speechService.speakOnce(targetText, 'en-US');
+        speechService.speakWithCallbacks(targetText, {
+          sourceId: 'shadow-recorder-base',
+          onStart: () => setIsPlayingBase(true),
+          onEnd: () => setIsPlayingBase(false),
+          onError: () => setIsPlayingBase(false),
+        });
       });
     } else {
-      setIsPlayingBase(true);
-      speechService.speakOnce(targetText, 'en-US');
-      setTimeout(() => {
-        setIsPlayingBase(false);
-      }, Math.max(1200, Math.round((baseProfile.estimatedDurationSec || 1.2) * 1000)));
+      speechService.speakWithCallbacks(targetText, {
+        sourceId: 'shadow-recorder-base',
+        onStart: () => setIsPlayingBase(true),
+        onEnd: () => setIsPlayingBase(false),
+        onError: () => setIsPlayingBase(false),
+      });
     }
   };
 
@@ -401,7 +411,22 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
           🎯 쉐도잉 목표 구절
         </span>
         <p className="text-sm sm:text-base font-black text-white tracking-wide">
-          "{targetText}"
+          <BatonTrackedText
+            text={targetText}
+            sourceIds={['shadow-recorder-base']}
+            quoteWrap
+            compact
+            surface="dark"
+            onWordClick={(charIdx) =>
+              speechService.speakOnce(targetText, 'en-US', undefined, {
+                sourceId: 'shadow-recorder-base',
+                startFromChar: charIdx,
+                onStart: () => setIsPlayingBase(true),
+                onEnd: () => setIsPlayingBase(false),
+                onError: () => setIsPlayingBase(false),
+              })
+            }
+          />
         </p>
       </div>
 

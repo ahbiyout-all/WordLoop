@@ -31,6 +31,9 @@ import {
   setSfxVolume,
   subscribeSfxSettings,
 } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
+
+const TEST_ENGLISH_SENTENCE = 'WordLoop. Continuous learning makes absolute mastery.';
 
 interface AudioSettingsModalProps {
   isOpen: boolean;
@@ -107,27 +110,30 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
     speechService.updateSettings({ voiceURI });
   };
 
+  const handleBatonPaceChange = (pace: number) => {
+    speechService.setBatonPace(pace);
+  };
+
   const handleTestPlay = () => {
     setIsTestingSpeech(true);
-    speechService.speakWithCallbacks(
-      'WordLoop. Continuous learning makes absolute mastery.',
-      {
-        rate: settings.speed,
-        onEnd: () => {
-          if (settings.readKorean) {
-            speechService.speakWithCallbacks('연속 학습이 완벽한 숙달을 만듭니다.', {
-              rate: settings.speed,
-              lang: 'ko-KR',
-              onEnd: () => setIsTestingSpeech(false),
-              onError: () => setIsTestingSpeech(false),
-            });
-          } else {
-            setIsTestingSpeech(false);
-          }
-        },
-        onError: () => setIsTestingSpeech(false),
-      }
-    );
+    speechService.speakWithCallbacks(TEST_ENGLISH_SENTENCE, {
+      sourceId: 'audio-settings-test',
+      rate: settings.speed,
+      batonSpeedMultiplier: settings.batonPace ?? 1.0,
+      onEnd: () => {
+        if (settings.readKorean) {
+          speechService.speakWithCallbacks('연속 학습이 완벽한 숙달을 만듭니다.', {
+            rate: settings.speed,
+            lang: 'ko-KR',
+            onEnd: () => setIsTestingSpeech(false),
+            onError: () => setIsTestingSpeech(false),
+          });
+        } else {
+          setIsTestingSpeech(false);
+        }
+      },
+      onError: () => setIsTestingSpeech(false),
+    });
   };
 
   return (
@@ -233,24 +239,84 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
                 );
               })}
             </div>
+            {/* Baton Speed Fine-Tuning */}
+            <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-700/70 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <span>🪄 지시봉 단어 이동 속도 보정</span>
+                </span>
+                <span className="text-[11px] font-mono font-black tabular-nums px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  {Math.abs((settings.batonPace ?? 1.0) - 1.0) < 0.02
+                    ? '자동 (1.00x)'
+                    : `${(settings.batonPace ?? 1.0).toFixed(2)}x`}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { label: '여유 0.85x', val: 0.85 },
+                  { label: '자동 동기화', val: 1.0 },
+                  { label: '빠름 1.15x', val: 1.15 },
+                ].map((preset) => {
+                  const active = Math.abs((settings.batonPace ?? 1.0) - preset.val) < 0.03;
+                  return (
+                    <button
+                      key={preset.val}
+                      type="button"
+                      onClick={() => handleBatonPaceChange(preset.val)}
+                      className={`py-1.5 px-2 rounded-xl text-[11px] font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-amber-500/50'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <input
+                type="range"
+                min="0.7"
+                max="1.3"
+                step="0.05"
+                value={settings.batonPace ?? 1.0}
+                aria-label="지시봉 단어 이동 속도 보정"
+                onChange={(e) => handleBatonPaceChange(parseFloat(e.target.value))}
+                className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500"
+              />
+              <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
+                AI 롤플레이, 단어/문장 카드, 루틴, 쉐도잉 등 모든 지시봉 이동에 일괄 적용됩니다.
+              </p>
+            </div>
           </div>
 
-          {/* Test Sound Button */}
-          <button
-            type="button"
-            onClick={handleTestPlay}
-            disabled={isTestingSpeech}
-            className={`w-full py-2.5 px-3 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-98 shadow-sm cursor-pointer ${
-              isTestingSpeech
-                ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 animate-pulse'
-                : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
-            }`}
-          >
-            <Volume2 className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span>
-              {isTestingSpeech ? '🔊 현재 속도로 발음 테스트 중...' : '▶ 변경된 속도로 예시 발음 즉시 들어보기'}
-            </span>
-          </button>
+          {/* Test Sound Button + Live Baton Preview */}
+          <div className="p-3 rounded-2xl bg-emerald-500/5 border border-emerald-500/25 space-y-2.5">
+            <div className="text-center pt-1">
+              <BatonTrackedText
+                text={TEST_ENGLISH_SENTENCE}
+                sourceIds={['audio-settings-test']}
+                quoteWrap
+                compact
+                className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={handleTestPlay}
+              disabled={isTestingSpeech}
+              className={`w-full py-2.5 px-3 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-98 shadow-sm cursor-pointer ${
+                isTestingSpeech
+                  ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 animate-pulse'
+                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+              }`}
+            >
+              <Volume2 className="w-4 h-4 text-emerald-500 shrink-0" />
+              <span>
+                {isTestingSpeech ? '🔊 현재 속도·지시봉으로 테스트 중...' : '▶ 변경된 속도와 지시봉으로 즉시 들어보기'}
+              </span>
+            </button>
+          </div>
 
           {/* SECTION 2: 한글 뜻 읽기 & 음성 톤 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

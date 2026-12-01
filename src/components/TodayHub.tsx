@@ -38,6 +38,7 @@ import {
   petInteract,
 } from '../services/petCompanionService';
 import { PetCompanionVisual } from './PetCompanionVisual';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface TodayHubProps {
   userProfile: UserProfile | null;
@@ -432,7 +433,18 @@ export const TodayHub: React.FC<TodayHubProps> = ({
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 leading-snug">
-                    “{petDialogue.en}”
+                    <BatonTrackedText
+                      text={petDialogue.en}
+                      sourceIds={['todayhub-pet-dialogue']}
+                      quoteWrap
+                      compact
+                      onWordClick={(charIdx) =>
+                        speechService.speakOnce(petDialogue.en, 'en-US', undefined, {
+                          sourceId: 'todayhub-pet-dialogue',
+                          startFromChar: charIdx,
+                        })
+                      }
+                    />
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                     {petNotice || petDialogue.ko}
@@ -440,7 +452,11 @@ export const TodayHub: React.FC<TodayHubProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => speechService.speakOnce(petDialogue.en)}
+                  onClick={() =>
+                    speechService.speakOnce(petDialogue.en, 'en-US', undefined, {
+                      sourceId: 'todayhub-pet-dialogue',
+                    })
+                  }
                   aria-label="펫 영어 한마디 발음 듣기"
                   title="영어 한마디 듣기"
                   className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0 cursor-pointer"

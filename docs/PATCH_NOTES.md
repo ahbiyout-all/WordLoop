@@ -2,7 +2,21 @@
 
 ---
 
-## 🚀 Version 4.14.0 (최신 업데이트)
+## 🚀 Version 4.15.0 (최신 업데이트)
+
+### 🪄 말하기 속도 연동 지시봉 단어 이동 전 학습 영역 확대 (`speechService.ts`, `speechBatonUtils.ts`, `BatonTrackedText.tsx`)
+- **⚡ 중앙 지시봉 추적 엔진 & 공용 UI (`speechService.ts`, `speechBatonUtils.ts`, `BatonTrackedText.tsx`)**:
+  - 기존 `AIRoleplayView`에만 있던 비선형 말하기 속도(`rate^0.92` / `rate^0.78`) 지시봉 로직을 `speechBatonUtils.ts`와 `speechService`(`playItem`, `playItemFromChar`, `speakOnce`, `speakWithCallbacks`) 중앙 파이프라인으로 통합했습니다.
+  - `useSpeechBatonMatch` 훅은 `sourceId` 일치 여부만 구독해 대용량 단어장(`VocabCard` · `SentenceCard`)에서도 발화 중인 문장만 $O(1)$로 업데이트합니다.
+  - `AudioSettingsModal` 실시간 테스트 문장과 `RealtimeAudioSpeedWidget` 팝오버에도 글로벌 `batonPace`(`0.7x~1.3x`) 보정 컨트롤을 통합해 모든 화면의 지시봉이 동일한 보정값으로 동기화됩니다.
+- **📚 전 학습 · 발음 · 쉐도잉 · 문장 게임 · 펫 화면 일괄 적용**:
+  - **카드/플레이어/루틴/복습**: `SentenceCard`, `VocabCard` 예문, `AudioPlayerBar`(재생 속도 변경 즉시 재동기화 포함), `FocusRoutinePlayer`, `QuizMode`(라이트너·플래시카드·말하기 회상), `QuickReviewModal`에 단어별 지시봉 및 단어 클릭 이어 듣기(`playItemFromChar`/`startFromChar`)를 적용했습니다.
+  - **발음/파형/쉐도잉/문장 게임/펫**: `PronunciationModal`, `InlinePronunciationWaveform`, `ShadowAudioRecorder`, `ShadowingQuizView`(전역 속도 연동 포함), `SentenceShadowingGame`, `SentenceScrambleGame`, `SentenceTrueFalseGame`, `TodayHub`·`PetSanctuaryModal`에 지시봉을 적용했습니다.
+  - **빈칸 추론 보호 지시봉 (`SentenceListeningFillGame.tsx`)**: 정답 맞히기 전에는 `[ ? ]` 빈칸 단어를 노출하지 않으면서도 음성에 맞춰 `[ ? ]` 위치 위로 지시봉이 정확히 이동합니다.
+
+---
+
+## 🚀 Version 4.14.0
 
 ### 🔔 사용자 알림 우선 · 확인 후 자동 셀프 교체 업데이트 파이프라인 (`UpdateNotificationBanner.tsx`, `githubUpdateService.ts`, `GitHubUpdateModal.tsx`, `electron/main.cjs`, `server.ts`, `App.tsx`)
 - **🛡️ 알림 우선 감지 & 강제 재시작 차단 정책 (`UpdateNotificationBanner.tsx`, `App.tsx`, `server.ts`)**:

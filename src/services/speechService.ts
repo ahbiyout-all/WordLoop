@@ -1,4 +1,21 @@
 import { AudioSettings, PronunciationResult, WordMatch } from '../types';
+import {
+  computeCalibratedWordDurationMs,
+  extractTimingTokens,
+  findWordIndexAtChar,
+  tokenizeTextForBaton,
+} from '../utils/speechBatonUtils';
+
+export interface SpeechBatonState {
+  sourceId: string | null;
+  text: string | null;
+  charIndex: number | null;
+  wordIndex: number | null;
+  rate: number;
+  batonPace: number;
+  isSpeaking: boolean;
+  mode: 'loop' | 'once' | 'callbacks' | null;
+}
 
 export type SpeechStateListener = (state: {
   activeItemId: string | null;
@@ -6,12 +23,15 @@ export type SpeechStateListener = (state: {
   isPlaying: boolean;
   repeatCount: number;
   settings: AudioSettings;
+  baton: SpeechBatonState;
 }) => void;
 
 const AUDIO_SETTINGS_STORAGE_KEY = 'wordloop_audio_settings';
+const LEGACY_BATON_PACE_KEY = 'wordloop_roleplay_baton_pace';
 
 const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   speed: 0.9,       // Default comfortable speed for learners (0.9x)
+  batonPace: 1.0,   // Fine-tuning multiplier for reading baton movement speed (0.7x - 1.3x)
   pitch: 1.0,
   voiceURI: null,
   repeatDelay: 1.5, // 1.5s delay between repetitions
@@ -21,14 +41,43 @@ const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   breakChimeVolume: 0.7, // Default 70% 5-minute break notification chime volume
 };
 
+const IDLE_BATON_STATE: SpeechBatonState = {
+  sourceId: null,
+  text: null,
+  charIndex: null,
+  wordIndex: null,
+  rate: 0.9,
+  batonPace: 1.0,
+  isSpeaking: false,
+  mode: null,
+};
+
 function loadStoredAudioSettings(): AudioSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_AUDIO_SETTINGS };
   try {
+    let legacyBatonPace: number | undefined;
+    try {
+      const legacyRaw = localStorage.getItem(LEGACY_BATON_PACE_KEY);
+      const legacyParsed = legacyRaw ? parseFloat(legacyRaw) : NaN;
+      if (Number.isFinite(legacyParsed) && legacyParsed >= 0.7 && legacyParsed <= 1.3) {
+        legacyBatonPace = legacyParsed;
+      }
+    } catch {}
+
     const saved = localStorage.getItem(AUDIO_SETTINGS_STORAGE_KEY);
-    if (!saved) return { ...DEFAULT_AUDIO_SETTINGS };
+    if (!saved) {
+      return {
+        ...DEFAULT_AUDIO_SETTINGS,
+        batonPace: legacyBatonPace ?? DEFAULT_AUDIO_SETTINGS.batonPace,
+      };
+    }
     const parsed = JSON.parse(saved);
     return {
       speed: typeof parsed.speed === 'number' && parsed.speed >= 0.4 && parsed.speed <= 2.0 ? parsed.speed : DEFAULT_AUDIO_SETTINGS.speed,
+      batonPace:
+        typeof parsed.batonPace === 'number' && parsed.batonPace >= 0.7 && parsed.batonPace <= 1.3
+          ? parsed.batonPace
+          : legacyBatonPace ?? DEFAULT_AUDIO_SETTINGS.batonPace,
       pitch: typeof parsed.pitch === 'number' && parsed.pitch >= 0.5 && parsed.pitch <= 1.5 ? parsed.pitch : DEFAULT_AUDIO_SETTINGS.pitch,
       voiceURI: typeof parsed.voiceURI === 'string' ? parsed.voiceURI : null,
       repeatDelay: typeof parsed.repeatDelay === 'number' && parsed.repeatDelay >= 0.2 ? parsed.repeatDelay : DEFAULT_AUDIO_SETTINGS.repeatDelay,
@@ -168,22 +217,6 @@ export function cleanKoreanForSpeech(text: string): string {
   return cleaned;
 }
 
-function computeCalibratedWordDurationMs(
-  coreLen: number,
-  pauseMs: number,
-  rate: number,
-  batonMultiplier: number = 1.0
-): number {
-  const clampedRate = Math.max(0.4, Math.min(2.0, rate));
-  // Web Speech voices compress speech slightly sub-linearly at high speeds and stretch pauses less than syllables
-  const speechScale = Math.pow(clampedRate, 0.92);
-  const pauseScale = Math.pow(clampedRate, 0.78);
-  const speechBodyMs = (95 + coreLen * 54) / speechScale;
-  const scaledPauseMs = pauseMs / pauseScale;
-  const clampedMultiplier = Math.max(0.5, Math.min(1.8, batonMultiplier));
-  return Math.max(70, Math.round((speechBodyMs + scaledPauseMs) / clampedMultiplier));
-}
-
 class SpeechService {
   private activeItemId: string | null = null;
   private activeText: string | null = null;
@@ -201,6 +234,20 @@ class SpeechService {
   private fallbackAudio: HTMLAudioElement | null = null;
   private activeWordTrackerCleanup: (() => void) | null = null;
   private speakCallbacksSeq: number = 0;
+  private activeBaton: SpeechBatonState = {
+    ...IDLE_BATON_STATE,
+    rate: this.settings.speed,
+    batonPace: this.settings.batonPace ?? 1.0,
+  };
+  private activeOnceRestartContext: {
+    sourceId: string | null;
+    text: string;
+    lang: string;
+    pitch?: number;
+    useCustomRate: boolean;
+    rate: number;
+    batonSpeedMultiplier?: number;
+  } | null = null;
 
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -318,24 +365,95 @@ class SpeechService {
       isPlaying: this.isPlaying,
       repeatCount: this.repeatCount,
       settings: { ...this.settings },
+      baton: { ...this.activeBaton },
     };
     this.listeners.forEach(fn => fn(currentState));
   }
 
+  private setBatonState(next: Partial<SpeechBatonState>) {
+    this.activeBaton = {
+      ...this.activeBaton,
+      ...next,
+    };
+    this.notify();
+  }
+
+  private clearBatonState(silent = false) {
+    this.activeBaton = {
+      ...IDLE_BATON_STATE,
+      rate: this.settings.speed,
+      batonPace: this.settings.batonPace ?? 1.0,
+    };
+    if (!silent) {
+      this.notify();
+    }
+  }
+
+  public getBatonState(): SpeechBatonState {
+    return { ...this.activeBaton };
+  }
+
   public updateSettings(newSettings: Partial<AudioSettings>) {
     this.settings = { ...this.settings, ...newSettings };
+    if (typeof newSettings.batonPace === 'number') {
+      try {
+        localStorage.setItem(LEGACY_BATON_PACE_KEY, String(newSettings.batonPace));
+      } catch {}
+    }
     saveStoredAudioSettings(this.settings);
     this.notify();
   }
 
+  private maybeResyncActiveBatonSpeed(nextRate: number, nextBatonPace: number) {
+    if (!this.activeBaton.isSpeaking || !this.activeBaton.text) return;
+    const pointerTokens = tokenizeTextForBaton(this.activeBaton.text);
+    const wordTokens = pointerTokens.filter((t) => t.wordIdx !== null);
+    if (wordTokens.length <= 1) return;
+
+    const currentWordIdx = this.activeBaton.wordIndex ?? 0;
+    const resumeTok = wordTokens[Math.min(currentWordIdx, wordTokens.length - 1)];
+    const startChar = resumeTok ? resumeTok.start : 0;
+
+    if (this.activeBaton.mode === 'loop' && this.isPlaying && this.activeItemId && this.activeText) {
+      this.speakCurrent(startChar);
+      return;
+    }
+
+    if (
+      this.activeBaton.mode === 'once' &&
+      this.activeOnceRestartContext &&
+      !this.activeOnceRestartContext.useCustomRate
+    ) {
+      const ctx = this.activeOnceRestartContext;
+      this.speakOnce(ctx.text, ctx.lang, undefined, {
+        sourceId: ctx.sourceId ?? undefined,
+        startFromChar: startChar,
+        batonSpeedMultiplier: nextBatonPace,
+      });
+    }
+  }
+
   public setSpeed(speed: number) {
     const clampedSpeed = Math.max(0.4, Math.min(2.0, Math.round(speed * 100) / 100));
+    const prevSpeed = this.settings.speed;
     if (this.fallbackAudio) {
       try {
         this.fallbackAudio.playbackRate = Math.min(2.0, Math.max(0.5, clampedSpeed));
       } catch {}
     }
     this.updateSettings({ speed: clampedSpeed });
+    if (Math.abs(clampedSpeed - prevSpeed) >= 0.02) {
+      this.maybeResyncActiveBatonSpeed(clampedSpeed, this.settings.batonPace ?? 1.0);
+    }
+  }
+
+  public setBatonPace(pace: number) {
+    const clamped = Math.max(0.7, Math.min(1.3, Math.round(pace * 100) / 100));
+    const prev = this.settings.batonPace ?? 1.0;
+    this.updateSettings({ batonPace: clamped });
+    if (Math.abs(clamped - prev) >= 0.02) {
+      this.maybeResyncActiveBatonSpeed(this.settings.speed, clamped);
+    }
   }
 
   public cycleSpeed() {
@@ -477,22 +595,177 @@ class SpeechService {
     this.speakCurrent();
   }
 
-  private speakCurrent() {
+  /**
+   * Play a looping item starting from a specific character offset (e.g. when tapping a word on a card).
+   */
+  public playItemFromChar(
+    itemId: string,
+    text: string,
+    startFromChar: number,
+    koreanText?: string,
+    maxRepeatCount?: number
+  ) {
+    this.stopInternal();
+    this.activeItemId = itemId;
+    this.activeText = text;
+    this.activeKoreanText = koreanText || null;
+    this.activeCustomMaxRepeat = maxRepeatCount !== undefined ? maxRepeatCount : null;
+    this.isPlaying = true;
+    this.repeatCount = 0;
+
+    this.notify();
+    this.speakCurrent(startFromChar);
+  }
+
+  private speakCurrent(startFromChar: number = 0) {
     if (!this.activeText || !this.activeItemId || !this.isPlaying) return;
+
+    const fullText = this.activeText;
+    const itemId = this.activeItemId;
+    const safeOffset =
+      startFromChar > 0 && startFromChar < fullText.length ? startFromChar : 0;
+    const spokenText = safeOffset > 0 ? fullText.slice(safeOffset) : fullText;
+    if (!spokenText.trim()) {
+      this.handleAfterEnglishSpoken();
+      return;
+    }
+
+    // Cancel any stale loop trackers before starting this English pass
+    this.speakCallbacksSeq += 1;
+    const mySeq = this.speakCallbacksSeq;
+    if (this.activeWordTrackerCleanup) {
+      try {
+        this.activeWordTrackerCleanup();
+      } catch {}
+      this.activeWordTrackerCleanup = null;
+    }
+
+    const pointerTokens = tokenizeTextForBaton(fullText);
+    const timingTokens = extractTimingTokens(spokenText, safeOffset);
+    const activeRate = this.settings.speed || 0.9;
+    const activeBatonPace = this.settings.batonPace ?? 1.0;
+
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let nativeBoundarySeen = false;
+    let audioProgressSeen = false;
+    let trackerStopped = false;
+
+    const emitCharBoundary = (absCharIndex: number) => {
+      if (trackerStopped || mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+      const wordIdx = findWordIndexAtChar(pointerTokens, absCharIndex);
+      this.setBatonState({
+        sourceId: itemId,
+        text: fullText,
+        charIndex: absCharIndex,
+        wordIndex: wordIdx,
+        rate: this.settings.speed || activeRate,
+        batonPace: this.settings.batonPace ?? activeBatonPace,
+        isSpeaking: true,
+        mode: 'loop',
+      });
+    };
+
+    const cleanupTracker = () => {
+      trackerStopped = true;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (this.activeWordTrackerCleanup === cleanupTracker) {
+        this.activeWordTrackerCleanup = null;
+      }
+    };
+    this.activeWordTrackerCleanup = cleanupTracker;
+
+    const getTokenDurationMs = (tok: { coreLen: number; pauseMs: number }) => {
+      return computeCalibratedWordDurationMs(
+        tok.coreLen,
+        tok.pauseMs,
+        this.settings.speed || activeRate,
+        this.settings.batonPace ?? activeBatonPace
+      );
+    };
+
+    const startSyntheticWordPacing = (startTokenIdx = 0) => {
+      if (
+        timingTokens.length === 0 ||
+        trackerStopped ||
+        nativeBoundarySeen ||
+        audioProgressSeen
+      ) {
+        return;
+      }
+      let idx = startTokenIdx;
+      const stepNext = () => {
+        if (
+          trackerStopped ||
+          nativeBoundarySeen ||
+          audioProgressSeen ||
+          mySeq !== this.speakCallbacksSeq ||
+          !this.isPlaying
+        ) {
+          return;
+        }
+        if (idx >= timingTokens.length) return;
+        const tok = timingTokens[idx];
+        emitCharBoundary(tok.start);
+        idx += 1;
+        if (idx < timingTokens.length) {
+          fallbackTimer = setTimeout(stepNext, getTokenDurationMs(tok));
+        }
+      };
+      stepNext();
+    };
+
+    const runFallbackLoopAudio = () => {
+      if (mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+      startSyntheticWordPacing(0);
+      const spokenSliceLen = Math.min(200, spokenText.length);
+      this.playFallbackAudio(
+        spokenText,
+        'en',
+        () => {
+          cleanupTracker();
+          this.clearBatonState(true);
+          this.handleAfterEnglishSpoken();
+        },
+        {
+          rate: this.settings.speed || activeRate,
+          onTimeProgress: (ratio) => {
+            if (trackerStopped || mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+            if (timingTokens.length === 0) return;
+            if (ratio > 0.01 && !audioProgressSeen) {
+              audioProgressSeen = true;
+              if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+              }
+            }
+            const targetChar = safeOffset + Math.floor(ratio * spokenSliceLen);
+            let matchedTok = timingTokens[0];
+            for (const tok of timingTokens) {
+              if (tok.start <= targetChar) {
+                matchedTok = tok;
+              } else {
+                break;
+              }
+            }
+            emitCharBoundary(matchedTok.start);
+          },
+        }
+      );
+    };
 
     // Check if SpeechSynthesis is supported by current browser/webview
     const hasSpeechSynthesis = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis;
 
     if (!hasSpeechSynthesis) {
-      // Graceful fallback to HTML5 Audio TTS
-      this.playFallbackAudio(this.activeText, 'en', () => {
-        this.handleAfterEnglishSpoken();
-      });
+      runFallbackLoopAudio();
       return;
     }
 
     const executeSpeak = () => {
-      if (!this.isPlaying || !this.activeText) return;
+      if (!this.isPlaying || !this.activeText || mySeq !== this.speakCallbacksSeq || trackerStopped) return;
 
       // 1. Samsung Galaxy Unfreeze: if paused, forcefully resume
       try {
@@ -501,7 +774,7 @@ class SpeechService {
         }
       } catch {}
 
-      const utterance = new SpeechSynthesisUtterance(this.activeText);
+      const utterance = new SpeechSynthesisUtterance(spokenText);
       utterance.rate = this.settings.speed;
       utterance.pitch = this.settings.pitch;
       utterance.lang = 'en-US';
@@ -512,25 +785,47 @@ class SpeechService {
         utterance.voice = voice;
       }
 
-      // 3. Samsung TTS Watchdog Timer (850ms):
-      // On Samsung Galaxy devices, if Samsung TTS stalls silently without firing onstart/onend,
-      // the watchdog cancels the hung queue and triggers resilient HTML5 Audio playback.
+      // 3. Samsung TTS Watchdog Timer (850ms)
       let hasStarted = false;
       let watchdog: NodeJS.Timeout | null = setTimeout(() => {
-        if (!hasStarted && this.isPlaying) {
+        if (!hasStarted && this.isPlaying && mySeq === this.speakCallbacksSeq && !trackerStopped) {
           console.warn('Samsung Galaxy TTS silent stall detected on English utterance. Switching to fallback audio stream...');
           try { window.speechSynthesis.cancel(); } catch {}
-          this.playFallbackAudio(this.activeText!, 'en', () => {
-            this.handleAfterEnglishSpoken();
-          });
+          runFallbackLoopAudio();
         }
       }, 850);
 
+      utterance.onboundary = (event: SpeechSynthesisEvent) => {
+        if (trackerStopped || mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+        if (typeof event.charIndex === 'number') {
+          if (!nativeBoundarySeen) {
+            nativeBoundarySeen = true;
+            if (fallbackTimer) {
+              clearTimeout(fallbackTimer);
+              fallbackTimer = null;
+            }
+          }
+          emitCharBoundary(event.charIndex + safeOffset);
+        }
+      };
+
       utterance.onstart = () => {
+        if (mySeq !== this.speakCallbacksSeq || trackerStopped || !this.isPlaying) return;
         hasStarted = true;
         if (watchdog) {
           clearTimeout(watchdog);
           watchdog = null;
+        }
+        if (timingTokens.length > 0) {
+          emitCharBoundary(timingTokens[0].start);
+          if (timingTokens.length > 1) {
+            const firstWait = Math.max(120, getTokenDurationMs(timingTokens[0]));
+            fallbackTimer = setTimeout(() => {
+              if (!nativeBoundarySeen && !audioProgressSeen) {
+                startSyntheticWordPacing(1);
+              }
+            }, firstWait);
+          }
         }
       };
 
@@ -539,6 +834,9 @@ class SpeechService {
           clearTimeout(watchdog);
           watchdog = null;
         }
+        if (mySeq !== this.speakCallbacksSeq) return;
+        cleanupTracker();
+        this.clearBatonState(true);
         this.handleAfterEnglishSpoken();
       };
 
@@ -547,11 +845,15 @@ class SpeechService {
           clearTimeout(watchdog);
           watchdog = null;
         }
+        if (mySeq !== this.speakCallbacksSeq) return;
         console.warn('SpeechSynthesis error, attempting audio fallback:', e);
         if (e.error !== 'interrupted' && e.error !== 'canceled') {
-          this.playFallbackAudio(this.activeText!, 'en', () => {
-            this.handleAfterEnglishSpoken();
-          });
+          nativeBoundarySeen = false;
+          audioProgressSeen = false;
+          runFallbackLoopAudio();
+        } else {
+          cleanupTracker();
+          this.clearBatonState(true);
         }
       };
 
@@ -559,9 +861,7 @@ class SpeechService {
         window.speechSynthesis.speak(utterance);
       } catch {
         if (watchdog) clearTimeout(watchdog);
-        this.playFallbackAudio(this.activeText, 'en', () => {
-          this.handleAfterEnglishSpoken();
-        });
+        runFallbackLoopAudio();
       }
     };
 
@@ -579,6 +879,8 @@ class SpeechService {
 
   private handleAfterEnglishSpoken() {
     if (!this.isPlaying) return;
+
+    this.clearBatonState(false);
 
     if (this.settings.readKorean && this.activeKoreanText && this.activeKoreanText.trim().length > 0) {
       setTimeout(() => {
@@ -702,6 +1004,14 @@ class SpeechService {
 
   public pause() {
     this.isPlaying = false;
+    this.speakCallbacksSeq += 1;
+    if (this.activeWordTrackerCleanup) {
+      try {
+        this.activeWordTrackerCleanup();
+      } catch {}
+      this.activeWordTrackerCleanup = null;
+    }
+    this.clearBatonState(true);
     this.clearLoopTimer();
     if (this.fallbackAudio) {
       try {
@@ -735,6 +1045,7 @@ class SpeechService {
   private stopInternal() {
     this.isPlaying = false;
     this.activeCustomMaxRepeat = null;
+    this.activeOnceRestartContext = null;
     this.speakCallbacksSeq += 1;
     if (this.activeWordTrackerCleanup) {
       try {
@@ -742,6 +1053,7 @@ class SpeechService {
       } catch {}
       this.activeWordTrackerCleanup = null;
     }
+    this.clearBatonState(true);
     this.clearLoopTimer();
     if (this.fallbackAudio) {
       try {
@@ -781,85 +1093,61 @@ class SpeechService {
   }
 
   /**
-   * Speak a short snippet (e.g. single alphabet letter or word) once without continuous looping.
-   * Features Android unfreeze, resilient voice fallback, and watchdog timeout recovery.
+   * Speak a short snippet or full sentence once without continuous looping.
+   * Broadcasts speed-synchronized reading baton progress for English utterances so any view can follow along.
    */
-  public speakOnce(text: string, lang: string = 'en-US', customRate?: number) {
+  public speakOnce(
+    text: string,
+    lang: string = 'en-US',
+    customRate?: number,
+    options?: {
+      sourceId?: string;
+      startFromChar?: number;
+      batonSpeedMultiplier?: number;
+      onStart?: () => void;
+      onEnd?: () => void;
+      onError?: () => void;
+      onWordBoundary?: (charIndex: number, charLength?: number) => void;
+    }
+  ) {
     if (typeof window === 'undefined' || !text) return;
-
     const isKorean = lang.toLowerCase().startsWith('ko');
-    const processedText = isKorean ? cleanKoreanForSpeech(text) : text;
-    if (!processedText) return;
+    const resolvedRate = customRate ?? this.settings.speed ?? 0.9;
+    const resolvedSourceId = options?.sourceId ?? (isKorean ? undefined : text);
 
-    const hasSpeechSynthesis = 'speechSynthesis' in window && window.speechSynthesis;
-    if (!hasSpeechSynthesis) {
-      this.playFallbackAudio(processedText, isKorean ? 'ko' : 'en');
-      return;
-    }
-
-    try {
-      if (window.speechSynthesis.speaking) {
-        window.speechSynthesis.cancel();
-      }
-    } catch {
-      // Ignore cancellation error
-    }
-
-    setTimeout(() => {
-      try {
-        if (!window.speechSynthesis) return;
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-        }
-
-        const utterance = new SpeechSynthesisUtterance(processedText);
-        utterance.rate = customRate ?? this.settings.speed ?? 1.0;
-        utterance.pitch = this.settings.pitch || 1.0;
-        utterance.lang = lang;
-
-        const voice = this.resolveVoice(lang);
-        if (voice) {
-          utterance.voice = voice;
-        }
-
-        let hasStarted = false;
-        const watchdog = setTimeout(() => {
-          if (!hasStarted) {
-            try { window.speechSynthesis.cancel(); } catch {}
-            this.playFallbackAudio(processedText, isKorean ? 'ko' : 'en');
+    this.speakWithCallbacks(text, {
+      lang,
+      rate: resolvedRate,
+      batonSpeedMultiplier: options?.batonSpeedMultiplier ?? this.settings.batonPace ?? 1.0,
+      startFromChar: options?.startFromChar,
+      sourceId: resolvedSourceId,
+      mode: 'once',
+      _restartContext: !isKorean
+        ? {
+            sourceId: resolvedSourceId ?? null,
+            text,
+            lang,
+            useCustomRate: customRate !== undefined,
+            rate: resolvedRate,
+            batonSpeedMultiplier: options?.batonSpeedMultiplier,
           }
-        }, 800);
-
-        utterance.onstart = () => {
-          hasStarted = true;
-          clearTimeout(watchdog);
-        };
-        utterance.onend = () => {
-          clearTimeout(watchdog);
-        };
-        utterance.onerror = (e) => {
-          clearTimeout(watchdog);
-          if (e.error !== 'interrupted' && e.error !== 'canceled') {
-            this.playFallbackAudio(processedText, isKorean ? 'ko' : 'en');
-          }
-        };
-
-        window.speechSynthesis.speak(utterance);
-      } catch (err) {
-        console.warn('Speech synthesis speak error:', err);
-        this.playFallbackAudio(processedText, isKorean ? 'ko' : 'en');
-      }
-    }, 25);
+        : undefined,
+      onStart: options?.onStart,
+      onEnd: options?.onEnd,
+      onError: options?.onError,
+      onWordBoundary: options?.onWordBoundary,
+    });
   }
 
   /**
    * Speak once with detailed lifecycle callbacks (onStart, onEnd, onWordBoundary)
-   * for synchronous waveform animation and word-following reading indicators.
-   * Includes Samsung unfreeze, watchdog timeout recovery, and calibrated fallback word pacing.
+   * and global speed-synchronized baton tracking across any subscribed UI view.
    */
   public speakWithCallbacks(
     text: string,
     options?: {
+      sourceId?: string;
+      mode?: 'callbacks' | 'once';
       rate?: number;
       pitch?: number;
       lang?: string;
@@ -869,6 +1157,15 @@ class SpeechService {
       onEnd?: () => void;
       onError?: () => void;
       onWordBoundary?: (charIndex: number, charLength?: number) => void;
+      _restartContext?: {
+        sourceId: string | null;
+        text: string;
+        lang: string;
+        pitch?: number;
+        useCustomRate: boolean;
+        rate: number;
+        batonSpeedMultiplier?: number;
+      };
     }
   ) {
     if (typeof window === 'undefined' || !text) {
@@ -876,7 +1173,8 @@ class SpeechService {
       return;
     }
 
-    const isKorean = options?.lang?.toLowerCase().startsWith('ko');
+    const lang = options?.lang || 'en-US';
+    const isKorean = lang.toLowerCase().startsWith('ko');
     const fullText = isKorean ? cleanKoreanForSpeech(text) : text;
     if (!fullText) {
       options?.onEnd?.();
@@ -898,26 +1196,17 @@ class SpeechService {
 
     this.stopInternal();
     const mySeq = ++this.speakCallbacksSeq;
-    const initialRate = options?.rate ?? this.settings.speed ?? 1.0;
-    const batonMultiplier = options?.batonSpeedMultiplier ?? 1.0;
+    const initialRate = options?.rate ?? this.settings.speed ?? 0.9;
+    const batonMultiplier = options?.batonSpeedMultiplier ?? this.settings.batonPace ?? 1.0;
+    const trackingSourceId = !isKorean ? (options?.sourceId ?? fullText) : null;
+    const trackingMode = options?.mode ?? 'callbacks';
+    if (options?._restartContext) {
+      this.activeOnceRestartContext = options._restartContext;
+    }
 
     // Precompute word tokens & acoustic structure for speed-calibrated baton pacing
-    const tokens: Array<{ start: number; end: number; coreLen: number; pauseMs: number }> = [];
-    const wordRegex = /\S+/g;
-    let match: RegExpExecArray | null;
-    while ((match = wordRegex.exec(processedText)) !== null) {
-      const word = match[0];
-      const coreLen = Math.max(1, word.replace(/[^a-zA-Z0-9가-힣]/g, '').length);
-      let pauseMs = 0;
-      if (/[.!?]["')\]]*$/.test(word)) pauseMs = 300;
-      else if (/[,;:]["')\]]*$/.test(word)) pauseMs = 170;
-      tokens.push({
-        start: match.index + safeOffset,
-        end: match.index + word.length + safeOffset,
-        coreLen,
-        pauseMs,
-      });
-    }
+    const pointerTokens = !isKorean ? tokenizeTextForBaton(fullText) : [];
+    const tokens = extractTimingTokens(processedText, safeOffset);
 
     const getTokenDurationMs = (tok: { coreLen: number; pauseMs: number }) => {
       const liveRate = options?.rate !== undefined ? options.rate : (this.settings.speed || initialRate);
@@ -929,6 +1218,24 @@ class SpeechService {
     let audioProgressSeen = false;
     let trackerStopped = false;
 
+    const emitBoundary = (absCharIndex: number, explicitLen?: number) => {
+      if (trackerStopped || mySeq !== this.speakCallbacksSeq) return;
+      if (trackingSourceId) {
+        const wordIdx = findWordIndexAtChar(pointerTokens, absCharIndex);
+        this.setBatonState({
+          sourceId: trackingSourceId,
+          text: fullText,
+          charIndex: absCharIndex,
+          wordIndex: wordIdx,
+          rate: initialRate,
+          batonPace: batonMultiplier,
+          isSpeaking: true,
+          mode: trackingMode,
+        });
+      }
+      options?.onWordBoundary?.(absCharIndex, explicitLen);
+    };
+
     const cleanupTracker = () => {
       trackerStopped = true;
       if (fallbackTimer) {
@@ -938,12 +1245,20 @@ class SpeechService {
       if (this.activeWordTrackerCleanup === cleanupTracker) {
         this.activeWordTrackerCleanup = null;
       }
+      if (mySeq === this.speakCallbacksSeq) {
+        this.activeOnceRestartContext = null;
+        if (this.activeBaton.isSpeaking) {
+          this.clearBatonState(false);
+        }
+      }
     };
     this.activeWordTrackerCleanup = cleanupTracker;
 
+    const shouldTrackWords = Boolean(options?.onWordBoundary || trackingSourceId);
+
     const startSyntheticWordPacing = (startTokenIdx = 0) => {
       if (
-        !options?.onWordBoundary ||
+        !shouldTrackWords ||
         tokens.length === 0 ||
         trackerStopped ||
         nativeBoundarySeen ||
@@ -963,7 +1278,7 @@ class SpeechService {
         }
         if (idx >= tokens.length) return;
         const tok = tokens[idx];
-        options.onWordBoundary?.(tok.start, tok.end - tok.start);
+        emitBoundary(tok.start, tok.end - tok.start);
         idx += 1;
         if (idx < tokens.length) {
           fallbackTimer = setTimeout(stepNext, getTokenDurationMs(tok));
@@ -986,7 +1301,7 @@ class SpeechService {
         {
           rate: initialRate,
           onTimeProgress: (ratio) => {
-            if (trackerStopped || mySeq !== this.speakCallbacksSeq || !options?.onWordBoundary) return;
+            if (trackerStopped || mySeq !== this.speakCallbacksSeq || !shouldTrackWords) return;
             if (tokens.length === 0) return;
             if (ratio > 0.01 && !audioProgressSeen) {
               audioProgressSeen = true;
@@ -1004,7 +1319,7 @@ class SpeechService {
                 break;
               }
             }
-            options.onWordBoundary(matchedTok.start, matchedTok.end - matchedTok.start);
+            emitBoundary(matchedTok.start, matchedTok.end - matchedTok.start);
           },
         }
       );
@@ -1032,9 +1347,9 @@ class SpeechService {
         const utterance = new SpeechSynthesisUtterance(processedText);
         utterance.rate = initialRate;
         utterance.pitch = options?.pitch || this.settings.pitch || 1.0;
-        utterance.lang = options?.lang || 'en-US';
+        utterance.lang = lang;
 
-        const voice = this.resolveVoice(utterance.lang);
+        const voice = this.resolveVoice(lang);
         if (voice) {
           utterance.voice = voice;
         }
@@ -1060,7 +1375,7 @@ class SpeechService {
               }
             }
             const charLen = (event as unknown as { charLength?: number }).charLength;
-            options?.onWordBoundary?.(event.charIndex + safeOffset, charLen);
+            emitBoundary(event.charIndex + safeOffset, charLen);
           }
         };
 
@@ -1072,8 +1387,8 @@ class SpeechService {
             watchdog = null;
           }
           options?.onStart?.();
-          if (options?.onWordBoundary && tokens.length > 0) {
-            options.onWordBoundary(tokens[0].start, tokens[0].end - tokens[0].start);
+          if (shouldTrackWords && tokens.length > 0) {
+            emitBoundary(tokens[0].start, tokens[0].end - tokens[0].start);
             if (tokens.length > 1) {
               const firstWait = Math.max(120, getTokenDurationMs(tokens[0]));
               fallbackTimer = setTimeout(() => {

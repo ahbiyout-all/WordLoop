@@ -15,6 +15,7 @@ import { speechService } from '../services/speechService';
 import { PronunciationResult } from '../types';
 import { AudioWaveform } from './AudioWaveform';
 import { recordPronunciationDone } from '../services/habitQuestService';
+import { BatonTrackedText } from './BatonTrackedText';
 import {
   getVoiceHistoryForTarget,
   saveVoiceRecordingForTarget,
@@ -444,6 +445,7 @@ export const InlinePronunciationWaveform: React.FC<InlinePronunciationWaveformPr
     }
 
     speechService.speakWithCallbacks(targetText, {
+      sourceId: `inline-waveform-${targetText}`,
       onStart: () => setIsPlayingTargetAudio(true),
       onEnd: () => setIsPlayingTargetAudio(false),
       onError: () => setIsPlayingTargetAudio(false),
@@ -534,6 +536,29 @@ export const InlinePronunciationWaveform: React.FC<InlinePronunciationWaveformPr
           <span>접기</span>
         </button>
       </div>
+
+      {/* Target Sentence Baton Preview */}
+      {targetText.trim().includes(' ') && (
+        <div className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/80 border border-indigo-200/70 dark:border-indigo-900/60">
+          <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 leading-relaxed">
+            <BatonTrackedText
+              text={targetText}
+              sourceIds={[`inline-waveform-${targetText}`]}
+              quoteWrap
+              compact
+              onWordClick={(charIdx) =>
+                speechService.speakOnce(targetText, 'en-US', undefined, {
+                  sourceId: `inline-waveform-${targetText}`,
+                  startFromChar: charIdx,
+                  onStart: () => setIsPlayingTargetAudio(true),
+                  onEnd: () => setIsPlayingTargetAudio(false),
+                  onError: () => setIsPlayingTargetAudio(false),
+                })
+              }
+            />
+          </p>
+        </div>
+      )}
 
       {/* Action Controls Bar (Placed Above Waveform for Mobile Ergonomics) */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">

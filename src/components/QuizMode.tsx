@@ -39,6 +39,7 @@ import { confettiService } from '../services/confettiService';
 import { ComboFeedbackOverlay } from './ComboFeedbackOverlay';
 import { ComboStreakDisplay } from './ComboStreakDisplay';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface QuizModeProps {
   vocabList: VocabItem[];
@@ -1326,7 +1327,38 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                 ) : (
                   <div className="space-y-1.5 animate-in fade-in zoom-in-95 duration-200">
                     <h3 className="text-xl sm:text-2xl font-bold text-amber-300">{currentItem.meaning}</h3>
-                    <p className="text-xs text-slate-200 italic max-w-md font-serif">"{currentItem.sentence}"</p>
+                    {currentItem.sentence && (
+                      <div className="flex items-center justify-center gap-1.5 max-w-md mx-auto">
+                        <p className="text-xs text-slate-200 italic font-serif">
+                          <BatonTrackedText
+                            text={currentItem.sentence}
+                            sourceIds={[`quiz-sentence-${currentItem.id}`]}
+                            quoteWrap
+                            compact
+                            surface="dark"
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                sourceId: `quiz-sentence-${currentItem.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        </p>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                              sourceId: `quiz-sentence-${currentItem.id}`,
+                            });
+                          }}
+                          title="예문 발음 듣기"
+                          className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-amber-300 shrink-0 cursor-pointer"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                     <p className="text-[11px] text-slate-400">{currentItem.sentenceMeaning}</p>
                   </div>
                 )}
@@ -1745,7 +1777,21 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                     <p className="text-xl font-bold text-emerald-400 mt-2">{currentItem.meaning}</p>
                     {currentItem.sentence && (
                       <div className="mt-3 p-3 rounded-xl bg-slate-800/80 border border-slate-700/80 space-y-1 text-left">
-                        <p className="text-xs text-slate-200 italic font-serif">"{currentItem.sentence}"</p>
+                        <p className="text-xs text-slate-200 italic font-serif">
+                          <BatonTrackedText
+                            text={currentItem.sentence}
+                            sourceIds={[`quiz-sentence-${currentItem.id}`]}
+                            quoteWrap
+                            compact
+                            surface="dark"
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                sourceId: `quiz-sentence-${currentItem.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        </p>
                         {currentItem.sentenceMeaning && (
                           <p className="text-[11px] text-slate-400">💡 {currentItem.sentenceMeaning}</p>
                         )}
@@ -1765,7 +1811,11 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                     </button>
                     {currentItem.sentence && (
                       <button
-                        onClick={() => speechService.speakOnce(currentItem.sentence, 'en-US')}
+                        onClick={() =>
+                          speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                            sourceId: `quiz-sentence-${currentItem.id}`,
+                          })
+                        }
                         className="py-2 px-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs shadow-md transition-all flex items-center gap-1.5 active:scale-95"
                         title="예문 음성 듣기"
                       >
@@ -2051,7 +2101,38 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                 ) : (
                   <div className="animate-in fade-in zoom-in-95 duration-300">
                     <h3 className="text-2xl font-bold text-emerald-300 mb-2">{currentItem.meaning}</h3>
-                    <p className="text-sm text-slate-200 max-w-md italic">"{currentItem.sentence}"</p>
+                    {currentItem.sentence && (
+                      <div className="flex items-center justify-center gap-1.5 max-w-md mx-auto">
+                        <p className="text-sm text-slate-200 italic">
+                          <BatonTrackedText
+                            text={currentItem.sentence}
+                            sourceIds={[`quiz-sentence-${currentItem.id}`]}
+                            quoteWrap
+                            compact
+                            surface="dark"
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                sourceId: `quiz-sentence-${currentItem.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        </p>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                              sourceId: `quiz-sentence-${currentItem.id}`,
+                            });
+                          }}
+                          title="예문 발음 듣기"
+                          className="p-1 rounded-lg bg-white/10 hover:bg-white/20 text-emerald-300 shrink-0 cursor-pointer"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                     <p className="text-xs text-slate-400 mt-1">{currentItem.sentenceMeaning}</p>
                   </div>
                 )}
