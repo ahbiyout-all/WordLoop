@@ -64,6 +64,7 @@ import {
 } from '../services/cognitiveGameEngine';
 import { GameScaffoldingBar } from './GameScaffoldingBar';
 import { rewardPetStudyAction } from '../services/petCompanionService';
+import { playSfx } from '../services/sfxEngine';
 
 const WordMatchGame = React.lazy(() => import('./WordMatchGame').then((m) => ({ default: m.WordMatchGame })));
 const CrosswordGame = React.lazy(() => import('./CrosswordGame').then((m) => ({ default: m.CrosswordGame })));
@@ -789,8 +790,14 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
             setIsSpeedGameOver(true);
             if (speedScore > 50) {
               confettiService.fireSideCannons();
+              playSfx('game_stage_clear');
+            } else {
+              playSfx('timer_end');
             }
             return 0;
+          }
+          if (prev <= 6) {
+            playSfx('timer_tick');
           }
           return prev - 1;
         });
@@ -836,6 +843,7 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
       setSpeedScore(nextS);
       updateHighScore(nextS);
       setSpeedCombo(nextCombo);
+      playSfx(nextCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
 
       if (nextCombo === 3 || nextCombo === 5 || nextCombo % 5 === 0) {
         confettiService.fire({ particleCount: 35, spread: 60 });
@@ -844,6 +852,7 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
         setTimeLeft((prev) => Math.min(prev + 3, 30));
       }
     } else {
+      playSfx('quiz_wrong');
       setSpeedCombo(0);
       setTimeLeft((prev) => Math.max(prev - 2, 0));
       setSpeedMissedItems((prev) =>

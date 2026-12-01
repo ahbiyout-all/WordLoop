@@ -1,8 +1,37 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
-**최종 작업 일시:** 2026-11-30  
-**현재 버전:** WordLoop v4.12.1 (`41201`)  
+**최종 작업 일시:** 2026-12-01  
+**현재 버전:** WordLoop v4.13.2 (`41302`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.13.2 — AI 말하기 속도 연동 지시봉 단어 이동 속도 자동 가감속 및 미세 보정
+- **속도 비례 음성 추적·폴백 오디오 동기화 (`src/services/speechService.ts`)**:
+  - `computeCalibratedWordDurationMs()` 비선형 속도 곡선(`speechScale = rate^0.92`, `pauseScale = rate^0.78`) 및 `batonSpeedMultiplier`·`startFromChar` 지원 추가.
+  - `playFallbackAudio()`에 `playbackRate` 실시간 갱신(`setSpeed`) 및 `ontimeupdate` 기반 단어 진행률 추적(`onTimeProgress`) 결합.
+- **롤플레잉 속도·지시봉 제어 UI & 중도 재동기화 (`src/components/AIRoleplayView.tsx`)**:
+  - 상단 대화방 헤더에 AI 말하기 속도(`0.5x~1.5x`) + 지시봉 단어 이동 속도 미세 보정(`0.7x~1.3x`) 팝오버 추가 및 `speechService` 양방향 구독 연동.
+  - 발화 중 속도/보정값 변경 또는 단어 클릭 시 현재 단어부터 새 속도로 즉시 이어 말하고 `ReadingBatonIndicator` 바운스·색상 전환 속도를 배속에 비례해 자동 조절.
+
+---
+
+## 📌 Milestone: v4.13.1 — AI 롤플레잉 한 화면 레이아웃 압축 및 음성 단어별 지시봉·자동 스크롤 추적
+- **단어 단위 실시간 음성 추적 (`src/services/speechService.ts`)**:
+  - `speakWithCallbacks`에 `onWordBoundary` 콜백과 네이티브 `onboundary` + 보정 단어 페이싱 타이머 하이브리드 추적 및 중단 시 즉시 정리(`activeWordTrackerCleanup`) 구현.
+- **실전 미션 바 축소 & 지시봉 따라가기 UI (`src/components/AIRoleplayView.tsx`)**:
+  - 상단 3대 실전 미션 영역을 슬림 인라인 힌트 버튼 구조로 축소하고 대화 영역(`100dvh`, `custom-scrollbar`)을 넓혀 한 화면 가시성 개선.
+  - AI 말풍선 발화 시 현재 단어 위 지시봉 SVG 하이라이트 및 스크롤 컨테이너 자동 추적(`scrollBy`) 적용.
+
+---
+
+## 📌 Milestone: v4.13.0 — 전 영역 레트로 아케이드 Web Audio 효과음(SFX) 엔진 및 통합 설정 제어 구축
+- **레트로 아케이드 Web Audio 합성 엔진 신설 (`src/services/sfxEngine.ts`)**:
+  - `getSharedAudioContext()` 싱글톤 + `DynamicsCompressorNode` 리미터 + 필터링 노이즈 버퍼 기반으로 **5개 동작 영역(`quiz`, `card`, `voice`, `game`, `ui`) 28종 액션**에 어울리는 100% 오프라인 레트로 아케이드 사운드 및 액션별 쿨다운 스로틀링 구현.
+- **기존 오디오 엔진 통합 및 컨텍스트 누수 해소 (`soundEffectService.ts`, `petSoundEffects.ts`, `cognitiveGameEngine.ts`, `WordMatchGame.tsx`, `WordBlockGame.tsx`, `ShadowingQuizView.tsx`)**:
+  - 레벨업 3종 팡파레와 펫 생츄어리 효과음이 통합 효과음 ON/OFF·마스터 볼륨과 연동되도록 연결하고, 게임/쉐도잉 컴포넌트의 개별 `new AudioContext()` 생성을 `playSfx()` 단일 경로로 통합.
+- **전 화면 인터랙션 매핑 & 제어 UI (`AudioSettingsModal.tsx`, `RealtimeAudioSpeedWidget.tsx`, `App.tsx`, `QuizMode.tsx`, `VocabCard.tsx`, `SentenceCard.tsx`, 녹음기/미니게임 전반)**:
+  - 오디오 설정 모달에 통합 ON/OFF, 마스터 볼륨 슬라이더(0%~100%), 5개 영역별 개별 음소거 및 테스트 버튼을 구현하고, 상단 속도 위젯에 1-클릭 `효과음 ON/OFF` 토글 추가.
 
 ---
 

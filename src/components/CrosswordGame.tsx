@@ -30,6 +30,7 @@ import { speechService } from '../services/speechService';
 import { getCleanKoreanMeaning, getEnglishDefinition, QA_MODES_CONFIG } from '../utils/meaningUtils';
 import { QAModeSelector } from './QAModeSelector';
 import { buildAdaptiveVocabQueue, loadCognitiveStats } from '../services/cognitiveGameEngine';
+import { playSfx } from '../services/sfxEngine';
 
 interface CrosswordGameProps {
   words: VocabItem[];
@@ -850,6 +851,7 @@ export const CrosswordGame: React.FC<CrosswordGameProps> = ({
       nextInputs[r][c] = correctChar;
       setUserInputs(nextInputs);
       setHintsUsed((prev) => prev + 1);
+      playSfx('game_hint');
       speechService.speakOnce(correctChar);
       moveToNextCell(r, c, direction);
     }
@@ -874,6 +876,7 @@ export const CrosswordGame: React.FC<CrosswordGameProps> = ({
     }
 
     if (filledCount < totalCells) {
+      playSfx('game_wrong');
       setCheckResults(false);
       return;
     }
@@ -884,12 +887,14 @@ export const CrosswordGame: React.FC<CrosswordGameProps> = ({
       setScore(finalScore);
       setIsCompleted(true);
       setCheckResults(true);
+      playSfx('game_stage_clear');
       onUpdateHighScore(finalScore);
 
       if (onChangeMastery) {
         clues.forEach((c) => onChangeMastery(c.vocabId, 2));
       }
     } else {
+      playSfx('game_wrong');
       setCheckResults(false);
     }
   };

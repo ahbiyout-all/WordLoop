@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.12.1)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.13.2)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -28,7 +28,8 @@
 │  │  • persistentStorageEngine.ts(IndexedDB Blob · Gzip · 로컬폴더 동기화)│  │
 │  │  • deviceStorageService.ts   (Compact v2 델타 · Schema v3 .json.gz)  │  │
 │  │  • autoSavePersistenceService.ts (종료 동기 델타 스냅샷 보호)         │  │
-│  │  • speechService.ts          (싱글톤 AudioContext · TTS/STT 엔진)    │  │
+│  │  • speechService.ts          (싱글톤 AudioContext·속도연동 지시봉 TTS)│  │
+│  │  • sfxEngine.ts              (레트로 아케이드 28종 SFX·5영역 제어)   │  │
 │  │  • pronunciationReportService.ts (AbortController 디바운스 AI 진단)  │  │
 │  │  • phonemeAnalysisUtils.ts   (자소-IPA 정렬 · 음소 오류 휴리스틱)    │  │
 │  │  • voiceHistoryService.ts    (IndexedDB 녹음 Blob · 파형 히스토리)   │  │
@@ -40,7 +41,7 @@
 │                      Express API Proxy Server (server.ts)                  │
 │                                                                            │
 │  • Security Middlewares: Origin/Referer 검증 · 삼중 티어 Rate Limiting     │
-│  • GET  /healthz · /api/health       (Cloud Run 헬스 & live 4.12.1 버전)   │
+│  • GET  /healthz · /api/health       (Cloud Run 헬스 & live 4.13.2 버전)   │
 │  • GET/POST /api/free-ai/status|logs|health-check|report-telemetry|recover │
 │  • GET  /api/weather|/api/weather/search (사설 IP 차단·좌표 검증 날씨 프록시)│
 │  • GET  /api/apk/info                (디스크 검증 기반 live APK 메타)      │
@@ -98,5 +99,9 @@
 - **선택적 개인 Gemini SDK (`@google/genai`) 및 엄격 BYOK 격리**:
   - `generateGeminiContent()`가 `["gemini-4-hydrogen", "gemini-3.1-flash-lite"]` 폴백 체인으로 호출하며, `gemini_byok` 모드에서는 개인 키 누락·인증 실패(`401`/`429`) 시 서버 키나 가짜 성공으로 우회하지 않습니다.
 - **동적 버전/APK 메타데이터 & 스키마 정규화**:
-  - `package.json`에서 버전(`4.12.1`)과 `SERVER_VERSION_CODE`(`41201`)를 동적 파싱해 `/api/health`와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `package.json`에서 버전(`4.13.0`)과 `SERVER_VERSION_CODE`(`41300`)를 동적 파싱해 `/api/health`와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
   - 정적 웹 배포(GitHub Pages) 시 `vendor-react` 청크(`react`, `react-dom`, `scheduler`) 통합으로 ESM 순환 참조 부팅 오류를 차단하며, `/api/*` HTML 404 응답 시 `safeParseApiJson()`으로 안전 폴백합니다.
+
+### 4. 레트로 아케이드 Web Audio 효과음(SFX) 아키텍처 (`sfxEngine.ts`)
+- **`sfxEngine.ts`**: `getSharedAudioContext()` 싱글톤과 `DynamicsCompressorNode` 리미터, 필터링 노이즈 버퍼를 활용해 100% 오프라인 제로 에셋으로 **5개 동작 영역(`quiz`, `card`, `voice`, `game`, `ui`) 28종 액션**에 어울리는 레트로 아케이드 사운드를 합성합니다.
+- **기존 오디오 엔진 통합 및 컨텍스트 누수 방지**: `soundEffectService.ts`(레벨업 3종), `petSoundEffects.ts`(펫 반응음), `cognitiveGameEngine.ts`(인지게임 단서음)가 `sfxEngine`의 통합 ON/OFF 및 마스터 볼륨 설정을 따르며, `WordMatchGame`·`WordBlockGame`·`ShadowingQuizView`의 개별 `AudioContext` 생성을 싱글톤 호출로 일원화했습니다.

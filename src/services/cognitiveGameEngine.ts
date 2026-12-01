@@ -1,7 +1,7 @@
 import { VocabItem, SentenceItem, VocabSrsState } from '../types';
 import { SrsRating, calculateNextSrsState, resolveVocabSrsState } from './srsEngineService';
 import { getCleanKoreanMeaning, getEnglishDefinition } from '../utils/meaningUtils';
-import { getSharedAudioContext } from './speechService';
+import { playSfx } from './sfxEngine';
 
 export type ZpdLevel = 1 | 2 | 3 | 4 | 5;
 export type ConfidenceJudgment = 'sure' | 'unsure';
@@ -734,62 +734,24 @@ export function recordCognitiveAttempt(params: {
 }
 
 /**
- * Gentle Web Audio cognitive cue sound (strictly respects audio failures / browser policies)
+ * Retro arcade cognitive cue sound routed through the unified SFX engine
+ * (respects master SFX mute, category mute, volume slider, and shared AudioContext singleton).
  */
 export function playCognitiveCueSound(
   type: 'correct' | 'illusion' | 'hint' | 'zpd_up'
 ): void {
-  try {
-    const ctx = getSharedAudioContext();
-    if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
-    }
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    if (type === 'correct') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(523.25, now);
-      osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.14);
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.16);
-    } else if (type === 'illusion') {
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(240, now);
-      osc.frequency.linearRampToValueAtTime(165, now + 0.22);
-      gain.gain.setValueAtTime(0.11, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.24);
-    } else if (type === 'hint') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(660, now);
-      gain.gain.setValueAtTime(0.1, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.1);
-    } else {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, now);
-      osc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.22);
-      gain.gain.setValueAtTime(0.14, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.25);
-    }
-  } catch {
-    // Silent fallback when Web Audio is restricted
+  switch (type) {
+    case 'correct':
+      playSfx('quiz_correct');
+      break;
+    case 'illusion':
+      playSfx('game_wrong');
+      break;
+    case 'hint':
+      playSfx('game_hint');
+      break;
+    case 'zpd_up':
+      playSfx('game_zpd_up');
+      break;
   }
 }

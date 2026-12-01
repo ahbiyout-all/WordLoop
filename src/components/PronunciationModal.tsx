@@ -11,6 +11,7 @@ import { ShadowingQuizView } from './ShadowingQuizView';
 import { ShadowAudioRecorder } from './ShadowAudioRecorder';
 import { recordPronunciationDone } from '../services/habitQuestService';
 import { getPronunciationMasterBadgeStatus } from '../services/badgeService';
+import { playSfx } from '../services/sfxEngine';
 import {
   getVoiceHistoryForTarget,
   saveVoiceRecordingForTarget,
@@ -280,6 +281,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
     const evalResult = speechService.evaluatePronunciation(activeTarget, finalTranscript);
     setResult(evalResult);
     latestScoreRef.current = evalResult.score;
+    playSfx(evalResult.score >= 85 ? 'score_high' : 'score_ok');
 
     const updatedHistory = savePronunciationHistoryItem({
       targetText: activeTarget,
@@ -691,7 +693,12 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
   if (!isOpen) return null;
 
   const stopListeningInternal = () => {
-    setIsListening(false);
+    setIsListening((wasListening) => {
+      if (wasListening) {
+        playSfx('mic_stop');
+      }
+      return false;
+    });
     if (silenceDetectorRef.current) {
       const segResult = silenceDetectorRef.current.stop();
       if (segResult && segResult.detected && segResult.durationSec >= 0.2) {
@@ -767,6 +774,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
     setLatestRecordedAudioUrl(null);
     setLatestAudioBlob(null);
     setIsListening(true);
+    playSfx('mic_start');
 
     // Move existing latest recording in history to previousVoiceSnapshot so user can compare right away
     getVoiceHistoryForTarget(currentTargetTextRef.current)

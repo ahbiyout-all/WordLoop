@@ -15,6 +15,7 @@ import {
 import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
+import { playSfx } from '../../services/sfxEngine';
 
 interface SentenceSpeedRushGameProps {
   sentences: SentenceItem[];
@@ -73,7 +74,11 @@ export const SentenceSpeedRushGame: React.FC<SentenceSpeedRushGameProps> = ({
             clearInterval(timerRef.current!);
             setIsPlaying(false);
             setIsGameOver(true);
+            playSfx('timer_end');
             return 0;
+          }
+          if (prev <= 6) {
+            playSfx('timer_tick');
           }
           return prev - 1;
         });
@@ -117,6 +122,7 @@ export const SentenceSpeedRushGame: React.FC<SentenceSpeedRushGameProps> = ({
       setScore(nextScore);
       if (onUpdateHighScore) onUpdateHighScore(nextScore);
       if (onChangeMastery) onChangeMastery(currentSentence.id, 2);
+      playSfx(nextCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
 
       // +3 seconds bonus every 3 combos
       if (nextCombo % 3 === 0) {
@@ -127,6 +133,7 @@ export const SentenceSpeedRushGame: React.FC<SentenceSpeedRushGameProps> = ({
       speechService.speakOnce(currentSentence.text);
     } else {
       // Wrong
+      playSfx('quiz_wrong');
       setCombo(0);
       setWrongCount((prev) => prev + 1);
       setTimeLeft((prev) => Math.max(prev - 2, 0));

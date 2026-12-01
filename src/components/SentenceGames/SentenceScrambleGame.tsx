@@ -17,6 +17,7 @@ import {
 import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue, shuffleFisherYates } from '../../services/cognitiveGameEngine';
+import { playSfx } from '../../services/sfxEngine';
 
 interface SentenceScrambleGameProps {
   sentences: SentenceItem[];
@@ -117,10 +118,12 @@ export const SentenceScrambleGame: React.FC<SentenceScrambleGameProps> = ({
       setScore(nextScore);
       if (onUpdateHighScore) onUpdateHighScore(nextScore);
       if (onChangeMastery) onChangeMastery(currentSentence.id, 2);
+      playSfx(nextCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
 
       // Play native audio
       speechService.speakOnce(currentSentence.text);
     } else {
+      playSfx('quiz_wrong');
       setStatus('wrong');
       setCombo(0);
     }
@@ -136,6 +139,7 @@ export const SentenceScrambleGame: React.FC<SentenceScrambleGameProps> = ({
   // Give hint: automatically place the next correct word
   const handleGiveHint = () => {
     if (status === 'correct' || !currentSentence) return;
+    playSfx('game_hint');
     setShowHint(true);
     const targetWords = currentSentence.text.trim().split(/\s+/);
     const nextNeededIdx = placedWords.length;

@@ -5,6 +5,7 @@
  */
 
 import { getSharedAudioContext } from './speechService';
+import { getSfxSettings } from './sfxEngine';
 
 export type LevelUpSoundPreset = 'crystal_bell' | 'fanfare_brass' | 'stardust_magic';
 
@@ -122,7 +123,8 @@ class LevelUpSoundService {
    * Main entry to play level up celebratory sound
    */
   public play(presetOverride?: LevelUpSoundPreset): void {
-    if (this.isMuted()) return;
+    const sfx = getSfxSettings();
+    if (!sfx.enabled || sfx.volume <= 0.005 || this.isMuted()) return;
     const ctx = getSharedAudioContext();
     if (!ctx) return;
 
@@ -150,11 +152,12 @@ class LevelUpSoundService {
   }
 
   /**
-   * Helper to create a master output bus with anti-clipping headroom
+   * Helper to create a master output bus with anti-clipping headroom scaled by global SFX volume
    */
   private createMasterBus(ctx: AudioContext): GainNode {
     const master = ctx.createGain();
-    master.gain.setValueAtTime(0.75, ctx.currentTime);
+    const vol = Math.max(0.05, Math.min(1, getSfxSettings().volume));
+    master.gain.setValueAtTime(0.75 * vol, ctx.currentTime);
     master.connect(ctx.destination);
     return master;
   }

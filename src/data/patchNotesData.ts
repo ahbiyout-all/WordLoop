@@ -14,9 +14,61 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
+    version: '4.13.2',
+    date: '2026-12',
+    isLatest: true,
+    tagline: 'AI 말하기 속도(0.5x~1.5x) 비례 지시봉 단어 이동 속도 자동 가감속 · 실시간 중도 속도 재동기화 & 지시봉 이동 속도 미세 보정(0.7x~1.3x) 컨트롤 탑재',
+    highlights: [
+      {
+        category: '🎚️ AI 말하기 속도 ↔ 지시봉 단어 이동 속도 정밀 동기화 (speechService.ts · AIRoleplayView.tsx)',
+        items: [
+          '⚡ [비선형 속도 곡선 & 실시간 재생 속도 연동]: speechService.speakWithCallbacks()가 AI 말하기 속도(rate)에 맞춰 음절 길이(rate^0.92)와 문장부호 휴지(rate^0.78)를 비선형 보정하고, HTML5 폴백 오디오 재생 시에도 playbackRate·ontimeupdate 진행률을 연동해 어떤 속도에서도 지시봉이 음성과 어긋나지 않고 따라갑니다.',
+          '🪄 [지시봉 애니메이션 비례 가감속 & 대화방 속도·보정 팝오버]: 롤플레잉 상단 헤더에 AI 말하기 속도(0.6x~1.4x) 및 지시봉 이동 속도 보정(0.7x~1.3x) 컨트롤을 추가했습니다. 재생 도중 속도를 바꾸거나 특정 단어를 클릭해도 해당 단어부터 새 속도로 즉시 이어 말하며 지시봉 바운스·하이라이트 전환 속도도 함께 조절됩니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.13.1',
+    date: '2026-12',
+    isLatest: false,
+    tagline: 'AI 롤플레잉 한 화면 뷰포트 최적화(실전 미션 바 슬림화) · AI 음성 실시간 단어 따라가기 지시봉 및 자동 스크롤 추적 추가',
+    highlights: [
+      {
+        category: '🎯 AI 롤플레잉 한 화면 레이아웃 & 단어 지시봉 따라가기 (AIRoleplayView.tsx · speechService.ts)',
+        items: [
+          '📐 [실전 미션 바 슬림 압축 & 대화창 확대]: 상단 3대 실전 미션 영역을 한 줄 인라인 힌트 버튼 구조로 슬림하게 축소하고, 대화창(flex-1 min-h-[240px])과 100dvh 뷰포트를 확보해 긴 영어 문장도 한 화면에서 여유 있게 볼 수 있습니다.',
+          '🪄 [AI 음성 단어별 지시봉 & 자동 스크롤]: speechService.speakWithCallbacks()에 네이티브 onboundary + 보정 타이머 하이브리드 단어 추적(onWordBoundary)을 탑재해, AI가 문장을 읽을 때 현재 단어 위를 지시봉이 실시간으로 따라가고 문장이 창을 넘어가면 스크롤이 자동으로 따라갑니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.13.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '전 영역 경쾌한 레트로 아케이드 Web Audio 효과음(SFX) 엔진 구축 · 통합 볼륨/영역별 음소거 제어 · 기존 펫/레벨업 사운드 연동 및 오디오 컨텍스트 단일화',
+    highlights: [
+      {
+        category: '🎮 레트로 아케이드 Web Audio 효과음 엔진 신설 (sfxEngine.ts)',
+        items: [
+          '🔊 [100% 오프라인 제로 에셋 합성 엔진]: 싱글톤 getSharedAudioContext()와 DynamicsCompressorNode(클리핑 방지)·필터링 노이즈 버퍼를 기반으로 5개 동작 영역(퀴즈·카드·음성·게임·UI) 28종 경쾌한 8-bit/16-bit 아케이드 사운드를 합성합니다.',
+          '🔗 [기존 레벨업 3종·펫 효과음·인지게임 사운드 통합]: soundEffectService(레벨업 팡파레), petSoundEffects(펫 반응음), cognitiveGameEngine의 사운드가 통합 효과음 ON/OFF 및 마스터 볼륨 슬라이더와 실시간으로 연동되며, WordMatchGame·WordBlockGame·ShadowingQuizView의 개별 AudioContext 생성 누수를 제거했습니다.',
+        ],
+      },
+      {
+        category: '🎛️ 통합 ON/OFF · 마스터 볼륨 · 5개 영역별 개별 음소거 & 전 화면 적용',
+        items: [
+          '🎚️ [오디오 상세 설정 모달 & 상단 퀵 토글]: AudioSettingsModal에서 통합 효과음 ON/OFF, 0%~100% 마스터 볼륨 슬라이더, 5개 영역(학습·퀴즈·목표 / 단어·문장 카드 / 녹음·음성 인식 / 인지·미니게임·타이머 / UI·모달·토스트)별 개별 음소거 및 테스트 미리듣기를 제공하며 상단 속도 위젯에 원클릭 토글을 추가했습니다.',
+          '✨ [전 학습·게임·UI 액션 매핑]: 퀴즈 정답·오답·콤보·목표 달성, 단어/문장 카드 플립·북마크·마킹·셔플, 마이크 시작/종료·발음 점수 피드백, 16종 미니게임 및 5초 카운트다운 틱, 탭 전환·모달 열기/닫기·토스트 알림까지 전 영역에 즉각적인 청각 피드백을 적용했습니다.',
+        ],
+      },
+    ],
+  },
+  {
     version: '4.12.1',
     date: '2026-11',
-    isLatest: true,
+    isLatest: false,
     tagline: '3차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 소프트 로테이션 3티어 우선순위 정교화 · 복구 시 대체 배지 동기화 · 상태 폴링/레이트리밋/스트림 안정화',
     highlights: [
       {

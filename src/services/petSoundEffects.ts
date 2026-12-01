@@ -1,4 +1,5 @@
 import { getSharedAudioContext } from './speechService';
+import { getSfxSettings } from './sfxEngine';
 
 export type PetSoundEffectId =
   | 'happy'
@@ -92,6 +93,8 @@ export function playPetSoundEffect(
 ): boolean {
   if (typeof window === 'undefined') return false;
   if (options?.soundEnabled === false) return false;
+  const sfx = getSfxSettings();
+  if (!sfx.enabled || sfx.volume <= 0.005) return false;
 
   const recipe = SOUND_RECIPES[effect] || SOUND_RECIPES.pet;
   let ephemeralCtx: AudioContext | null = null;
@@ -112,6 +115,7 @@ export function playPetSoundEffect(
     }
 
     const baseTime = ctx.currentTime;
+    const volScale = Math.max(0.05, Math.min(1, sfx.volume));
     for (const step of recipe) {
       const start = baseTime + step.offsetSec;
       const osc = ctx.createOscillator();
@@ -123,7 +127,7 @@ export function playPetSoundEffect(
       }
 
       gain.gain.setValueAtTime(0.001, start);
-      gain.gain.exponentialRampToValueAtTime(step.gain, start + 0.015);
+      gain.gain.exponentialRampToValueAtTime(Math.max(0.002, step.gain * volScale), start + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + step.durSec);
 
       osc.connect(gain);

@@ -14,10 +14,23 @@ import {
   Globe,
   Smartphone,
   AlertTriangle,
-  Bell
+  Bell,
+  Gamepad2
 } from 'lucide-react';
 import { speechService } from '../services/speechService';
 import { AudioSettings } from '../types';
+import {
+  SFX_CATEGORY_META,
+  SfxCategory,
+  SfxSettings,
+  getSfxSettings,
+  playCategorySample,
+  playSfx,
+  setSfxCategoryEnabled,
+  setSfxMasterEnabled,
+  setSfxVolume,
+  subscribeSfxSettings,
+} from '../services/sfxEngine';
 
 interface AudioSettingsModalProps {
   isOpen: boolean;
@@ -36,6 +49,7 @@ const SPEED_PRESETS = [
 
 export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, onClose }) => {
   const [settings, setSettings] = useState<AudioSettings>(speechService.getSettings());
+  const [sfxSettings, setSfxSettings] = useState<SfxSettings>(() => getSfxSettings());
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [isTestingSpeech, setIsTestingSpeech] = useState<boolean>(false);
   const [mobileTestStatus, setMobileTestStatus] = useState<string | null>(null);
@@ -53,8 +67,14 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
     const unsubscribe = speechService.subscribe((state) => {
       setSettings(state.settings);
     });
+    const unsubscribeSfx = subscribeSfxSettings((nextSfx) => {
+      setSfxSettings(nextSfx);
+    });
     setVoices(speechService.getVoices());
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      unsubscribeSfx();
+    };
   }, []);
 
   if (!isOpen) return null;
@@ -418,6 +438,147 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
             <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
               💡 연속 30분 집중 후 5분 휴식이 시작될 때(오름차순 상쾌한 톤)와 휴식이 끝나 재개될 때(경쾌한 4음 청량 톤) 각각 다른 알림음이 재생됩니다.
             </p>
+          </div>
+
+          {/* SECTION 3.8: 레트로 아케이드 효과음(SFX) 통합 & 영역별 설정 */}
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h4 className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Gamepad2 className="w-4 h-4 text-indigo-500 shrink-0" />
+                  <span>레트로 아케이드 효과음 (SFX) 제어</span>
+                </h4>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  퀴즈, 단어카드, 녹음, 게임, UI 동작 효과음을 100% 오프라인으로 합성합니다.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !sfxSettings.enabled;
+                  setSfxMasterEnabled(next);
+                  if (next) {
+                    playSfx('quiz_correct', { force: true });
+                  }
+                }}
+                aria-pressed={sfxSettings.enabled}
+                className={`min-h-[34px] px-3 rounded-xl text-xs font-black transition-all border shrink-0 cursor-pointer flex items-center gap-1.5 ${
+                  sfxSettings.enabled
+                    ? 'bg-indigo-600 hover:bg-indigo-500 text-white border-indigo-500 shadow-xs'
+                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                }`}
+              >
+                {sfxSettings.enabled ? (
+                  <>
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>효과음 ON</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                    <span>전체 음소거</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {/* Master Volume Slider + Sample Play */}
+            <div className="space-y-1.5 pt-1 border-t border-slate-200/80 dark:border-slate-700/70">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                  통합 효과음 볼륨
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-black font-mono tabular-nums text-indigo-600 dark:text-indigo-400">
+                    {Math.round(sfxSettings.volume * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => playSfx('quiz_combo', { force: true, comboCount: 4 })}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-slate-800 border border-indigo-300 dark:border-indigo-700 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                  >
+                    <Play className="w-3 h-3 shrink-0" />
+                    <span>미리듣기</span>
+                  </button>
+                </div>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="1"
+                step="0.05"
+                value={sfxSettings.volume}
+                aria-label="통합 효과음 볼륨"
+                onChange={(e) => setSfxVolume(parseFloat(e.target.value))}
+                className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400 font-bold tabular-nums px-0.5">
+                <span>0%</span>
+                <span>40%</span>
+                <span>75% (권장)</span>
+                <span>100%</span>
+              </div>
+            </div>
+
+            {/* Per-Category Mute & Preview Controls */}
+            <div className="space-y-1.5 pt-1 border-t border-slate-200/80 dark:border-slate-700/70">
+              <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-400">
+                <span>영역별 개별 음소거 및 샘플 테스트</span>
+                <span className="tabular-nums">
+                  {Object.values(sfxSettings.categories).filter(Boolean).length} / {SFX_CATEGORY_META.length} 활성
+                </span>
+              </div>
+              <div className="divide-y divide-slate-200/70 dark:divide-slate-700/60 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-700/80 overflow-hidden">
+                {SFX_CATEGORY_META.map((cat) => {
+                  const isCatEnabled = sfxSettings.categories[cat.id];
+                  const isEffectiveActive = sfxSettings.enabled && isCatEnabled;
+                  return (
+                    <div
+                      key={cat.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          {cat.label}
+                        </p>
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                          {cat.description}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => playCategorySample(cat.id as SfxCategory)}
+                          title={`${cat.label} 효과음 미리듣기`}
+                          className="min-h-[30px] px-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Play className="w-3 h-3 shrink-0" />
+                          <span>테스트</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = !isCatEnabled;
+                            setSfxCategoryEnabled(cat.id as SfxCategory, nextVal);
+                            if (nextVal && sfxSettings.enabled) {
+                              playCategorySample(cat.id as SfxCategory);
+                            }
+                          }}
+                          aria-pressed={isCatEnabled}
+                          className={`min-h-[30px] min-w-[54px] px-2 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                            isEffectiveActive
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {isCatEnabled ? '켜짐' : '음소거'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* SECTION 4: Voice Engine Selection */}

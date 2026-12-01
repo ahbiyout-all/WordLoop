@@ -26,6 +26,7 @@ import {
 import { SentenceItem, PronunciationResult, WordMatch } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
+import { playSfx } from '../../services/sfxEngine';
 import { AudioWaveform } from '../AudioWaveform';
 import {
   getVoiceHistoryForTarget,
@@ -392,6 +393,7 @@ export const SentenceShadowingGame: React.FC<SentenceShadowingGameProps> = ({
 
       recognition.onstart = () => {
         setIsRecording(true);
+        playSfx('mic_start');
       };
 
       recognition.onresult = (event: any) => {
@@ -447,7 +449,12 @@ export const SentenceShadowingGame: React.FC<SentenceShadowingGameProps> = ({
   };
 
   const stopRecording = () => {
-    setIsRecording(false);
+    setIsRecording((wasRecording) => {
+      if (wasRecording) {
+        playSfx('mic_stop');
+      }
+      return false;
+    });
     if (silenceDetectorRef.current) {
       const segResult = silenceDetectorRef.current.stop();
       if (segResult && segResult.detected && segResult.durationSec >= 0.2) {

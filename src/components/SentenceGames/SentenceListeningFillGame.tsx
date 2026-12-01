@@ -16,6 +16,7 @@ import {
 import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
+import { playSfx } from '../../services/sfxEngine';
 
 interface SentenceListeningFillGameProps {
   sentences: SentenceItem[];
@@ -142,6 +143,7 @@ export const SentenceListeningFillGame: React.FC<SentenceListeningFillGameProps>
       setStatus('correct');
       const nextCombo = combo + 1;
       setCombo(nextCombo);
+      playSfx(nextCombo >= 3 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
       const points = 15 + nextCombo * 5;
       const nextScore = score + points;
       setScore(nextScore);
@@ -153,6 +155,7 @@ export const SentenceListeningFillGame: React.FC<SentenceListeningFillGameProps>
     } else {
       setStatus('wrong');
       setCombo(0);
+      playSfx('game_wrong');
     }
   };
 
@@ -262,7 +265,10 @@ export const SentenceListeningFillGame: React.FC<SentenceListeningFillGameProps>
         {/* Korean Meaning Hint Toggle */}
         <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex flex-col items-center gap-1.5">
           <button
-            onClick={() => setShowMeaningHint(!showMeaningHint)}
+            onClick={() => {
+              if (!showMeaningHint) playSfx('game_hint');
+              setShowMeaningHint(!showMeaningHint);
+            }}
             className="text-[11px] font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 flex items-center gap-1 transition-colors"
           >
             {showMeaningHint ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}

@@ -1,4 +1,4 @@
-# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.12.1)
+# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.13.2)
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -9,7 +9,7 @@
 
 ---
 
-## 🔥 핵심 기능 (v4.12.1 기준)
+## 🔥 핵심 기능 (v4.13.2 기준)
 1. **TodayHub & 3단계 집중 루틴 (`TodayHub.tsx`, `FocusRoutinePlayer.tsx`)**
    - 초심자도 고민 없이 시작할 수 있는 단일 CTA(`오늘의 3분 루틴 시작`)와 오늘 복습 우선순위 5단어 제공
    - `듣고 뜻 확인 → 4지선다 회상 → 발음/SM-2 난이도 평가` 집중 학습 파이프라인 및 세션 큐 스냅샷 보호
@@ -45,11 +45,19 @@
    - 실시간 Hunger 바·`Earn Food` 단어 퀴즈, 5분 `Study Boost` 2배 코인, `Pet Evolution Pokedex`·진화 세레머니, 감정 말풍선·7일 `Mood Trend` 차트, 상태별 효과음·학습 단어 말하기 지원
    - 4종 테마 방 배경 & 5종 SVG 코스튬 장착, 연속 학습 스트릭 보호막(최대 3칸) 지원
 
+9. **전 영역 레트로 아케이드 Web Audio 효과음 엔진 (`sfxEngine.ts`, `AudioSettingsModal.tsx`)**
+   - 싱글톤 `AudioContext` 기반 100% 오프라인 레트로 아케이드 28종 SFX 합성 (퀴즈·카드·음성·게임·UI 5개 영역)
+   - 통합 ON/OFF, 마스터 볼륨(0%~100%), 영역별 개별 음소거·테스트 미리듣기 및 기존 레벨업·펫·인지게임 사운드 통합
+
+10. **AI 롤플레잉 단어별 지시봉 & 속도 연동 (`AIRoleplayView.tsx`, `speechService.ts`)**
+    - 한 화면 슬림 미션 바 및 AI 발화 단어별 실시간 지시봉·자동 스크롤 추적
+    - AI 말하기 속도(`0.5x~1.5x`)에 비례한 비선형 단어 이동 속도·애니메이션 자동 가감속, 지시봉 미세 보정(`0.7x~1.3x`) 및 재생 중 단어 클릭/속도 변경 즉시 이어 말하기 지원
+
 ---
 
 ## 🛠 기술 스택
 - **Frontend:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4 (`@custom-variant dark`), Lucide Icons, Recharts (지연 로딩)
 - **Backend / Proxy Server:** Node.js, Express 4, `tsx`, `esbuild`
 - **AI Integration:** Weighted Keyless Free AI Pool (6 Active + 6 Standby Auto-Replacement) + 선택적 BYOK `@google/genai` (`gemini-4-hydrogen`, `gemini-3.1-flash-lite`)
-- **Audio & Speech:** Web Speech API (TTS & SpeechRecognition), 싱글톤 `AudioContext`, `MediaRecorder` 오디오 분석
+- **Audio & Speech:** Web Speech API (TTS & SpeechRecognition), 싱글톤 `AudioContext` 기반 레트로 아케이드 SFX(`sfxEngine.ts`), `MediaRecorder` 오디오 분석
 - **Persistence:** 3-Tier Local Persistence (`localStorage` Bootstrap Cache · IndexedDB `wordloop_state_db` Blobs/Gzip Snapshots · Local File System / Electron FS IPC · Schema v3 `.json.gz`)

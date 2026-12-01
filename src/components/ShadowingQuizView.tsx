@@ -41,6 +41,7 @@ import {
 import { PronunciationCorrectionReport } from './PronunciationCorrectionReport';
 import { recordPronunciationDone } from '../services/habitQuestService';
 import { unlockPronunciationMasterBadge } from '../services/badgeService';
+import { playSfx } from '../services/sfxEngine';
 
 export interface ShadowingQuizViewProps {
   initialTargetText: string;
@@ -155,30 +156,13 @@ export const ShadowingQuizView: React.FC<ShadowingQuizViewProps> = ({
     setIsPlayingUserAudio(false);
   };
 
-  // Web Audio sound effects (Chimes & Beeps)
-  const playTone = (freq: number, type: OscillatorType, duration: number) => {
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + duration);
-      setTimeout(() => ctx.close().catch(() => {}), (duration + 0.1) * 1000);
-    } catch {}
+  // Unified SFX cues (Countdown ticks, mic start, evaluation result)
+  const playTone = (_freq: number, _type: OscillatorType, _duration: number) => {
+    playSfx('timer_tick');
   };
 
   const playSuccessFanfare = () => {
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-      setTimeout(() => playTone(f, 'sine', 0.28), idx * 110);
-    });
+    playSfx('score_high');
   };
 
   // Generate Reference Waveform Profile
@@ -280,7 +264,7 @@ export const ShadowingQuizView: React.FC<ShadowingQuizViewProps> = ({
           clearInterval(countdownTimerRef.current);
           countdownTimerRef.current = null;
         }
-        playTone(990, 'sine', 0.25);
+        playSfx('mic_start');
         startRecordingUserShadowing();
       }
     }, 700);
@@ -443,7 +427,7 @@ export const ShadowingQuizView: React.FC<ShadowingQuizViewProps> = ({
         }
       } else {
         setStreakCombo(0);
-        playTone(440, 'triangle', 0.35);
+        playSfx('score_ok');
       }
 
       // Pronunciation Master Badge awarding (90%+ accuracy in Shadowing Quiz)

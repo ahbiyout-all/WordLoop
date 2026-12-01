@@ -24,6 +24,7 @@ import {
   getZpdProfile,
   loadCognitiveStats,
 } from '../services/cognitiveGameEngine';
+import { getSfxSettings, playSfx } from '../services/sfxEngine';
 
 interface RhythmWordGameProps {
   words: VocabItem[];
@@ -102,9 +103,11 @@ export const RhythmWordGame: React.FC<RhythmWordGameProps> = ({
 
   const currentTarget = wordList[targetIndex];
 
-  // Synthesize rhythmic Web Audio synth beat clicks using shared AudioContext singleton
+  // Synthesize rhythmic Web Audio synth beat clicks using shared AudioContext singleton + SFX settings
   const playBeatClick = useCallback((freq = 440, type: OscillatorType = 'sine', duration = 0.08) => {
     try {
+      const sfx = getSfxSettings();
+      if (!sfx.enabled || !sfx.categories.game || sfx.volume <= 0.005) return;
       const ctx = getSharedAudioContext();
       if (!ctx) return;
       if (ctx.state === 'suspended') {
@@ -115,7 +118,7 @@ export const RhythmWordGame: React.FC<RhythmWordGameProps> = ({
 
       osc.type = type;
       osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.setValueAtTime(Math.max(0.01, 0.16 * sfx.volume), ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
 
       osc.connect(gain);
@@ -380,8 +383,10 @@ export const RhythmWordGame: React.FC<RhythmWordGameProps> = ({
             const nextIdx = targetIndex + 1;
             if (nextIdx >= wordList.length) {
               setIsGameOver(true);
+              playSfx('game_stage_clear');
               onUpdateHighScore(newScore);
             } else {
+              playSfx('quiz_combo', { comboCount: nextCombo });
               setTargetIndex(nextIdx);
             }
           }

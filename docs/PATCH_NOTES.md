@@ -2,7 +2,46 @@
 
 ---
 
-## 🚀 Version 4.12.1 (최신 업데이트)
+## 🚀 Version 4.13.2 (최신 업데이트)
+
+### 🎚️ AI 말하기 속도 연동 지시봉 단어 이동 속도 자동 조절 & 미세 보정 (`AIRoleplayView.tsx`, `speechService.ts`)
+- **⚡ 비선형 말하기 속도 곡선 & 폴백 오디오 진행률 동기화 (`speechService.ts`)**:
+  - `computeCalibratedWordDurationMs()`가 AI 발화 속도(`0.5x~1.5x`)에 따라 음절 길이(`rate^0.92`)와 문장부호 휴지(`rate^0.78`)를 비선형 보정해 지시봉의 단어별 이동 속도를 실제 음성 리듬에 정밀하게 맞춥니다.
+  - 모바일/폴백 `HTML5 Audio` 재생 시에도 `playbackRate`와 `ontimeupdate` 진행률을 연동해 말하기 속도 변경 시 오디오와 지시봉이 함께 가감속합니다.
+  - `startFromChar` 기반 부분 이어 말하기 및 `batonSpeedMultiplier`(`0.7x~1.3x`) 옵션을 추가해 문장 중간에도 새 속도·보정값으로 끊김 없이 재동기화할 수 있습니다.
+- **🪄 롤플레잉 대화방 실시간 속도 · 지시봉 보정 컨트롤 & 애니메이션 비례 조절 (`AIRoleplayView.tsx`)**:
+  - 상단 헤더에 AI 말하기 속도(`0.6x~1.4x` 프리셋 및 `0.5x~1.5x` 슬라이더)와 지시봉 단어 이동 속도 미세 보정(`0.7x~1.3x`) 팝오버를 추가했습니다(상단 글로벌 속도 위젯과 실시간 양방향 동기화).
+  - 발화 도중 속도를 바꾸거나 말풍선 속 원하는 단어를 클릭하면 해당 단어 위치부터 새 속도로 즉시 이어 말하며, 지시봉 바운스(`0.26s~0.95s`)와 단어 하이라이트 전환(`45ms~180ms`) 속도도 말하기 배속에 비례해 자동 조절됩니다.
+
+---
+
+## 🚀 Version 4.13.1
+
+### 🪄 AI 롤플레잉 단어별 지시봉 따라가기 · 자동 스크롤 & 한 화면 미션바 최적화 (`AIRoleplayView.tsx`, `speechService.ts`)
+- **📐 실전 미션 영역 슬림 압축 & 대화창 한 화면 확보 (`AIRoleplayView.tsx`)**:
+  - 상단 헤더·3대 실전 미션 드로어·하단 입력 바의 높이를 슬림하게 재구성(인라인 `💡 힌트` 버튼 · 1줄 미션 카드)하고 대화 스레드에 `custom-scrollbar`와 `100dvh` 기반 확장 높이를 적용해 긴 영어 문장이 한 화면에 시원하게 표시됩니다.
+- **🪄 AI 음성 단어별 지시봉 따라가기 & 자동 스크롤 (`speechService.ts`, `AIRoleplayView.tsx`)**:
+  - `speakWithCallbacks()`에 네이티브 `SpeechSynthesisUtterance.onboundary`와 브라우저/모바일 폴백용 정밀 단어 페이싱 타이머(`onWordBoundary`)를 결합했습니다.
+  - AI가 답변을 읽는 동안 현재 발화 중인 단어 위로 지시봉 포인터가 실시간 이동하며, 긴 문장이 스크롤 영역을 벗어날 경우 지시봉이 가려지지 않도록 채팅 스크롤이 단어를 따라 자동으로 이동합니다.
+
+---
+
+## 🚀 Version 4.13.0
+
+### 🎮 전 영역 레트로 아케이드 Web Audio 효과음(SFX) 엔진 신설 & 기존 사운드 통합 (`sfxEngine.ts`, `AudioSettingsModal.tsx`, `RealtimeAudioSpeedWidget.tsx`)
+- **🔊 100% 오프라인 제로 에셋 레트로 아케이드 합성 (`sfxEngine.ts`)**:
+  - 싱글톤 `getSharedAudioContext()`와 `DynamicsCompressorNode` 리미터, 필터링 노이즈 버퍼를 활용해 5개 동작 영역(**퀴즈·카드·음성·게임·UI**) 28종 액션(`quiz_correct`, `quiz_combo`, `goal_complete`, `card_flip`, `bookmark_on`, `mastery_step`, `mic_start`, `score_high`, `game_pop`, `timer_tick`, `ui_tab`, `ui_modal_open`, `ui_toast` 등)에 어울리는 경쾌한 8-bit/16-bit 아케이드 사운드를 합성합니다.
+  - 액션별 쿨다운 스로틀링을 적용해 빠른 연속 탭/클릭 시 오디오 겹침이나 찢어짐을 방지합니다.
+- **🎛️ 통합 ON/OFF · 마스터 볼륨 · 5영역 개별 음소거 & 퀵 토글 (`AudioSettingsModal.tsx`, `RealtimeAudioSpeedWidget.tsx`)**:
+  - 오디오 설정 모달에 **레트로 아케이드 효과음(SFX) 제어** 섹션을 신설해 통합 ON/OFF, 0%~100% 볼륨 슬라이더, 5개 영역별 개별 음소거 스위치 및 `테스트` 미리듣기 버튼을 제공합니다.
+  - 상단 오디오 속도 위젯 드롭다운에서도 1-클릭 `효과음 ON/OFF` 전환이 가능합니다.
+- **🔗 기존 사운드 엔진 연동 & 모바일 `AudioContext` 누수 제거**:
+  - `soundEffectService.ts`(레벨업 3종 프리셋)와 `petSoundEffects.ts`(펫 생츄어리 반응음), `cognitiveGameEngine.ts`(인지게임 단서음)가 `sfxEngine`의 마스터 ON/OFF 및 볼륨 설정과 실시간 연동됩니다.
+  - `WordMatchGame`, `WordBlockGame`, `ShadowingQuizView`가 매 동작마다 `new AudioContext()`를 생성하던 구조를 싱글톤 `playSfx()` 호출로 일원화해 모바일(Android) 오디오 컨텍스트 제한 오류를 예방했습니다.
+
+---
+
+## 🚀 Version 4.12.1
 
 ### 🛠️ 3차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 소프트 로테이션 3티어 분리 · 복구 동기화 & 폴링/스트림 안정화 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts`)
 - **⚖️ 소프트 로테이션 3티어 분리 (`healthy → degraded → cooldown`) & 복구 메타데이터 정리**:

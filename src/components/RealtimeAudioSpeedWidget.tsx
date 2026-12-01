@@ -7,10 +7,19 @@ import {
   SlidersHorizontal,
   Plus,
   Minus,
-  Check
+  Check,
+  VolumeX,
+  Gamepad2
 } from 'lucide-react';
 import { speechService } from '../services/speechService';
 import { AudioSettings } from '../types';
+import {
+  SfxSettings,
+  getSfxSettings,
+  playSfx,
+  setSfxMasterEnabled,
+  subscribeSfxSettings,
+} from '../services/sfxEngine';
 
 interface RealtimeAudioSpeedWidgetProps {
   onOpenFullSettings?: () => void;
@@ -22,6 +31,7 @@ export const RealtimeAudioSpeedWidget: React.FC<RealtimeAudioSpeedWidgetProps> =
   onOpenFullSettings,
 }) => {
   const [settings, setSettings] = useState<AudioSettings>(speechService.getSettings());
+  const [sfxSettings, setSfxSettings] = useState<SfxSettings>(() => getSfxSettings());
   const [isPlaying, setIsPlaying] = useState<boolean>(speechService.getIsPlaying());
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -31,7 +41,13 @@ export const RealtimeAudioSpeedWidget: React.FC<RealtimeAudioSpeedWidgetProps> =
       setSettings(state.settings);
       setIsPlaying(state.isPlaying);
     });
-    return () => unsubscribe();
+    const unsubscribeSfx = subscribeSfxSettings((nextSfx) => {
+      setSfxSettings(nextSfx);
+    });
+    return () => {
+      unsubscribe();
+      unsubscribeSfx();
+    };
   }, []);
 
   // Close when clicking outside
@@ -170,12 +186,12 @@ export const RealtimeAudioSpeedWidget: React.FC<RealtimeAudioSpeedWidgetProps> =
             </div>
           </div>
 
-          {/* Korean Meaning Quick Toggle & Test Play */}
-          <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+          {/* Korean Meaning Quick Toggle, SFX Mute Toggle & Test Play */}
+          <div className="grid grid-cols-3 gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
               onClick={() => speechService.updateSettings({ readKorean: !settings.readKorean })}
-              className={`py-1.5 px-2 rounded-xl text-[10px] font-extrabold transition-all border flex items-center justify-center gap-1 cursor-pointer ${
+              className={`py-1.5 px-2 rounded-xl text-[10px] font-extrabold transition-all border flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
                 settings.readKorean
                   ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40'
                   : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
@@ -187,10 +203,34 @@ export const RealtimeAudioSpeedWidget: React.FC<RealtimeAudioSpeedWidgetProps> =
 
             <button
               type="button"
-              onClick={handleTestPlay}
-              className="py-1.5 px-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-extrabold flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer"
+              onClick={() => {
+                const next = !sfxSettings.enabled;
+                setSfxMasterEnabled(next);
+                if (next) {
+                  playSfx('ui_click', { force: true });
+                }
+              }}
+              className={`py-1.5 px-2 rounded-xl text-[10px] font-extrabold transition-all border flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
+                sfxSettings.enabled
+                  ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/40'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-200 dark:border-slate-700'
+              }`}
+              title="전체 아케이드 효과음 ON/OFF"
             >
-              <span>🔊 소리 테스트</span>
+              {sfxSettings.enabled ? (
+                <Gamepad2 className="w-3 h-3 shrink-0" />
+              ) : (
+                <VolumeX className="w-3 h-3 shrink-0" />
+              )}
+              <span>효과음 {sfxSettings.enabled ? 'ON' : 'OFF'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTestPlay}
+              className="py-1.5 px-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-extrabold flex items-center justify-center gap-1 transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+            >
+              <span>▶ 발음 테스트</span>
             </button>
           </div>
 
@@ -205,7 +245,7 @@ export const RealtimeAudioSpeedWidget: React.FC<RealtimeAudioSpeedWidgetProps> =
               className="w-full py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <SlidersHorizontal className="w-3 h-3 text-emerald-500" />
-              <span>음성 톤·반복 간격·상세 설정</span>
+              <span>음성 톤 · 효과음 볼륨 · 영역별 설정</span>
             </button>
           )}
 

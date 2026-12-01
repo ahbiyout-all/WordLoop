@@ -4,6 +4,7 @@ import { SentenceItem } from '../types';
 import { speechService } from '../services/speechService';
 import { formatEduVocabMeaning } from '../utils/meaningUtils';
 import { InlinePronunciationWaveform } from './InlinePronunciationWaveform';
+import { playSfx } from '../services/sfxEngine';
 
 interface SentenceCardProps {
   item: SentenceItem;
@@ -84,7 +85,10 @@ export const SentenceCard: React.FC<SentenceCardProps> = React.memo(({
           {/* Mastery Level Quick Selector */}
           <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800/90 p-0.5 rounded-full border border-slate-200 dark:border-slate-700" onClick={(e) => e.stopPropagation()}>
             <button
-              onClick={() => onChangeMastery?.(item.id, 0)}
+              onClick={() => {
+                playSfx('mastery_step', { step: 0 });
+                onChangeMastery?.(item.id, 0);
+              }}
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${
                 currentLevel === 0
                   ? 'bg-rose-500 text-white shadow-sm'
@@ -95,7 +99,10 @@ export const SentenceCard: React.FC<SentenceCardProps> = React.memo(({
               미암기
             </button>
             <button
-              onClick={() => onChangeMastery?.(item.id, 1)}
+              onClick={() => {
+                playSfx('mastery_step', { step: 1 });
+                onChangeMastery?.(item.id, 1);
+              }}
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${
                 currentLevel === 1
                   ? 'bg-amber-500 text-white shadow-sm'
@@ -106,7 +113,10 @@ export const SentenceCard: React.FC<SentenceCardProps> = React.memo(({
               학습중
             </button>
             <button
-              onClick={() => onChangeMastery?.(item.id, 2)}
+              onClick={() => {
+                playSfx('mastery_step', { step: 2 });
+                onChangeMastery?.(item.id, 2);
+              }}
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${
                 currentLevel === 2
                   ? 'bg-emerald-500 text-white shadow-sm'
@@ -129,6 +139,7 @@ export const SentenceCard: React.FC<SentenceCardProps> = React.memo(({
         <button
           onClick={(e) => {
             e.stopPropagation();
+            playSfx(item.isBookmarked ? 'bookmark_off' : 'bookmark_on');
             onToggleBookmark(item.id);
           }}
           className={`p-1.5 rounded-lg transition-colors ${
@@ -168,7 +179,10 @@ export const SentenceCard: React.FC<SentenceCardProps> = React.memo(({
           className="mt-2"
           onClick={(e) => {
             e.stopPropagation();
-            if (hideMeaning) setShowMeaning(!showMeaning);
+            if (hideMeaning) {
+              playSfx('card_flip');
+              setShowMeaning(!showMeaning);
+            }
           }}
         >
           {showMeaning ? (

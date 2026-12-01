@@ -19,6 +19,7 @@ import {
   alignUserWaveformToReference,
   decodeAndExtractVoiceSegment,
 } from '../utils/audioWaveformUtils';
+import { playSfx } from '../services/sfxEngine';
 
 export interface ShadowAudioRecorderProps {
   /** The target word or sentence to shadow */
@@ -256,6 +257,7 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
           // Scale to realistic encouraging range (60 ~ 98)
           const computedScore = Math.min(99, Math.max(45, Math.round(baseScore * 0.95 + 8)));
           setVisualScore(computedScore);
+          playSfx(computedScore >= 85 ? 'score_high' : 'score_ok');
 
           if (onScoreEvaluated) {
             onScoreEvaluated(computedScore);
@@ -268,6 +270,7 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
         }
       };
 
+      playSfx('mic_start');
       recorder.start(100);
       setIsRecording(true);
       setRecordingSeconds(0);
@@ -291,6 +294,9 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
 
   // Stop Recording
   const handleStopRecording = () => {
+    if (isRecording) {
+      playSfx('mic_stop');
+    }
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;

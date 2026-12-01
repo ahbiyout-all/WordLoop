@@ -29,10 +29,13 @@ import {
   ShieldAlert,
   ShieldCheck,
   ExternalLink,
+  Gauge,
+  Minus,
 } from 'lucide-react';
 import { ROLEPLAY_SCENARIOS, RoleplayScenario, RoleplayMission } from '../data/roleplayScenariosData';
 import { RoleplayMessage, RoleplayReport, VocabItem, SentenceItem } from '../types';
 import { speechService } from '../services/speechService';
+import { playSfx } from '../services/sfxEngine';
 import {
   AI_ENGINE_LABELS,
   AiEngineMode,
@@ -51,6 +54,81 @@ interface AIRoleplayViewProps {
   onIncrementGoal?: () => void;
   onOpenApiKeyModal?: () => void;
 }
+
+interface WordPointerToken {
+  text: string;
+  start: number;
+  end: number;
+  wordIdx: number | null;
+}
+
+function tokenizeTextForPointer(text: string): WordPointerToken[] {
+  const tokens: WordPointerToken[] = [];
+  const regex = /(\S+|\s+)/g;
+  let match: RegExpExecArray | null;
+  let wordCounter = 0;
+  while ((match = regex.exec(text)) !== null) {
+    const chunk = match[0];
+    const isWord = /\S/.test(chunk);
+    tokens.push({
+      text: chunk,
+      start: match.index,
+      end: match.index + chunk.length,
+      wordIdx: isWord ? wordCounter++ : null,
+    });
+  }
+  return tokens;
+}
+
+function findWordIndexAtChar(tokens: WordPointerToken[], charIndex: number): number | null {
+  let lastWordIdx: number | null = null;
+  for (const tok of tokens) {
+    if (tok.wordIdx === null) continue;
+    lastWordIdx = tok.wordIdx;
+    if (charIndex < tok.end) {
+      return tok.wordIdx;
+    }
+  }
+  return lastWordIdx;
+}
+
+const ROLEPLAY_BATON_PACE_KEY = 'wordloop_roleplay_baton_pace';
+
+const ReadingBatonIndicator: React.FC<{ combinedPace?: number }> = ({ combinedPace = 1.0 }) => {
+  const bounceSec = Math.max(0.26, Math.min(0.95, 0.65 / Math.max(0.45, combinedPace)));
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute -top-5 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center select-none motion-safe:animate-bounce"
+      style={{ animationDuration: `${bounceSec.toFixed(2)}s` }}
+    >
+    <svg
+      width="16"
+      height="18"
+      viewBox="0 0 16 18"
+      fill="none"
+      className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]"
+    >
+      {/* Angled Baton Handle */}
+      <path
+        d="M12.5 1.5L8.2 10.2"
+        stroke="#F59E0B"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+      />
+      <path
+        d="M12.5 1.5L11.4 3.7"
+        stroke="#0F172A"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      {/* Glowing Tip & Downward Pointer */}
+      <circle cx="8" cy="11" r="2.2" fill="#10B981" stroke="#FFFFFF" strokeWidth="1" />
+      <path d="M8 17L5.3 13H10.7L8 17Z" fill="#10B981" />
+    </svg>
+  </span>
+  );
+};
 
 export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   onAddBookmarkVocab,
@@ -103,6 +181,37 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   // Recommended Hints State
   const [currentHints, setCurrentHints] = useState<Array<{ en: string; ko: string }>>([]);
 
+  // Word-by-word AI Speech Baton Tracking & Speed Synchronization State
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [speakingWordIndex, setSpeakingWordIndex] = useState<number | null>(null);
+  const [speechSpeed, setSpeechSpeed] = useState<number>(() => speechService.getSettings().speed || 0.9);
+  const [batonPace, setBatonPace] = useState<number>(() => {
+    try {
+      const raw = localStorage.getItem(ROLEPLAY_BATON_PACE_KEY);
+      const parsed = raw ? parseFloat(raw) : 1.0;
+      return Number.isFinite(parsed) && parsed >= 0.7 && parsed <= 1.3 ? parsed : 1.0;
+    } catch {
+      return 1.0;
+    }
+  });
+  const [showSpeedControlPopover, setShowSpeedControlPopover] = useState<boolean>(false);
+  const speakingMsgIdRef = useRef<string | null>(null);
+  const activeUtteranceRef = useRef<{
+    msgId: string;
+    text: string;
+    rate: number;
+    batonPace: number;
+    wordIndex: number;
+  } | null>(null);
+  const speechSpeedRef = useRef<number>(speechSpeed);
+  const batonPaceRef = useRef<number>(batonPace);
+  speechSpeedRef.current = speechSpeed;
+  batonPaceRef.current = batonPace;
+  const speedPopoverRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const activeWordSpanRef = useRef<HTMLSpanElement | null>(null);
+  const autoPlayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Report Modal State
   const [report, setReport] = useState<RoleplayReport | null>(null);
   const [isGeneratingReport, setIsGeneratingReport] = useState<boolean>(false);
@@ -118,7 +227,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
 
   const chatEndRef = useRef<HTMLDivElement>(null);
 
-  // Auto scroll chat to bottom
+  // Auto scroll chat to bottom when messages change (when not actively tracking a word)
   const scrollToBottom = () => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
@@ -126,6 +235,164 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   useEffect(() => {
     scrollToBottom();
   }, [messages, isAiThinking, liveTranscript]);
+
+  // Close Roleplay Speed Popover when clicking outside
+  useEffect(() => {
+    if (!showSpeedControlPopover) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (speedPopoverRef.current && !speedPopoverRef.current.contains(e.target as Node)) {
+        setShowSpeedControlPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [showSpeedControlPopover]);
+
+  // Smoothly keep the spoken word & its baton inside the chat scroll container when text overflows
+  useEffect(() => {
+    if (!speakingMsgId || speakingWordIndex === null) return;
+    const container = chatScrollRef.current;
+    const wordEl = activeWordSpanRef.current;
+    if (!container || !wordEl) return;
+
+    const cRect = container.getBoundingClientRect();
+    const wRect = wordEl.getBoundingClientRect();
+    const topMargin = 44; // keep floating baton above word visible
+    const bottomMargin = 28;
+
+    if (wRect.top < cRect.top + topMargin) {
+      container.scrollBy({ top: wRect.top - (cRect.top + topMargin), behavior: 'smooth' });
+    } else if (wRect.bottom > cRect.bottom - bottomMargin) {
+      container.scrollBy({ top: wRect.bottom - (cRect.bottom - bottomMargin), behavior: 'smooth' });
+    }
+  }, [speakingMsgId, speakingWordIndex]);
+
+  const stopTrackingSpeech = useCallback(() => {
+    if (autoPlayTimerRef.current) {
+      clearTimeout(autoPlayTimerRef.current);
+      autoPlayTimerRef.current = null;
+    }
+    speakingMsgIdRef.current = null;
+    activeUtteranceRef.current = null;
+    setSpeakingMsgId(null);
+    setSpeakingWordIndex(null);
+    speechService.stop();
+  }, []);
+
+  const speakMessageWithTracking = useCallback((
+    msgId: string,
+    text: string,
+    options?: {
+      startWordIdx?: number;
+      forceRestart?: boolean;
+      overrideSpeed?: number;
+      overrideBatonPace?: number;
+    }
+  ) => {
+    if (!options?.forceRestart && speakingMsgIdRef.current === msgId) {
+      stopTrackingSpeech();
+      return;
+    }
+
+    const tokens = tokenizeTextForPointer(text);
+    const startWordIdx = Math.max(0, options?.startWordIdx ?? 0);
+    const startTok = tokens.find((t) => t.wordIdx === startWordIdx);
+    const startChar = startTok ? startTok.start : 0;
+    const effectiveRate = options?.overrideSpeed ?? speechSpeedRef.current;
+    const effectiveBatonPace = options?.overrideBatonPace ?? batonPaceRef.current;
+
+    speakingMsgIdRef.current = msgId;
+    activeUtteranceRef.current = {
+      msgId,
+      text,
+      rate: effectiveRate,
+      batonPace: effectiveBatonPace,
+      wordIndex: startWordIdx,
+    };
+    setSpeakingMsgId(msgId);
+    setSpeakingWordIndex(startWordIdx);
+
+    speechService.speakWithCallbacks(text, {
+      lang: 'en-US',
+      rate: effectiveRate,
+      batonSpeedMultiplier: effectiveBatonPace,
+      startFromChar: startChar,
+      onStart: () => {
+        if (speakingMsgIdRef.current === msgId) {
+          setSpeakingWordIndex((prev) => (prev !== null ? prev : startWordIdx));
+        }
+      },
+      onWordBoundary: (charIndex) => {
+        if (speakingMsgIdRef.current !== msgId) return;
+        const wordIdx = findWordIndexAtChar(tokens, charIndex);
+        if (wordIdx !== null) {
+          if (activeUtteranceRef.current && activeUtteranceRef.current.msgId === msgId) {
+            activeUtteranceRef.current.wordIndex = wordIdx;
+          }
+          setSpeakingWordIndex(wordIdx);
+        }
+      },
+      onEnd: () => {
+        if (speakingMsgIdRef.current === msgId) {
+          speakingMsgIdRef.current = null;
+          activeUtteranceRef.current = null;
+          setSpeakingMsgId(null);
+          setSpeakingWordIndex(null);
+        }
+      },
+      onError: () => {
+        if (speakingMsgIdRef.current === msgId) {
+          speakingMsgIdRef.current = null;
+          activeUtteranceRef.current = null;
+          setSpeakingMsgId(null);
+          setSpeakingWordIndex(null);
+        }
+      },
+    });
+  }, [stopTrackingSpeech]);
+
+  // Sync with global speechService speaking speed and live-adjust active baton/voice mid-utterance
+  useEffect(() => {
+    const unsubscribe = speechService.subscribe((state) => {
+      const nextSpeed = state.settings.speed || 0.9;
+      setSpeechSpeed(nextSpeed);
+      const active = activeUtteranceRef.current;
+      if (
+        active &&
+        speakingMsgIdRef.current === active.msgId &&
+        Math.abs(nextSpeed - active.rate) >= 0.02
+      ) {
+        speakMessageWithTracking(active.msgId, active.text, {
+          startWordIdx: active.wordIndex,
+          forceRestart: true,
+          overrideSpeed: nextSpeed,
+          overrideBatonPace: batonPaceRef.current,
+        });
+      }
+    });
+    return () => unsubscribe();
+  }, [speakMessageWithTracking]);
+
+  const updateBatonPace = useCallback((nextPace: number) => {
+    const clamped = Math.max(0.7, Math.min(1.3, Math.round(nextPace * 100) / 100));
+    setBatonPace(clamped);
+    try {
+      localStorage.setItem(ROLEPLAY_BATON_PACE_KEY, String(clamped));
+    } catch {}
+    const active = activeUtteranceRef.current;
+    if (
+      active &&
+      speakingMsgIdRef.current === active.msgId &&
+      Math.abs(clamped - active.batonPace) >= 0.02
+    ) {
+      speakMessageWithTracking(active.msgId, active.text, {
+        startWordIdx: active.wordIndex,
+        forceRestart: true,
+        overrideSpeed: speechSpeedRef.current,
+        overrideBatonPace: clamped,
+      });
+    }
+  }, [speakMessageWithTracking]);
 
   // Listen for AI Engine & Optional Gemini API Key changes in real time
   useEffect(() => {
@@ -152,18 +419,22 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
       if (noticeTimerRef.current) {
         clearTimeout(noticeTimerRef.current);
       }
+      if (autoPlayTimerRef.current) {
+        clearTimeout(autoPlayTimerRef.current);
+      }
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
         } catch {}
       }
+      speakingMsgIdRef.current = null;
       speechService.stop();
     };
   }, []);
 
   // Launch Scenario Conversation (After API Key Verification)
   const launchScenarioConversation = useCallback((scenario: RoleplayScenario) => {
-    speechService.stop();
+    stopTrackingSpeech();
     setActiveScenario(scenario);
     setCompletedMissions([]);
     setReport(null);
@@ -182,11 +453,11 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
     setCurrentHints((scenario.recommendedPhrases || []).slice(0, 2));
 
     if (autoPlayAudio) {
-      setTimeout(() => {
-        speechService.speakOnce(scenario.initialAiMessage.en);
+      autoPlayTimerRef.current = setTimeout(() => {
+        speakMessageWithTracking(initialMsg.id, scenario.initialAiMessage.en);
       }, 300);
     }
-  }, [autoPlayAudio]);
+  }, [autoPlayAudio, speakMessageWithTracking, stopTrackingSpeech]);
 
   // Auto-start pending scenario once user switches engine or registers API Key
   useEffect(() => {
@@ -215,6 +486,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   // Toggle Speech Recognition
   const toggleSpeechRecognition = () => {
     if (isRecording) {
+      playSfx('mic_stop');
       if (recognitionRef.current) {
         try {
           recognitionRef.current.stop();
@@ -233,7 +505,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
     }
 
     try {
-      speechService.stop();
+      stopTrackingSpeech();
       const recognition = new SpeechRecognition();
       recognition.lang = 'en-US';
       recognition.continuous = false;
@@ -242,6 +514,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
 
       recognition.onstart = () => {
         setIsRecording(true);
+        playSfx('mic_start');
         setLiveTranscript('');
         liveTranscriptRef.current = '';
       };
@@ -261,7 +534,12 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
       };
 
       recognition.onend = () => {
-        setIsRecording(false);
+        setIsRecording((wasRecording) => {
+          if (wasRecording) {
+            playSfx('mic_stop');
+          }
+          return false;
+        });
         const textToSubmit = liveTranscriptRef.current.trim();
         if (textToSubmit) {
           handleSendMessageRef.current(textToSubmit);
@@ -282,7 +560,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
     const text = (textToSend || inputText).trim();
     if (!text || !activeScenario || isAiThinking) return;
 
-    speechService.stop();
+    stopTrackingSpeech();
     setInputText('');
     setLiveTranscript('');
     liveTranscriptRef.current = '';
@@ -351,7 +629,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
         setMessages((prev) => [...prev, aiMsg]);
 
         if (autoPlayAudio) {
-          speechService.speakOnce(data.aiResponse.en);
+          speakMessageWithTracking(aiMsg.id, data.aiResponse.en);
         }
       }
 
@@ -374,7 +652,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
       return;
     }
 
-    speechService.stop();
+    stopTrackingSpeech();
     setIsGeneratingReport(true);
 
     try {
@@ -1129,9 +1407,9 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   const progressPercent = Math.round((completedCount / totalMissionsCount) * 100);
 
   return (
-    <div className="max-w-4xl mx-auto flex flex-col h-[calc(100vh-8.5rem)] md:h-[calc(100vh-9.5rem)] min-h-[500px] relative">
+    <div className="max-w-4xl mx-auto flex flex-col h-[calc(100dvh-7.25rem)] md:h-[calc(100dvh-6.25rem)] min-h-[460px] relative">
       {roleplayNotice && (
-        <div className="mb-2 px-4 py-2 rounded-2xl bg-amber-500/95 text-slate-950 font-bold text-xs shadow-lg flex items-center justify-between gap-2 animate-in fade-in duration-150">
+        <div className="mb-1.5 px-3.5 py-2 rounded-2xl bg-amber-500/95 text-slate-950 font-bold text-xs shadow-lg flex items-center justify-between gap-2 animate-in fade-in duration-150">
           <span>⚠️ {roleplayNotice}</span>
           <button
             type="button"
@@ -1143,33 +1421,36 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
         </div>
       )}
       {/* Top Header Bar */}
-      <div className="p-3.5 sm:p-4 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
-            onClick={() => setActiveScenario(null)}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
+            onClick={() => {
+              stopTrackingSpeech();
+              setActiveScenario(null);
+            }}
+            className="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors shrink-0"
             title="시나리오 목록으로 나가기"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-2xl sm:text-3xl shrink-0">{activeScenario.partnerAvatar}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="text-xl sm:text-2xl shrink-0">{activeScenario.partnerAvatar}</span>
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white truncate">
+              <div className="flex items-center gap-1.5">
+                <h3 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white truncate">
                   {activeScenario.title}
                 </h3>
-                <span className="hidden sm:inline-block text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shrink-0">
-                  {activeScenario.partnerName}
+                <span className="hidden sm:inline-block text-[10px] font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+                  · {activeScenario.partnerName}
                 </span>
                 {activeAiProvider && (
-                  <span className="hidden md:inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-300 border border-indigo-500/20 shrink-0">
-                    {activeAiProvider}
+                  <span className="hidden md:inline-block text-[10px] font-medium text-indigo-600 dark:text-indigo-300 shrink-0">
+                    · {activeAiProvider}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 {activeScenario.situationContext}
               </p>
             </div>
@@ -1181,7 +1462,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
           {/* Mission Accordion Toggle */}
           <button
             onClick={() => setShowMissionDrawer(!showMissionDrawer)}
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition-all ${
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1 transition-all whitespace-nowrap shrink-0 ${
               showMissionDrawer
                 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
@@ -1189,16 +1470,170 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
           >
             <span>🎯</span>
             <span className="hidden sm:inline">미션</span>
-            <span className="font-black text-emerald-500">
+            <span className="font-black text-emerald-500 tabular-nums">
               {completedCount}/{totalMissionsCount}
             </span>
             {showMissionDrawer ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
+          {/* AI Speaking Speed & Baton Word Pace Control */}
+          <div ref={speedPopoverRef} className="relative shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowSpeedControlPopover((prev) => !prev)}
+              className={`px-2 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                showSpeedControlPopover
+                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+              title={`AI 말하기·지시봉 속도 조절 (현재 ${speechSpeed.toFixed(2).replace(/\.?0+$/, '')}x)`}
+            >
+              <Gauge className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span className="font-mono tabular-nums text-[11px]">
+                {speechSpeed.toFixed(2).replace(/\.?0+$/, '')}x
+              </span>
+              {Math.abs(batonPace - 1.0) >= 0.03 && (
+                <span className="hidden sm:inline text-[10px] font-bold opacity-80 tabular-nums">
+                  ·🪄{batonPace.toFixed(1)}x
+                </span>
+              )}
+            </button>
+
+            {showSpeedControlPopover && (
+              <div className="absolute right-0 top-full mt-1.5 z-50 w-72 sm:w-80 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl p-3.5 space-y-3 animate-in fade-in zoom-in-95 duration-150">
+                {/* Section 1: AI Speaking Speed */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <Gauge className="w-3.5 h-3.5 text-emerald-500" />
+                      <span>AI 말하기 속도 (지시봉 연동)</span>
+                    </span>
+                    <span className="text-[11px] font-mono font-black tabular-nums px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                      {speechSpeed.toFixed(2)}x
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-6 gap-1">
+                    {[0.6, 0.8, 0.9, 1.0, 1.2, 1.4].map((preset) => {
+                      const isActive = Math.abs(speechSpeed - preset) < 0.03;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => speechService.setSpeed(preset)}
+                          className={`py-1 rounded-lg text-[11px] font-mono font-bold tabular-nums border transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs'
+                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-emerald-500/50'
+                          }`}
+                        >
+                          {preset}x
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => speechService.setSpeed(Math.max(0.5, speechSpeed - 0.05))}
+                      className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
+                      title="AI 속도 0.05x 느리게"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="range"
+                      min="0.5"
+                      max="1.5"
+                      step="0.05"
+                      value={Math.min(1.5, Math.max(0.5, speechSpeed))}
+                      onChange={(e) => speechService.setSpeed(parseFloat(e.target.value))}
+                      aria-label="AI 말하기 속도"
+                      className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => speechService.setSpeed(Math.min(1.5, speechSpeed + 0.05))}
+                      className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
+                      title="AI 속도 0.05x 빠르게"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Section 2: Baton Pace Fine-Tuning */}
+                <div className="space-y-1.5 pt-2.5 border-t border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-900 dark:text-white">
+                      🪄 지시봉 단어 이동 속도 보정
+                    </span>
+                    <span className="text-[11px] font-mono font-black tabular-nums px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                      {Math.abs(batonPace - 1.0) < 0.02 ? '자동 (1.00x)' : `${batonPace.toFixed(2)}x`}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {[
+                      { label: '여유 0.85x', val: 0.85 },
+                      { label: '자동 동기화', val: 1.0 },
+                      { label: '빠름 1.15x', val: 1.15 },
+                    ].map((item) => {
+                      const isActive = Math.abs(batonPace - item.val) < 0.03;
+                      return (
+                        <button
+                          key={item.val}
+                          type="button"
+                          onClick={() => updateBatonPace(item.val)}
+                          className={`py-1 px-1.5 rounded-lg text-[10px] font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                            isActive
+                              ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
+                              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-amber-500/50'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => updateBatonPace(batonPace - 0.05)}
+                      className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
+                      title="지시봉 이동 조금 느리게"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="range"
+                      min="0.7"
+                      max="1.3"
+                      step="0.05"
+                      value={batonPace}
+                      onChange={(e) => updateBatonPace(parseFloat(e.target.value))}
+                      aria-label="지시봉 단어 이동 속도 보정"
+                      className="flex-1 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => updateBatonPace(batonPace + 0.05)}
+                      className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 cursor-pointer"
+                      title="지시봉 이동 조금 빠르게"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug">
+                    AI 말하기 속도({speechSpeed.toFixed(2)}x)에 비례해 지시봉 이동 속도가 자동 조절되며, 기기 음성에 맞춰 미세 보정할 수 있습니다.
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Auto TTS Toggle */}
           <button
             onClick={() => setAutoPlayAudio(!autoPlayAudio)}
-            className={`p-2 rounded-xl border transition-all ${
+            className={`p-1.5 sm:p-2 rounded-xl border transition-all shrink-0 ${
               autoPlayAudio
                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
@@ -1212,7 +1647,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
           <button
             onClick={handleFinishAndGenerateReport}
             disabled={isGeneratingReport || messages.length < 2}
-            className="px-3 py-1.5 sm:px-4 sm:py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all active:scale-95 disabled:opacity-50"
+            className="px-2.5 py-1.5 sm:px-3.5 sm:py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs flex items-center gap-1 shadow-md shadow-emerald-500/20 transition-all active:scale-95 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {isGeneratingReport ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1224,57 +1659,57 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
         </div>
       </div>
 
-      {/* Mission Accordion Drawer */}
+      {/* Compact Mission Accordion Drawer (Single-Screen Friendly) */}
       {showMissionDrawer && (
-        <div className="mt-2 p-3.5 rounded-3xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-500/30 space-y-2 shrink-0 animate-in slide-in-from-top-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
-              <span>🎯 이번 시나리오 3대 실전 미션</span>
+        <div className="mt-1.5 px-2.5 py-2 rounded-2xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-500/30 shrink-0 animate-in slide-in-from-top-2">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-extrabold text-emerald-900 dark:text-emerald-200 whitespace-nowrap shrink-0">
+              🎯 3대 실전 미션
             </span>
-            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-              달성률 {progressPercent}% ({completedCount}/{totalMissionsCount} 완료)
+            <div className="flex-1 h-1.5 bg-emerald-200/70 dark:bg-emerald-900/70 rounded-full overflow-hidden max-w-[180px]">
+              <div
+                className="h-full bg-emerald-500 transition-all duration-500 rounded-full"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+            <span className="font-bold text-emerald-700 dark:text-emerald-300 tabular-nums whitespace-nowrap shrink-0">
+              {progressPercent}% ({completedCount}/{totalMissionsCount})
             </span>
           </div>
 
-          <div className="w-full h-1.5 bg-emerald-200/60 dark:bg-emerald-900/60 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-emerald-500 transition-all duration-500 rounded-full"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 mt-1.5">
             {activeScenario.missions.map((mission) => {
               const isCompleted = completedMissions.includes(mission.id);
               return (
                 <div
                   key={mission.id}
-                  className={`p-2.5 rounded-2xl border text-xs transition-all ${
+                  title={mission.text}
+                  className={`px-2 py-1 rounded-xl border text-[11px] flex items-center justify-between gap-1.5 transition-all ${
                     isCompleted
                       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-900 dark:text-emerald-100 font-bold'
-                      : 'bg-white/80 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                      : 'bg-white/85 dark:bg-slate-900/80 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'
                   }`}
                 >
-                  <div className="flex items-start gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
                     {isCompleted ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     ) : (
-                      <Circle className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0 mt-0.5" />
+                      <Circle className="w-3.5 h-3.5 text-slate-300 dark:text-slate-600 shrink-0" />
                     )}
-                    <div>
-                      <p className={`text-xs ${isCompleted ? 'line-through text-emerald-700 dark:text-emerald-300' : ''}`}>
-                        {mission.text}
-                      </p>
-                      <button
-                        onClick={() => {
-                          setInputText(mission.hint);
-                        }}
-                        className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium hover:underline mt-0.5 block text-left"
-                      >
-                        💡 힌트 표현 입력
-                      </button>
-                    </div>
+                    <span className={`truncate ${isCompleted ? 'line-through text-emerald-700 dark:text-emerald-300' : ''}`}>
+                      {mission.text}
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInputText(mission.hint);
+                    }}
+                    title={`힌트 표현 입력: ${mission.hint}`}
+                    className="px-1.5 py-0.5 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 text-[10px] text-emerald-700 dark:text-emerald-300 font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    💡 힌트
+                  </button>
                 </div>
               );
             })}
@@ -1282,12 +1717,19 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
         </div>
       )}
 
-      {/* Chat Thread Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 my-2 rounded-3xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/60 dark:border-slate-800/60 no-scrollbar">
+      {/* Chat Thread Messages (Expanded Viewport + Word-Following Reading Baton) */}
+      <div
+        ref={chatScrollRef}
+        className="flex-1 min-h-[240px] overflow-y-auto p-3 sm:p-4 space-y-3 my-1.5 rounded-2xl sm:rounded-3xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/70 dark:border-slate-800/70 custom-scrollbar"
+      >
         {messages.map((msg) => {
           const isAi = msg.sender === 'ai';
           const isTransVisible = showTranslations[msg.id];
           const isFeedbackOpen = expandedFeedbackId === msg.id;
+          const isSpeakingThis = speakingMsgId === msg.id;
+          const wordTokens = isSpeakingThis ? tokenizeTextForPointer(msg.text) : null;
+          const combinedBatonPace = speechSpeed * batonPace;
+          const wordTransitionMs = Math.max(45, Math.min(180, Math.round(110 / Math.max(0.45, combinedBatonPace))));
 
           return (
             <div
@@ -1296,9 +1738,11 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
             >
               {/* Message Bubble Container */}
               <div
-                className={`max-w-[85%] sm:max-w-[75%] rounded-3xl p-4 shadow-sm relative space-y-2 ${
+                className={`max-w-[92%] sm:max-w-[82%] rounded-2xl sm:rounded-3xl p-3 sm:p-4 shadow-sm relative space-y-2 transition-colors ${
                   isAi
-                    ? 'bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-slate-900 dark:text-white rounded-tl-sm'
+                    ? isSpeakingThis
+                      ? 'bg-white dark:bg-slate-800 border-2 border-emerald-500/70 dark:border-emerald-400/60 text-slate-900 dark:text-white rounded-tl-sm'
+                      : 'bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 text-slate-900 dark:text-white rounded-tl-sm'
                     : 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white rounded-tr-sm shadow-emerald-600/10'
                 }`}
               >
@@ -1307,28 +1751,46 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
                   <span className="flex items-center gap-1.5 opacity-90">
                     <span>{isAi ? activeScenario.partnerAvatar : '👤'}</span>
                     <span>{isAi ? activeScenario.partnerName : '나 (Learner)'}</span>
+                    {isSpeakingThis && (
+                      <span className="text-[10px] font-extrabold text-emerald-600 dark:text-emerald-400 ml-1 tabular-nums">
+                        · 지시봉 읽기 ({speechSpeed.toFixed(2).replace(/\.?0+$/, '')}x)
+                      </span>
+                    )}
                   </span>
 
                   <div className="flex items-center gap-1">
-                    {/* Speak Text Button */}
+                    {/* Speak / Stop Text Button with Word Baton Tracking */}
                     <button
-                      onClick={() => speechService.speakOnce(msg.text)}
-                      className="p-1 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 transition-colors"
-                      title="발음 듣기"
+                      type="button"
+                      onClick={() => speakMessageWithTracking(msg.id, msg.text)}
+                      className={`px-1.5 py-0.5 rounded-lg flex items-center gap-1 transition-colors cursor-pointer ${
+                        isSpeakingThis
+                          ? 'bg-emerald-500 text-slate-950 font-extrabold'
+                          : 'hover:bg-black/10 dark:hover:bg-white/10'
+                      }`}
+                      title={isSpeakingThis ? '읽기 중지' : '지시봉 따라가기 발음 듣기'}
                     >
-                      <Volume2 className="w-3.5 h-3.5" />
+                      {isSpeakingThis ? (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5" />
+                          <span className="text-[10px]">정지</span>
+                        </>
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      )}
                     </button>
 
                     {/* Korean Translation Toggle */}
                     {msg.translationKo && (
                       <button
+                        type="button"
                         onClick={() =>
                           setShowTranslations((prev) => ({
                             ...prev,
                             [msg.id]: !prev[msg.id],
                           }))
                         }
-                        className="px-1.5 py-0.5 rounded-lg text-[10px] bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 transition-colors"
+                        className="px-1.5 py-0.5 rounded-lg text-[10px] bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 transition-colors cursor-pointer"
                       >
                         {isTransVisible ? '한글 숨김' : '한글 번역'}
                       </button>
@@ -1336,9 +1798,52 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
                   </div>
                 </div>
 
-                {/* English Text Content */}
-                <p className="text-sm sm:text-base font-medium leading-relaxed tracking-wide">
-                  {msg.text}
+                {/* English Text Content (with floating Word-Following Baton when active) */}
+                <p
+                  className={`text-sm sm:text-base font-medium tracking-wide break-words ${
+                    isSpeakingThis ? 'leading-[2.05] pt-3' : 'leading-relaxed'
+                  }`}
+                >
+                  {wordTokens
+                    ? wordTokens.map((tok, idx) => {
+                        if (tok.wordIdx === null) {
+                          return <React.Fragment key={idx}>{tok.text}</React.Fragment>;
+                        }
+                        const isActiveWord = tok.wordIdx === speakingWordIndex;
+                        const isPastWord =
+                          speakingWordIndex !== null && tok.wordIdx < speakingWordIndex;
+                        return (
+                          <span
+                            key={idx}
+                            ref={isActiveWord ? activeWordSpanRef : undefined}
+                            onClick={() =>
+                              speakMessageWithTracking(msg.id, msg.text, {
+                                startWordIdx: tok.wordIdx!,
+                                forceRestart: true,
+                              })
+                            }
+                            title="이 단어부터 이어 듣기"
+                            style={{ transitionDuration: `${wordTransitionMs}ms` }}
+                            className={`relative inline-block rounded-md transition-colors cursor-pointer ${
+                              isActiveWord
+                                ? isAi
+                                  ? 'px-1 -mx-0.5 bg-amber-300/65 dark:bg-amber-400/30 text-slate-950 dark:text-amber-100 font-bold ring-1 ring-amber-500/80'
+                                  : 'px-1 -mx-0.5 bg-amber-300/85 text-slate-950 font-bold ring-1 ring-white/80'
+                                : isPastWord
+                                ? isAi
+                                  ? 'text-slate-900 dark:text-white'
+                                  : 'text-white'
+                                : isAi
+                                ? 'text-slate-600 dark:text-slate-300'
+                                : 'text-emerald-100/90'
+                            }`}
+                          >
+                            {isActiveWord && <ReadingBatonIndicator combinedPace={combinedBatonPace} />}
+                            {tok.text}
+                          </span>
+                        );
+                      })
+                    : msg.text}
                 </p>
 
                 {/* Korean Translation (if toggled) */}
@@ -1372,10 +1877,11 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
                         <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white/80 dark:bg-slate-900/80 font-bold text-slate-900 dark:text-white">
                           <span>"{msg.feedback.rephrasedBetter}"</span>
                           <button
-                            onClick={() =>
-                              msg.feedback?.rephrasedBetter &&
-                              speechService.speakOnce(msg.feedback.rephrasedBetter)
-                            }
+                            onClick={() => {
+                              if (!msg.feedback?.rephrasedBetter) return;
+                              stopTrackingSpeech();
+                              speechService.speakOnce(msg.feedback.rephrasedBetter);
+                            }}
                             className="p-1 rounded-lg hover:bg-purple-500/20 text-purple-500"
                             title="추천 표현 발음 듣기"
                           >
@@ -1453,11 +1959,11 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
       )}
 
       {/* Bottom Input Control Bar */}
-      <div className="p-2 sm:p-3 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg shrink-0 flex items-center gap-2">
+      <div className="p-1.5 sm:p-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg shrink-0 flex items-center gap-2">
         {/* Large Mic Voice Input Button */}
         <button
           onClick={toggleSpeechRecognition}
-          className={`p-3 rounded-2xl flex items-center justify-center transition-all active:scale-95 shrink-0 ${
+          className={`p-2.5 sm:p-3 rounded-xl sm:rounded-2xl flex items-center justify-center transition-all active:scale-95 shrink-0 ${
             isRecording
               ? 'bg-rose-500 hover:bg-rose-600 text-white shadow-lg shadow-rose-500/30 animate-pulse'
               : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20'
@@ -1480,14 +1986,14 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
             }
           }}
           disabled={isAiThinking}
-          className="flex-1 px-4 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
+          className="flex-1 px-3.5 py-2.5 rounded-xl sm:rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:border-emerald-500"
         />
 
         {/* Send Button */}
         <button
           onClick={() => handleSendMessage()}
           disabled={!inputText.trim() || isAiThinking}
-          className="p-3 rounded-2xl bg-slate-900 dark:bg-emerald-500 hover:bg-slate-800 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-bold transition-all active:scale-95 disabled:opacity-40 shrink-0 shadow-md"
+          className="p-2.5 sm:p-3 rounded-xl sm:rounded-2xl bg-slate-900 dark:bg-emerald-500 hover:bg-slate-800 dark:hover:bg-emerald-400 text-white dark:text-slate-950 font-bold transition-all active:scale-95 disabled:opacity-40 shrink-0 shadow-md"
           title="메시지 전송"
         >
           <Send className="w-5 h-5" />

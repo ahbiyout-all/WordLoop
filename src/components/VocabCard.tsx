@@ -5,6 +5,7 @@ import { speechService } from '../services/speechService';
 import { formatEduVocabMeaning, formatEduSentenceMeaning } from '../utils/meaningUtils';
 import { recordWordExplored } from '../services/habitQuestService';
 import { InlinePronunciationWaveform } from './InlinePronunciationWaveform';
+import { playSfx } from '../services/sfxEngine';
 
 interface VocabCardProps {
   item: VocabItem;
@@ -96,7 +97,10 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
           {/* Mastery Level Quick Selector */}
           <div className="flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800/90 p-0.5 rounded-full border border-slate-200 dark:border-slate-700" onClick={(e) => e.stopPropagation()}>
             <button
-              onClick={() => onChangeMastery?.(item.id, 0)}
+              onClick={() => {
+                playSfx('mastery_step', { step: 0 });
+                onChangeMastery?.(item.id, 0);
+              }}
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${
                 currentLevel === 0
                   ? 'bg-rose-500 text-white shadow-sm'
@@ -107,7 +111,10 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
               미암기
             </button>
             <button
-              onClick={() => onChangeMastery?.(item.id, 1)}
+              onClick={() => {
+                playSfx('mastery_step', { step: 1 });
+                onChangeMastery?.(item.id, 1);
+              }}
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${
                 currentLevel === 1
                   ? 'bg-amber-500 text-white shadow-sm'
@@ -118,7 +125,10 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
               학습중
             </button>
             <button
-              onClick={() => onChangeMastery?.(item.id, 2)}
+              onClick={() => {
+                playSfx('mastery_step', { step: 2 });
+                onChangeMastery?.(item.id, 2);
+              }}
               className={`px-2 py-0.5 rounded-full text-[10px] font-bold transition-all ${
                 currentLevel === 2
                   ? 'bg-emerald-500 text-white shadow-sm'
@@ -141,7 +151,10 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           <button
             id={`bookmark-btn-${item.id}`}
-            onClick={() => onToggleBookmark(item.id)}
+            onClick={() => {
+              playSfx(item.isBookmarked ? 'bookmark_off' : 'bookmark_on');
+              onToggleBookmark(item.id);
+            }}
             className={`p-1.5 rounded-lg transition-colors ${
               item.isBookmarked
                 ? 'text-amber-500 hover:text-amber-600'
@@ -188,7 +201,10 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
           className="mt-1"
           onClick={(e) => {
             e.stopPropagation();
-            if (hideMeaning) setShowMeaningState(!showMeaningState);
+            if (hideMeaning) {
+              playSfx('card_flip');
+              setShowMeaningState(!showMeaningState);
+            }
           }}
         >
           {showMeaningState ? (

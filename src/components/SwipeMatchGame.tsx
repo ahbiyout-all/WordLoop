@@ -27,6 +27,7 @@ import {
   loadCognitiveStats,
   selectZpdDistractors,
 } from '../services/cognitiveGameEngine';
+import { playSfx } from '../services/sfxEngine';
 
 interface SwipeMatchGameProps {
   words: VocabItem[];
@@ -203,12 +204,14 @@ export const SwipeMatchGame: React.FC<SwipeMatchGameProps> = ({
         const points = 100 + (nextStreak - 1) * 20;
         setScore((prev) => prev + points);
         setCorrectCount((prev) => prev + 1);
+        playSfx(nextStreak >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextStreak });
 
         if (onChangeMastery) {
           onChangeMastery(currentCard.vocab.id, 2);
         }
       } else {
         setStreak(0);
+        playSfx('game_wrong');
       }
 
       // Animate out card
@@ -222,6 +225,7 @@ export const SwipeMatchGame: React.FC<SwipeMatchGameProps> = ({
         const nextIdx = currentIndex + 1;
         if (nextIdx >= deck.length) {
           setIsGameOver(true);
+          playSfx('game_stage_clear');
           onUpdateHighScore(score + (isUserCorrect ? 100 + streak * 20 : 0));
         } else {
           setCurrentIndex(nextIdx);

@@ -72,6 +72,7 @@ import {
 } from './services/petCompanionService';
 import { Sparkles, X, Shuffle, ShieldCheck, Coffee, FolderSync } from 'lucide-react';
 import { InAppBrowserBanner } from './components/InAppBrowserBanner';
+import { playSfx } from './services/sfxEngine';
 
 // Route-level & Modal-level Code Splitting (Reduces initial entry bundle dramatically)
 const VocabList = React.lazy(() => import('./components/VocabList').then((m) => ({ default: m.VocabList })));
@@ -1380,6 +1381,95 @@ export default function App() {
       window.removeEventListener('wordloop_update_pronunciation_goal_target', handleUpdateTargetEvent);
     };
   }, []);
+
+  // Unified Retro Arcade UI, Toast & Goal Completion SFX Hooks (mount-guarded)
+  const prevNavSigRef = useRef<string | null>(null);
+  useEffect(() => {
+    const sig = `${activeTab}:${homeViewMode}`;
+    if (prevNavSigRef.current === null) {
+      prevNavSigRef.current = sig;
+      return;
+    }
+    if (prevNavSigRef.current !== sig) {
+      prevNavSigRef.current = sig;
+      playSfx('ui_tab');
+    }
+  }, [activeTab, homeViewMode]);
+
+  const openModalCount = [
+    showApiKeyModal,
+    showPatchNotesModal,
+    showNativeDllModal,
+    showGitHubUpdateModal,
+    showAudioSettingsModal,
+    showDailyQuestModal,
+    showAddToHomeModal,
+    showRecordingHistoryModal,
+    showFocusRoutine,
+    showJsonBackupModal,
+    showPetSanctuary,
+    showCurriculumModalFromApp,
+    showProfileModal,
+    Boolean(pronunciationModalText),
+    Boolean(aiExplanationText),
+    surpriseNagState.isOpen,
+  ].filter(Boolean).length;
+
+  const prevOpenModalCountRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (prevOpenModalCountRef.current === null) {
+      prevOpenModalCountRef.current = openModalCount;
+      return;
+    }
+    if (openModalCount > prevOpenModalCountRef.current) {
+      playSfx('ui_modal_open');
+    } else if (openModalCount < prevOpenModalCountRef.current) {
+      playSfx('ui_modal_close');
+    }
+    prevOpenModalCountRef.current = openModalCount;
+  }, [openModalCount]);
+
+  const prevToastsRef = useRef<{ recovery: string | null; random: unknown; inactivity: unknown } | null>(null);
+  useEffect(() => {
+    if (prevToastsRef.current === null) {
+      prevToastsRef.current = {
+        recovery: recoveryToast,
+        random: randomLaunchToast,
+        inactivity: inactivityPrompt,
+      };
+      return;
+    }
+    const prev = prevToastsRef.current;
+    const newlyShown =
+      (!prev.recovery && Boolean(recoveryToast)) ||
+      (!prev.random && Boolean(randomLaunchToast)) ||
+      (!prev.inactivity && Boolean(inactivityPrompt));
+    prevToastsRef.current = {
+      recovery: recoveryToast,
+      random: randomLaunchToast,
+      inactivity: inactivityPrompt,
+    };
+    if (newlyShown) {
+      playSfx('ui_toast');
+    }
+  }, [recoveryToast, randomLaunchToast, inactivityPrompt]);
+
+  const prevGoalCompletedRef = useRef<Map<string, boolean> | null>(null);
+  useEffect(() => {
+    const nextMap = new Map<string, boolean>(goals.map((g) => [g.id, g.isCompleted]));
+    if (prevGoalCompletedRef.current === null) {
+      prevGoalCompletedRef.current = nextMap;
+      return;
+    }
+    const prevMap = prevGoalCompletedRef.current;
+    const newlyCompletedCount = goals.filter(
+      (g) => g.isCompleted && prevMap.get(g.id) === false
+    ).length;
+    prevGoalCompletedRef.current = nextMap;
+    if (newlyCompletedCount > 0 && newlyCompletedCount <= 2) {
+      playSfx('goal_complete');
+    }
+  }, [goals]);
 
   const handleAddGoal = (goalData: Omit<Goal, 'id' | 'currentCount' | 'isCompleted' | 'streak'>) => {
     const newGoal: Goal = {

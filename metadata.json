@@ -1,6 +1,6 @@
 {
   "name": "Self-Improvement & English Vocab",
-  "description": "WordLoop (v4.12.1): 무료 AI 12종 소프트 가중치 자동 로테이션(0% 실패율 우대·3티어 상태 분리)·실시간 상태판·예비 풀 자동 교체(복구 연동)·최근 30건 시스템 로그 탭 · Cloud Run 프로덕션 안정화 · 5단계 진화 펫 생츄어리 · 16종 인지게임 · 3계층 로컬 저장",
+  "description": "WordLoop (v4.13.2): AI 말하기 속도 연동 지시봉 가감속 & 보정 제어 · 한 화면 압축 미션바 · 오프라인 레트로 아케이드 효과음(SFX) 5영역 제어 · 무료 AI 12종 소프트 로테이션 · 5단계 진화 펫 · 16종 인지게임 · 3계층 로컬 저장",
   "requestFramePermissions": [
     "microphone"
   ],

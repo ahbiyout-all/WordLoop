@@ -22,6 +22,7 @@ import {
   loadCognitiveStats,
   shuffleFisherYates,
 } from '../services/cognitiveGameEngine';
+import { playSfx } from '../services/sfxEngine';
 
 interface BubblePopGameProps {
   words: VocabItem[];
@@ -199,7 +200,11 @@ export const BubblePopGame: React.FC<BubblePopGameProps> = ({
       setTimeLeft((prev) => {
         if (prev <= 1) {
           setIsGameOver(true);
+          playSfx('timer_end');
           return 0;
+        }
+        if (prev <= 6) {
+          playSfx('timer_tick');
         }
         return prev - 1;
       });
@@ -392,6 +397,7 @@ export const BubblePopGame: React.FC<BubblePopGameProps> = ({
 
     if (bubble.letter === neededLetter) {
       // ✅ Correct letter popped!
+      playSfx('game_pop');
       const popId = `pop-${Date.now()}-${Math.random()}`;
 
       // Add popping visual particle effect
@@ -425,6 +431,7 @@ export const BubblePopGame: React.FC<BubblePopGameProps> = ({
         // Complete word bonus!
         const bonus = 200 + targetWord.length * 20;
         setScore((prev) => prev + bonus);
+        playSfx(wordIndex + 1 >= wordList.length ? 'game_all_clear' : 'game_match');
 
         if (onChangeMastery) {
           onChangeMastery(currentWordObj.id, 2);
@@ -446,6 +453,7 @@ export const BubblePopGame: React.FC<BubblePopGameProps> = ({
       }
     } else {
       // ❌ Wrong letter clicked!
+      playSfx('game_wrong');
       // Do NOT remove bubble. Instead, launch it with sudden high-speed impulse in a random 360-degree direction
       const randomAngle = Math.random() * 2 * Math.PI;
       const boostSpeed = 1.8 + Math.random() * 0.8; // High kinetic speed (1.8% ~ 2.6% per frame)

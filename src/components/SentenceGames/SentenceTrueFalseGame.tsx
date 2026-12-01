@@ -15,6 +15,7 @@ import {
 import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
+import { playSfx } from '../../services/sfxEngine';
 
 interface SentenceTrueFalseGameProps {
   sentences: SentenceItem[];
@@ -151,6 +152,7 @@ export const SentenceTrueFalseGame: React.FC<SentenceTrueFalseGameProps> = ({
     if (isUserCorrect) {
       const nextCombo = combo + 1;
       setCombo(nextCombo);
+      playSfx(nextCombo >= 3 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
       const points = 15 + nextCombo * 5;
       const nextScore = score + points;
       setScore(nextScore);
@@ -161,6 +163,7 @@ export const SentenceTrueFalseGame: React.FC<SentenceTrueFalseGameProps> = ({
       speechService.speakOnce(currentQuestion.sentence.text);
     } else {
       setCombo(0);
+      playSfx('game_wrong');
     }
   };
 

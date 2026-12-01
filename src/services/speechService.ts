@@ -168,6 +168,22 @@ export function cleanKoreanForSpeech(text: string): string {
   return cleaned;
 }
 
+function computeCalibratedWordDurationMs(
+  coreLen: number,
+  pauseMs: number,
+  rate: number,
+  batonMultiplier: number = 1.0
+): number {
+  const clampedRate = Math.max(0.4, Math.min(2.0, rate));
+  // Web Speech voices compress speech slightly sub-linearly at high speeds and stretch pauses less than syllables
+  const speechScale = Math.pow(clampedRate, 0.92);
+  const pauseScale = Math.pow(clampedRate, 0.78);
+  const speechBodyMs = (95 + coreLen * 54) / speechScale;
+  const scaledPauseMs = pauseMs / pauseScale;
+  const clampedMultiplier = Math.max(0.5, Math.min(1.8, batonMultiplier));
+  return Math.max(70, Math.round((speechBodyMs + scaledPauseMs) / clampedMultiplier));
+}
+
 class SpeechService {
   private activeItemId: string | null = null;
   private activeText: string | null = null;
@@ -183,6 +199,8 @@ class SpeechService {
 
   private onItemRepeatCallback: ((itemId: string, text: string, count: number) => void) | null = null;
   private fallbackAudio: HTMLAudioElement | null = null;
+  private activeWordTrackerCleanup: (() => void) | null = null;
+  private speakCallbacksSeq: number = 0;
 
   constructor() {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -312,6 +330,11 @@ class SpeechService {
 
   public setSpeed(speed: number) {
     const clampedSpeed = Math.max(0.4, Math.min(2.0, Math.round(speed * 100) / 100));
+    if (this.fallbackAudio) {
+      try {
+        this.fallbackAudio.playbackRate = Math.min(2.0, Math.max(0.5, clampedSpeed));
+      } catch {}
+    }
     this.updateSettings({ speed: clampedSpeed });
   }
 
@@ -351,7 +374,15 @@ class SpeechService {
    * HTML5 Audio fallback for mobile browsers (Samsung Internet, Chrome Android, KakaoTalk)
    * configured without referrer to bypass carrier 403 blocks.
    */
-  public playFallbackAudio(text: string, lang: 'en' | 'ko' = 'en', onComplete?: () => void) {
+  public playFallbackAudio(
+    text: string,
+    lang: 'en' | 'ko' = 'en',
+    onComplete?: () => void,
+    options?: {
+      rate?: number;
+      onTimeProgress?: (ratio: number, currentTime: number, duration: number) => void;
+    }
+  ) {
     try {
       if (this.fallbackAudio) {
         this.fallbackAudio.pause();
@@ -372,7 +403,8 @@ class SpeechService {
       audio.crossOrigin = 'anonymous';
       audio.preload = 'auto';
       audio.volume = 1.0;
-      audio.playbackRate = Math.min(1.5, Math.max(0.7, this.settings.speed || 1.0));
+      const targetRate = options?.rate ?? this.settings.speed ?? 1.0;
+      audio.playbackRate = Math.min(2.0, Math.max(0.5, targetRate));
       audio.src = url;
       this.fallbackAudio = audio;
 
@@ -380,9 +412,20 @@ class SpeechService {
       const done = () => {
         if (finished) return;
         finished = true;
+        audio.ontimeupdate = null;
         this.fallbackAudio = null;
         onComplete?.();
       };
+
+      if (options?.onTimeProgress) {
+        audio.ontimeupdate = () => {
+          if (finished) return;
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+            options.onTimeProgress?.(ratio, audio.currentTime, audio.duration);
+          }
+        };
+      }
 
       audio.onended = done;
       audio.onerror = () => {
@@ -692,6 +735,13 @@ class SpeechService {
   private stopInternal() {
     this.isPlaying = false;
     this.activeCustomMaxRepeat = null;
+    this.speakCallbacksSeq += 1;
+    if (this.activeWordTrackerCleanup) {
+      try {
+        this.activeWordTrackerCleanup();
+      } catch {}
+      this.activeWordTrackerCleanup = null;
+    }
     this.clearLoopTimer();
     if (this.fallbackAudio) {
       try {
@@ -803,8 +853,9 @@ class SpeechService {
   }
 
   /**
-   * Speak once with detailed lifecycle callbacks (onStart, onEnd) for synchronous waveform animation.
-   * Includes Samsung unfreeze and watchdog timeout recovery.
+   * Speak once with detailed lifecycle callbacks (onStart, onEnd, onWordBoundary)
+   * for synchronous waveform animation and word-following reading indicators.
+   * Includes Samsung unfreeze, watchdog timeout recovery, and calibrated fallback word pacing.
    */
   public speakWithCallbacks(
     text: string,
@@ -812,9 +863,12 @@ class SpeechService {
       rate?: number;
       pitch?: number;
       lang?: string;
+      batonSpeedMultiplier?: number;
+      startFromChar?: number;
       onStart?: () => void;
       onEnd?: () => void;
       onError?: () => void;
+      onWordBoundary?: (charIndex: number, charLength?: number) => void;
     }
   ) {
     if (typeof window === 'undefined' || !text) {
@@ -823,26 +877,151 @@ class SpeechService {
     }
 
     const isKorean = options?.lang?.toLowerCase().startsWith('ko');
-    const processedText = isKorean ? cleanKoreanForSpeech(text) : text;
-    if (!processedText) {
+    const fullText = isKorean ? cleanKoreanForSpeech(text) : text;
+    if (!fullText) {
       options?.onEnd?.();
       return;
     }
 
-    const hasSpeechSynthesis = 'speechSynthesis' in window && window.speechSynthesis;
-    if (!hasSpeechSynthesis) {
-      options?.onStart?.();
-      this.playFallbackAudio(processedText, isKorean ? 'ko' : 'en', () => {
-        options?.onEnd?.();
-      });
+    const safeOffset =
+      !isKorean &&
+      typeof options?.startFromChar === 'number' &&
+      options.startFromChar > 0 &&
+      options.startFromChar < fullText.length
+        ? options.startFromChar
+        : 0;
+    const processedText = safeOffset > 0 ? fullText.slice(safeOffset) : fullText;
+    if (!processedText.trim()) {
+      options?.onEnd?.();
       return;
     }
 
     this.stopInternal();
+    const mySeq = ++this.speakCallbacksSeq;
+    const initialRate = options?.rate ?? this.settings.speed ?? 1.0;
+    const batonMultiplier = options?.batonSpeedMultiplier ?? 1.0;
+
+    // Precompute word tokens & acoustic structure for speed-calibrated baton pacing
+    const tokens: Array<{ start: number; end: number; coreLen: number; pauseMs: number }> = [];
+    const wordRegex = /\S+/g;
+    let match: RegExpExecArray | null;
+    while ((match = wordRegex.exec(processedText)) !== null) {
+      const word = match[0];
+      const coreLen = Math.max(1, word.replace(/[^a-zA-Z0-9가-힣]/g, '').length);
+      let pauseMs = 0;
+      if (/[.!?]["')\]]*$/.test(word)) pauseMs = 300;
+      else if (/[,;:]["')\]]*$/.test(word)) pauseMs = 170;
+      tokens.push({
+        start: match.index + safeOffset,
+        end: match.index + word.length + safeOffset,
+        coreLen,
+        pauseMs,
+      });
+    }
+
+    const getTokenDurationMs = (tok: { coreLen: number; pauseMs: number }) => {
+      const liveRate = options?.rate !== undefined ? options.rate : (this.settings.speed || initialRate);
+      return computeCalibratedWordDurationMs(tok.coreLen, tok.pauseMs, liveRate, batonMultiplier);
+    };
+
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let nativeBoundarySeen = false;
+    let audioProgressSeen = false;
+    let trackerStopped = false;
+
+    const cleanupTracker = () => {
+      trackerStopped = true;
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+      if (this.activeWordTrackerCleanup === cleanupTracker) {
+        this.activeWordTrackerCleanup = null;
+      }
+    };
+    this.activeWordTrackerCleanup = cleanupTracker;
+
+    const startSyntheticWordPacing = (startTokenIdx = 0) => {
+      if (
+        !options?.onWordBoundary ||
+        tokens.length === 0 ||
+        trackerStopped ||
+        nativeBoundarySeen ||
+        audioProgressSeen
+      ) {
+        return;
+      }
+      let idx = startTokenIdx;
+      const stepNext = () => {
+        if (
+          trackerStopped ||
+          nativeBoundarySeen ||
+          audioProgressSeen ||
+          mySeq !== this.speakCallbacksSeq
+        ) {
+          return;
+        }
+        if (idx >= tokens.length) return;
+        const tok = tokens[idx];
+        options.onWordBoundary?.(tok.start, tok.end - tok.start);
+        idx += 1;
+        if (idx < tokens.length) {
+          fallbackTimer = setTimeout(stepNext, getTokenDurationMs(tok));
+        }
+      };
+      stepNext();
+    };
+
+    const runFallbackWithTracking = () => {
+      if (mySeq !== this.speakCallbacksSeq) return;
+      startSyntheticWordPacing(0);
+      const spokenSliceLen = Math.min(200, processedText.length);
+      this.playFallbackAudio(
+        processedText,
+        isKorean ? 'ko' : 'en',
+        () => {
+          cleanupTracker();
+          options?.onEnd?.();
+        },
+        {
+          rate: initialRate,
+          onTimeProgress: (ratio) => {
+            if (trackerStopped || mySeq !== this.speakCallbacksSeq || !options?.onWordBoundary) return;
+            if (tokens.length === 0) return;
+            if (ratio > 0.01 && !audioProgressSeen) {
+              audioProgressSeen = true;
+              if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+              }
+            }
+            const targetChar = safeOffset + Math.floor(ratio * spokenSliceLen);
+            let matchedTok = tokens[0];
+            for (const tok of tokens) {
+              if (tok.start <= targetChar) {
+                matchedTok = tok;
+              } else {
+                break;
+              }
+            }
+            options.onWordBoundary(matchedTok.start, matchedTok.end - matchedTok.start);
+          },
+        }
+      );
+    };
+
+    const hasSpeechSynthesis = 'speechSynthesis' in window && window.speechSynthesis;
+    if (!hasSpeechSynthesis) {
+      options?.onStart?.();
+      runFallbackWithTracking();
+      return;
+    }
 
     setTimeout(() => {
+      if (mySeq !== this.speakCallbacksSeq || trackerStopped) return;
       try {
         if (!window.speechSynthesis) {
+          cleanupTracker();
           options?.onEnd?.();
           return;
         }
@@ -851,7 +1030,7 @@ class SpeechService {
         }
 
         const utterance = new SpeechSynthesisUtterance(processedText);
-        utterance.rate = options?.rate || this.settings.speed || 1.0;
+        utterance.rate = initialRate;
         utterance.pitch = options?.pitch || this.settings.pitch || 1.0;
         utterance.lang = options?.lang || 'en-US';
 
@@ -862,23 +1041,48 @@ class SpeechService {
 
         let hasStarted = false;
         let watchdog: NodeJS.Timeout | null = setTimeout(() => {
-          if (!hasStarted) {
+          if (!hasStarted && mySeq === this.speakCallbacksSeq && !trackerStopped) {
             console.warn('Samsung TTS silent stall in speakWithCallbacks. Switching to audio fallback.');
             try { window.speechSynthesis.cancel(); } catch {}
             options?.onStart?.();
-            this.playFallbackAudio(processedText, isKorean ? 'ko' : 'en', () => {
-              options?.onEnd?.();
-            });
+            runFallbackWithTracking();
           }
         }, 850);
 
+        utterance.onboundary = (event: SpeechSynthesisEvent) => {
+          if (trackerStopped || mySeq !== this.speakCallbacksSeq) return;
+          if (typeof event.charIndex === 'number') {
+            if (!nativeBoundarySeen) {
+              nativeBoundarySeen = true;
+              if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+              }
+            }
+            const charLen = (event as unknown as { charLength?: number }).charLength;
+            options?.onWordBoundary?.(event.charIndex + safeOffset, charLen);
+          }
+        };
+
         utterance.onstart = () => {
+          if (mySeq !== this.speakCallbacksSeq || trackerStopped) return;
           hasStarted = true;
           if (watchdog) {
             clearTimeout(watchdog);
             watchdog = null;
           }
           options?.onStart?.();
+          if (options?.onWordBoundary && tokens.length > 0) {
+            options.onWordBoundary(tokens[0].start, tokens[0].end - tokens[0].start);
+            if (tokens.length > 1) {
+              const firstWait = Math.max(120, getTokenDurationMs(tokens[0]));
+              fallbackTimer = setTimeout(() => {
+                if (!nativeBoundarySeen && !audioProgressSeen) {
+                  startSyntheticWordPacing(1);
+                }
+              }, firstWait);
+            }
+          }
         };
 
         utterance.onend = () => {
@@ -886,6 +1090,7 @@ class SpeechService {
             clearTimeout(watchdog);
             watchdog = null;
           }
+          cleanupTracker();
           options?.onEnd?.();
         };
 
@@ -896,10 +1101,15 @@ class SpeechService {
           }
           console.warn('Speech synthesis with callbacks error:', e);
           if (e.error !== 'interrupted' && e.error !== 'canceled') {
-            this.playFallbackAudio(text, options?.lang?.startsWith('ko') ? 'ko' : 'en', () => {
-              options?.onEnd?.();
-            });
+            if (fallbackTimer) {
+              clearTimeout(fallbackTimer);
+              fallbackTimer = null;
+            }
+            nativeBoundarySeen = false;
+            audioProgressSeen = false;
+            runFallbackWithTracking();
           } else {
+            cleanupTracker();
             options?.onError ? options.onError() : options?.onEnd?.();
           }
         };
@@ -907,6 +1117,7 @@ class SpeechService {
         window.speechSynthesis.speak(utterance);
       } catch (err) {
         console.warn('speakWithCallbacks error:', err);
+        cleanupTracker();
         options?.onEnd?.();
       }
     }, 30);

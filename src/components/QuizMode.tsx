@@ -38,6 +38,7 @@ import { recordGameDone } from '../services/habitQuestService';
 import { confettiService } from '../services/confettiService';
 import { ComboFeedbackOverlay } from './ComboFeedbackOverlay';
 import { ComboStreakDisplay } from './ComboStreakDisplay';
+import { playSfx } from '../services/sfxEngine';
 
 interface QuizModeProps {
   vocabList: VocabItem[];
@@ -229,7 +230,11 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
           if (prev <= 1) {
             if (speedIntervalRef.current) clearInterval(speedIntervalRef.current);
             setIsSpeedActive(false);
+            playSfx('timer_end');
             return 0;
+          }
+          if (prev <= 6) {
+            playSfx('timer_tick');
           }
           return prev - 1;
         });
@@ -545,6 +550,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
   };
 
   const handleReshuffleSession = () => {
+    playSfx('card_shuffle');
     const newList = applyQuizStudyOptions(vocabList, masteryFilter, 'random', selectedLetters, mode);
     setSessionList(newList);
     setCurrentIndex(0);
@@ -631,12 +637,11 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
   const handleKnownClick = () => {
     if (!currentItem) return;
+    const nextCombo = learningCombo + 1;
     setKnownCount((prev) => prev + 1);
-    setLearningCombo((prev) => {
-      const next = prev + 1;
-      if (next > maxLearningCombo) setMaxLearningCombo(next);
-      return next;
-    });
+    setLearningCombo(nextCombo);
+    if (nextCombo > maxLearningCombo) setMaxLearningCombo(nextCombo);
+    playSfx(nextCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
     if (onChangeMastery) {
       onChangeMastery(currentItem.id, 2);
     }
@@ -645,6 +650,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
   const handleReviewClick = () => {
     if (!currentItem) return;
+    playSfx('quiz_wrong');
     setReviewCount((prev) => prev + 1);
     setLearningCombo(0);
     if (onChangeMastery) {
@@ -664,11 +670,10 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
     if (isCorrect) {
       newBox = Math.min(5, currentBox + 1);
-      setLearningCombo((prev) => {
-        const next = prev + 1;
-        if (next > maxLearningCombo) setMaxLearningCombo(next);
-        return next;
-      });
+      const nextCombo = learningCombo + 1;
+      setLearningCombo(nextCombo);
+      if (nextCombo > maxLearningCombo) setMaxLearningCombo(nextCombo);
+      playSfx(nextCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
       if (newBox >= 4 && onChangeMastery) {
         onChangeMastery(currentItem.id, 2);
       } else if (newBox >= 2 && onChangeMastery) {
@@ -676,6 +681,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
       }
     } else {
       newBox = 1; // Drop back to Box 1 on error
+      playSfx('quiz_wrong');
       setLearningCombo(0);
       if (onChangeMastery) onChangeMastery(currentItem.id, 0);
       if (!wrongAnswers.some((w) => w.id === currentItem.id)) {
@@ -701,6 +707,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
       setSpeedCombo(newCombo);
       if (newCombo > speedMaxCombo) setSpeedMaxCombo(newCombo);
       updateSpeedHighScore(newScore);
+      playSfx(newCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: newCombo });
 
       // Student Gamification: Confetti explosion on combo 3, 5, 10
       if (newCombo === 3 || newCombo === 5 || newCombo % 5 === 0) {
@@ -709,6 +716,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
       if (onChangeMastery) onChangeMastery(currentItem.id, 2);
     } else {
+      playSfx('quiz_wrong');
       setSpeedCombo(0);
       if (onChangeMastery) onChangeMastery(currentItem.id, 0);
       if (!wrongAnswers.some((w) => w.id === currentItem.id)) {
@@ -732,12 +740,11 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
       : option.toLowerCase() === currentItem.word.toLowerCase();
 
     if (isCorrect) {
+      const nextCombo = learningCombo + 1;
       setQuizScore((prev) => prev + 10);
-      setLearningCombo((prev) => {
-        const next = prev + 1;
-        if (next > maxLearningCombo) setMaxLearningCombo(next);
-        return next;
-      });
+      setLearningCombo(nextCombo);
+      if (nextCombo > maxLearningCombo) setMaxLearningCombo(nextCombo);
+      playSfx(nextCombo >= 2 ? 'quiz_combo' : 'quiz_correct', { comboCount: nextCombo });
       const currentLvl = currentItem.masteryLevel ?? (currentItem.isLearned ? 2 : 0);
       const nextLvl = (currentLvl < 2 ? currentLvl + 1 : 2) as 0 | 1 | 2;
       if (onChangeMastery) {
@@ -752,6 +759,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
         });
       }
     } else {
+      playSfx('quiz_wrong');
       setLearningCombo(0);
       if (onChangeMastery) {
         onChangeMastery(currentItem.id, 0);
@@ -1290,7 +1298,10 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
               {/* Flip Card */}
               <div
-                onClick={() => setIsFlipped(!isFlipped)}
+                onClick={() => {
+                  playSfx('card_flip');
+                  setIsFlipped(!isFlipped);
+                }}
                 className={`min-h-[200px] sm:min-h-[240px] rounded-3xl p-6 cursor-pointer transition-all duration-300 border flex flex-col items-center justify-center text-center relative shadow-lg ${
                   isFlipped
                     ? 'bg-amber-950/90 text-white border-amber-500'
@@ -2005,7 +2016,10 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
               </div>
 
               <div
-                onClick={() => setIsFlipped(!isFlipped)}
+                onClick={() => {
+                  playSfx('card_flip');
+                  setIsFlipped(!isFlipped);
+                }}
                 className={`min-h-[280px] rounded-3xl p-8 cursor-pointer transition-all duration-500 border flex flex-col items-center justify-center text-center relative shadow-xl ${
                   isFlipped
                     ? 'bg-emerald-900/90 text-white border-emerald-500'
