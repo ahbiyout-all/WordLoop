@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.13.2)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.14.0)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -41,7 +41,7 @@
 │                      Express API Proxy Server (server.ts)                  │
 │                                                                            │
 │  • Security Middlewares: Origin/Referer 검증 · 삼중 티어 Rate Limiting     │
-│  • GET  /healthz · /api/health       (Cloud Run 헬스 & live 4.13.2 버전)   │
+│  • GET  /healthz · /api/health       (Cloud Run 헬스 & no-store live 버전) │
 │  • GET/POST /api/free-ai/status|logs|health-check|report-telemetry|recover │
 │  • GET  /api/weather|/api/weather/search (사설 IP 차단·좌표 검증 날씨 프록시)│
 │  • GET  /api/apk/info                (디스크 검증 기반 live APK 메타)      │
@@ -99,9 +99,13 @@
 - **선택적 개인 Gemini SDK (`@google/genai`) 및 엄격 BYOK 격리**:
   - `generateGeminiContent()`가 `["gemini-4-hydrogen", "gemini-3.1-flash-lite"]` 폴백 체인으로 호출하며, `gemini_byok` 모드에서는 개인 키 누락·인증 실패(`401`/`429`) 시 서버 키나 가짜 성공으로 우회하지 않습니다.
 - **동적 버전/APK 메타데이터 & 스키마 정규화**:
-  - `package.json`에서 버전(`4.13.0`)과 `SERVER_VERSION_CODE`(`41300`)를 동적 파싱해 `/api/health`와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `package.json`에서 버전(`4.14.0`)과 `SERVER_VERSION_CODE`(`41400`)를 동적 파싱해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
   - 정적 웹 배포(GitHub Pages) 시 `vendor-react` 청크(`react`, `react-dom`, `scheduler`) 통합으로 ESM 순환 참조 부팅 오류를 차단하며, `/api/*` HTML 404 응답 시 `safeParseApiJson()`으로 안전 폴백합니다.
 
 ### 4. 레트로 아케이드 Web Audio 효과음(SFX) 아키텍처 (`sfxEngine.ts`)
 - **`sfxEngine.ts`**: `getSharedAudioContext()` 싱글톤과 `DynamicsCompressorNode` 리미터, 필터링 노이즈 버퍼를 활용해 100% 오프라인 제로 에셋으로 **5개 동작 영역(`quiz`, `card`, `voice`, `game`, `ui`) 28종 액션**에 어울리는 레트로 아케이드 사운드를 합성합니다.
 - **기존 오디오 엔진 통합 및 컨텍스트 누수 방지**: `soundEffectService.ts`(레벨업 3종), `petSoundEffects.ts`(펫 반응음), `cognitiveGameEngine.ts`(인지게임 단서음)가 `sfxEngine`의 통합 ON/OFF 및 마스터 볼륨 설정을 따르며, `WordMatchGame`·`WordBlockGame`·`ShadowingQuizView`의 개별 `AudioContext` 생성을 싱글톤 호출로 일원화했습니다.
+
+### 5. 확인 후 자동 셀프 교체 업데이트 파이프라인 (`githubUpdateService.ts`, `UpdateNotificationBanner.tsx`, `electron/main.cjs`)
+- **다중 감지 · 확인 우선 아키텍처**: `checkForUpdates()`가 라이브 서버(`/api/health`, `no-store`), GitHub Releases API, 대기 중인 Service Worker(`registration.waiting`)를 병렬 조회하고, 새 버전이 감지되면 `UpdateNotificationBanner`를 통해 사용자에게 먼저 알립니다.
+- **안전 백업 후 환경별 셀프 교체 (`runSelfReplacingUpdate`)**: 사용자가 명시적으로 확인한 경우에만 ① `flushEmergencyAppState` + IndexedDB 백업 저장 → ② 웹/PWA(`Cache Storage` 삭제 + `SKIP_WAITING` + 무캐시 `location.replace`), Electron(`native:updater:downloadAndReplace` URL allowlist·리다이렉트·`MZ`/`PK` 매직바이트 검증 후 `/S` 무인 인스톨러 또는 `clearCacheAndReload`), Android(`ReadableStream` 실시간 진행률 및 `PK` 검증 APK 다운로드)로 안전하게 셀프 교체를 수행합니다.

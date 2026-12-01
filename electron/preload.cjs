@@ -70,6 +70,18 @@ contextBridge.exposeInMainWorld('WordLoopNative', {
     writeBackupBundle: (payload) => ipcRenderer.invoke('native:fs:writeBackupBundle', payload),
     readLatestBundle: () => ipcRenderer.invoke('native:fs:readLatestBundle'),
   },
+
+  // 8. Self-Replacing Auto-Update Bridge
+  updater: {
+    isAvailable: () => true,
+    clearCacheAndReload: () => ipcRenderer.invoke('native:updater:clearCacheAndReload'),
+    downloadAndReplace: (payload) => ipcRenderer.invoke('native:updater:downloadAndReplace', payload),
+    onProgress: (cb) => {
+      const handler = (_event, data) => cb(data);
+      ipcRenderer.on('native:updater:progress', handler);
+      return () => ipcRenderer.removeListener('native:updater:progress', handler);
+    },
+  },
 });
 
 window.addEventListener('DOMContentLoaded', () => {

@@ -20,7 +20,8 @@ import type { SurpriseNagType } from './components/SurpriseParentNagPopup';
 import { APP_VERSION } from './constants/version';
 import { calculateStudentLevel } from './services/studentGamificationService';
 import { getLocalDateString } from './utils/dateUtils';
-import { GitHubUpdateService, UpdateCheckResult } from './services/githubUpdateService';
+import { GitHubUpdateService, SelfUpdateProgress, UpdateCheckResult } from './services/githubUpdateService';
+import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
 import { explainTextWithFreeAi, runClientSideDailyCheckIfDue } from './services/freeAiService';
 import {
   saveUserProfileToDevice,
@@ -341,6 +342,8 @@ export default function App() {
   const [showAudioSettingsModal, setShowAudioSettingsModal] = useState<boolean>(false);
   const [updateData, setUpdateData] = useState<UpdateCheckResult | null>(() => GitHubUpdateService.getCachedResult());
   const [isCheckingUpdate, setIsCheckingUpdate] = useState<boolean>(false);
+  const [showUpdateNoticeBanner, setShowUpdateNoticeBanner] = useState<boolean>(false);
+  const [selfUpdateProgress, setSelfUpdateProgress] = useState<SelfUpdateProgress | null>(null);
   const [showDailyQuestModal, setShowDailyQuestModal] = useState<boolean>(false);
   const [showAddToHomeModal, setShowAddToHomeModal] = useState<boolean>(false);
   const [showRecordingHistoryModal, setShowRecordingHistoryModal] = useState<boolean>(false);
@@ -464,22 +467,91 @@ export default function App() {
   const [aiExplanationContent, setAIExplanationContent] = useState<string | null>(null);
   const [aiExplanationLoading, setAIExplanationLoading] = useState<boolean>(false);
 
-  // Background GitHub Releases Auto-Update Check on App Startup
+  // Background Auto-Update Check (Notifies user first; runs self-replacing update only after confirmation)
   useEffect(() => {
     // Unlocks mobile & Samsung Galaxy audio engine upon user's first touch gesture
     initMobileAudioUnlock();
 
-    GitHubUpdateService.checkForUpdates().then((res) => {
+    let cancelled = false;
+    let bannerTimer: number | null = null;
+
+    // Show celebratory confirmation toast if app just restarted from a self-replacing update
+    const completedVersion = GitHubUpdateService.consumePostUpdateCompletion();
+    if (completedVersion) {
+      setRecoveryToast(`🎉 WordLoop v${completedVersion} 자동 셀프 교체 업데이트가 완료되었습니다!`);
+      playSfx('goal_complete');
+      window.setTimeout(() => setRecoveryToast(null), 6000);
+    }
+
+    const runBackgroundUpdateCheck = async (forceCheck: boolean = false) => {
+      if (!GitHubUpdateService.isAutoCheckEnabled()) return;
+      const res = await GitHubUpdateService.checkForUpdates(forceCheck);
+      if (cancelled) return;
       setUpdateData(res);
-      // Automatically launch update notification popup modal when new version is detected
-      if (res && res.isUpdateAvailable) {
-        const timer = setTimeout(() => {
-          setShowGitHubUpdateModal(true);
-        }, 600);
-        return () => clearTimeout(timer);
+      if (res && res.isUpdateAvailable && !GitHubUpdateService.isVersionDismissedForSession(res.latestVersion)) {
+        if (bannerTimer) window.clearTimeout(bannerTimer);
+        bannerTimer = window.setTimeout(() => {
+          if (!cancelled) {
+            setShowUpdateNoticeBanner(true);
+            playSfx('ui_toast');
+          }
+        }, 500);
       }
-    });
+    };
+
+    void runBackgroundUpdateCheck(false);
+
+    // Periodic check every 15 minutes + check when returning to active tab
+    const pollInterval = window.setInterval(() => {
+      if (!document.hidden) {
+        void runBackgroundUpdateCheck(true);
+      }
+    }, 15 * 60 * 1000);
+
+    const handleVisibilityCheck = () => {
+      if (!document.hidden) {
+        void runBackgroundUpdateCheck(false);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityCheck);
+
+    return () => {
+      cancelled = true;
+      if (bannerTimer) window.clearTimeout(bannerTimer);
+      window.clearInterval(pollInterval);
+      document.removeEventListener('visibilitychange', handleVisibilityCheck);
+    };
   }, []);
+
+  const handleConfirmSelfUpdate = useCallback(
+    async (preferredMode: 'auto' | 'web' | 'apk' | 'electron' = 'auto') => {
+      playSfx('ui_click');
+      try {
+        await GitHubUpdateService.runSelfReplacingUpdate({
+          updateData,
+          preferredMode,
+          onFlushBackup: async () => {
+            flushEmergencyAppState(latestStateRef.current);
+            await saveAppStateToIndexedDb(latestStateRef.current).catch(() => {});
+          },
+          onProgress: (progress) => {
+            setSelfUpdateProgress(progress);
+          },
+        });
+      } catch {
+        // Error state already reflected via selfUpdateProgress
+      }
+    },
+    [updateData]
+  );
+
+  const handleDismissUpdateBanner = useCallback(() => {
+    if (updateData?.latestVersion) {
+      GitHubUpdateService.dismissVersionForSession(updateData.latestVersion);
+    }
+    setShowUpdateNoticeBanner(false);
+    setSelfUpdateProgress(null);
+  }, [updateData]);
 
   const handleRefreshUpdateCheck = async () => {
     setIsCheckingUpdate(true);
@@ -487,6 +559,7 @@ export default function App() {
       const res = await GitHubUpdateService.checkForUpdates(true);
       setUpdateData(res);
       if (res && res.isUpdateAvailable) {
+        setShowUpdateNoticeBanner(true);
         setShowGitHubUpdateModal(true);
       }
     } finally {
@@ -1681,6 +1754,17 @@ export default function App() {
         </aside>
       )}
 
+      {/* Confirm-First Auto-Update Notification & Self-Replace Banner */}
+      {showUpdateNoticeBanner && updateData?.isUpdateAvailable && !showGitHubUpdateModal && (
+        <UpdateNotificationBanner
+          updateData={updateData}
+          selfUpdateProgress={selfUpdateProgress}
+          onConfirmSelfUpdate={() => void handleConfirmSelfUpdate('auto')}
+          onOpenDetails={() => setShowGitHubUpdateModal(true)}
+          onDismiss={handleDismissUpdateBanner}
+        />
+      )}
+
       {/* 24-Hour Inactivity 3-Minute Quiz Suggestion Toast */}
       {inactivityPrompt && (
         <InactivityQuizToast
@@ -2049,6 +2133,8 @@ export default function App() {
             updateData={updateData}
             onRefreshCheck={handleRefreshUpdateCheck}
             isChecking={isCheckingUpdate}
+            selfUpdateProgress={selfUpdateProgress}
+            onConfirmSelfUpdate={handleConfirmSelfUpdate}
           />
         )}
 

@@ -1,4 +1,4 @@
-# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.13.2)
+# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.14.0)
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -9,7 +9,7 @@
 
 ---
 
-## 🔥 핵심 기능 (v4.13.2 기준)
+## 🔥 핵심 기능 (v4.14.0 기준)
 1. **TodayHub & 3단계 집중 루틴 (`TodayHub.tsx`, `FocusRoutinePlayer.tsx`)**
    - 초심자도 고민 없이 시작할 수 있는 단일 CTA(`오늘의 3분 루틴 시작`)와 오늘 복습 우선순위 5단어 제공
    - `듣고 뜻 확인 → 4지선다 회상 → 발음/SM-2 난이도 평가` 집중 학습 파이프라인 및 세션 큐 스냅샷 보호
@@ -52,6 +52,10 @@
 10. **AI 롤플레잉 단어별 지시봉 & 속도 연동 (`AIRoleplayView.tsx`, `speechService.ts`)**
     - 한 화면 슬림 미션 바 및 AI 발화 단어별 실시간 지시봉·자동 스크롤 추적
     - AI 말하기 속도(`0.5x~1.5x`)에 비례한 비선형 단어 이동 속도·애니메이션 자동 가감속, 지시봉 미세 보정(`0.7x~1.3x`) 및 재생 중 단어 클릭/속도 변경 즉시 이어 말하기 지원
+
+11. **확인 후 자동 셀프 교체 업데이트 (`githubUpdateService.ts`, `UpdateNotificationBanner.tsx`, `electron/main.cjs`)**
+    - 라이브 서버(`/api/health`, `no-store`)·GitHub Releases·Service Worker 다중 감지 후 상단 배너로 사전 알림 (`[나중에]` 미루기 지원)
+    - 사용자 **`[확인]`** 시에만 학습 데이터 안전 백업 후 웹/PWA 무캐시 재부팅·Electron 인스톨러/캐시 자동 교체·실시간 스트리밍 APK 검증을 자동 실행
 
 ---
 

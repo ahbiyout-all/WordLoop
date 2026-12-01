@@ -779,7 +779,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <Download className="w-4 h-4 text-indigo-500" />
                         <span>업데이트 & APK 설치</span>
                       </span>
-                      <span className="font-mono-tabular text-[11px] text-slate-400">v{APP_VERSION}</span>
+                      <span
+                        className={`font-mono-tabular text-[11px] font-semibold ${
+                          updateData?.isUpdateAvailable
+                            ? 'text-indigo-600 dark:text-indigo-400'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {updateData?.isUpdateAvailable
+                          ? `v${updateData.latestVersion} 업데이트`
+                          : `v${APP_VERSION}`}
+                      </span>
                     </button>
                   )}
                   {onOpenPatchNotesModal && (

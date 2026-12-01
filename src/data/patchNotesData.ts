@@ -14,9 +14,30 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.13.2',
+    version: '4.14.0',
     date: '2026-12',
     isLatest: true,
+    tagline: '새 버전 감지 시 사용자 사전 알림 배너 제공 · 사용자 [확인] 시에만 안전 백업 후 자동 셀프 교체 업데이트(웹/PWA·Electron PC·Android APK) 실행',
+    highlights: [
+      {
+        category: '🔔 확인 후 자동 셀프 교체 업데이트 파이프라인 (UpdateNotificationBanner.tsx · githubUpdateService.ts · App.tsx)',
+        items: [
+          '🛡️ [알림 우선 · 강제 재시작 차단 정책]: 앱 실행, 15분 주기 백그라운드 및 탭 복귀 시 라이브 서버(/api/health, no-store)·GitHub 릴리스·대기 중인 Service Worker를 다중 감지하되, 자동으로 덮어쓰지 않고 상단 알림 배너(UpdateNotificationBanner)로 먼저 안내합니다. [나중에]로 미루거나 상세 내역을 검토할 수 있습니다.',
+          '🔄 [확인 클릭 시 3단계 자동 셀프 교체]: 사용자가 [확인 · 자동 교체]를 누르면 ① localStorage·IndexedDB 학습 기록 안전 백업 → ② 환경별 셀프 교체(웹/PWA는 Cache Storage 및 대기 Service Worker 갱신 후 무캐시 재부팅, Electron 데스크톱은 allowlist·MZ/PK 매직바이트 검증 기반 자동 다운로드 및 인스톨러 교체, Android/APK는 실시간 스트리밍 다운로드 검증) → ③ 업데이트 완료 토스트 안내 순으로 진행됩니다.',
+        ],
+      },
+      {
+        category: '🖥️ Electron IPC 네이티브 자동 교체 & 실시간 스트리밍 검증 (electron/main.cjs · preload.cjs · GitHubUpdateModal.tsx)',
+        items: [
+          '📦 [실제 진행률 스트리밍 & 바이너리 무결성 검증]: 기존 모의 타이머를 제거하고 ReadableStream 및 Node 스트림 기반 바이트 단위 진행률과 PE(MZ)/ZIP·APK(PK) 매직바이트 검증을 적용했습니다. Electron 환경에서는 native:updater IPC 채널로 인스톨러 자동 교체 또는 캐시 초기화 재로드를 지원합니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.13.2',
+    date: '2026-12',
+    isLatest: false,
     tagline: 'AI 말하기 속도(0.5x~1.5x) 비례 지시봉 단어 이동 속도 자동 가감속 · 실시간 중도 속도 재동기화 & 지시봉 이동 속도 미세 보정(0.7x~1.3x) 컨트롤 탑재',
     highlights: [
       {

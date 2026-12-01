@@ -1,6 +1,9 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
+const https = require('https');
+const { spawn } = require('child_process');
 
 let configuredBackupDir = null;
 
@@ -266,6 +269,177 @@ ipcMain.handle('native:fs:readLatestBundle', async () => {
     modifiedAt: stat.mtime.toISOString(),
     bytes: new Uint8Array(bytes),
   };
+});
+
+// 9. Self-Replacing Auto-Update IPC Handlers
+function isAllowedUpdateUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host === '127.0.0.1') {
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    }
+    if (parsed.protocol !== 'https:') return false;
+    return (
+      host === 'github.com' ||
+      host.endsWith('.github.com') ||
+      host.endsWith('.githubusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function downloadFileWithProgress(urlStr, destPath, onProgress, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    if (!isAllowedUpdateUrl(urlStr)) {
+      reject(new Error('허용되지 않은 업데이트 다운로드 URL입니다.'));
+      return;
+    }
+    const client = urlStr.startsWith('https:') ? https : http;
+    const req = client.get(
+      urlStr,
+      { headers: { 'User-Agent': 'WordLoop-Desktop-Updater/1.0' } },
+      (res) => {
+        const status = res.statusCode || 0;
+        if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
+          res.resume();
+          if (redirectsLeft <= 0) {
+            reject(new Error('리다이렉트 횟수가 초과되었습니다.'));
+            return;
+          }
+          const nextUrl = new URL(res.headers.location, urlStr).toString();
+          downloadFileWithProgress(nextUrl, destPath, onProgress, redirectsLeft - 1)
+            .then(resolve)
+            .catch(reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`다운로드 응답 오류 (HTTP ${status})`));
+          return;
+        }
+
+        const totalBytes = parseInt(res.headers['content-length'] || '0', 10) || 0;
+        let receivedBytes = 0;
+        const fileStream = fs.createWriteStream(destPath);
+
+        res.on('data', (chunk) => {
+          receivedBytes += chunk.length;
+          const percent = totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 50;
+          onProgress({ receivedBytes, totalBytes, percent });
+        });
+
+        fileStream.on('finish', () => {
+          fileStream.close(() => resolve({ receivedBytes, totalBytes }));
+        });
+
+        fileStream.on('error', (err) => {
+          fs.unlink(destPath, () => {});
+          reject(err);
+        });
+
+        res.on('error', (err) => {
+          fileStream.destroy();
+          fs.unlink(destPath, () => {});
+          reject(err);
+        });
+
+        res.pipe(fileStream);
+      }
+    );
+
+    req.on('error', reject);
+    req.setTimeout(45000, () => {
+      req.destroy(new Error('업데이트 다운로드 시간이 초과되었습니다.'));
+    });
+  });
+}
+
+ipcMain.handle('native:updater:clearCacheAndReload', async (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win) {
+    await win.webContents.session.clearCache().catch(() => {});
+    win.webContents.reloadIgnoringCache();
+    return { success: true };
+  }
+  return { success: false };
+});
+
+ipcMain.handle('native:updater:downloadAndReplace', async (event, payload) => {
+  const { downloadUrl, version, filename } = payload || {};
+  if (!downloadUrl || !isAllowedUpdateUrl(downloadUrl)) {
+    return { success: false, error: '유효하고 신뢰할 수 있는 업데이트 패키지 주소가 아닙니다.' };
+  }
+
+  const safeVersion = String(version || 'latest').replace(/[^a-zA-Z0-9._-]/g, '');
+  const rawName = String(filename || `WordLoop-Setup-${safeVersion}.exe`);
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '_') || `WordLoop-Setup-${safeVersion}.exe`;
+  const tempDir = path.join(app.getPath('temp'), 'wordloop-self-update');
+  await fs.promises.mkdir(tempDir, { recursive: true });
+  const partPath = assertSafeSubpath(tempDir, [`${safeName}.part`]);
+  const finalPath = assertSafeSubpath(tempDir, [safeName]);
+
+  const sendProgress = (data) => {
+    try {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('native:updater:progress', data);
+      }
+    } catch {}
+  };
+
+  try {
+    sendProgress({ phase: 'downloading', percent: 5, receivedBytes: 0, totalBytes: 0 });
+    await downloadFileWithProgress(downloadUrl, partPath, ({ receivedBytes, totalBytes, percent }) => {
+      sendProgress({ phase: 'downloading', percent, receivedBytes, totalBytes });
+    });
+
+    sendProgress({ phase: 'verifying', percent: 96, receivedBytes: 0, totalBytes: 0 });
+    const stat = await fs.promises.stat(partPath);
+    if (stat.size < 1024) {
+      throw new Error('다운로드된 설치 파일 크기가 비정상적입니다.');
+    }
+
+    const fd = await fs.promises.open(partPath, 'r');
+    const headerBuf = Buffer.alloc(4);
+    await fd.read(headerBuf, 0, 4, 0);
+    await fd.close();
+
+    const isExe = safeName.toLowerCase().endsWith('.exe');
+    const isZip = safeName.toLowerCase().endsWith('.zip');
+    if (isExe && (headerBuf[0] !== 0x4d || headerBuf[1] !== 0x5a)) {
+      throw new Error('Windows 실행 파일(.exe) 무결성 헤더 검증에 실패했습니다.');
+    }
+    if (isZip && (headerBuf[0] !== 0x50 || headerBuf[1] !== 0x4b)) {
+      throw new Error('압축 패키지(.zip) 무결성 헤더 검증에 실패했습니다.');
+    }
+
+    await fs.promises.rename(partPath, finalPath);
+    sendProgress({ phase: 'replacing', percent: 100, receivedBytes: stat.size, totalBytes: stat.size });
+
+    if (isExe && process.platform === 'win32') {
+      const child = spawn(finalPath, ['/S'], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false,
+      });
+      child.unref();
+    } else {
+      await shell.openPath(finalPath);
+    }
+
+    setTimeout(() => {
+      app.quit();
+    }, 450);
+
+    return { success: true, filePath: finalPath };
+  } catch (err) {
+    fs.unlink(partPath, () => {});
+    return {
+      success: false,
+      error: err && err.message ? err.message : '셀프 교체 업데이트 중 오류가 발생했습니다.',
+    };
+  }
 });
 
 // Allow local file access for ES modules loaded via file:// protocol

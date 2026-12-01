@@ -1266,6 +1266,7 @@ const APK_FILENAME = `WordLoop-v${SERVER_APP_VERSION}.apk`;
 
 // Health check endpoint (exposes live package version & build code)
 app.get("/api/health", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
   res.json({
     status: "ok",
     version: SERVER_APP_VERSION,

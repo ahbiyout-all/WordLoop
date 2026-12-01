@@ -2,7 +2,22 @@
 
 ---
 
-## 🚀 Version 4.13.2 (최신 업데이트)
+## 🚀 Version 4.14.0 (최신 업데이트)
+
+### 🔔 사용자 알림 우선 · 확인 후 자동 셀프 교체 업데이트 파이프라인 (`UpdateNotificationBanner.tsx`, `githubUpdateService.ts`, `GitHubUpdateModal.tsx`, `electron/main.cjs`, `server.ts`, `App.tsx`)
+- **🛡️ 알림 우선 감지 & 강제 재시작 차단 정책 (`UpdateNotificationBanner.tsx`, `App.tsx`, `server.ts`)**:
+  - 앱 최초 실행, 15분 주기 백그라운드, 브라우저 탭 복귀(`visibilitychange`) 시 라이브 서버(`/api/health`, `Cache-Control: no-store`)·GitHub Releases API·대기 중인 Service Worker를 다중 감지합니다.
+  - 새 버전이 감지되어도 사용자 동의 없이 앱을 재시작하거나 덮어쓰지 않고, 상단 알림 배너(`UpdateNotificationBanner`)를 통해 버전(`v현재 → v최신`)과 변경 내역을 먼저 알립니다. 사용자는 **`[확인 · 자동 교체]`**, **`[상세 보기]`**, **`[나중에]`** 중 선택할 수 있습니다.
+- **🔄 확인 클릭 시 3단계 자동 셀프 교체 파이프라인 (`githubUpdateService.ts`)**:
+  - 사용자가 **`[확인 · 자동 교체]`**를 클릭하면 ① `flushEmergencyAppState()` 및 IndexedDB 학습 기록 안전 백업 → ② 환경별 자동 셀프 교체(웹/PWA: `Cache Storage` 정리 + 대기 SW `SKIP_WAITING` 활성화 + 무캐시 `location.replace()` 재부팅 / Electron PC: `native:updater:downloadAndReplace` 또는 캐시 초기화 재로드 / Android: 실시간 스트리밍 APK 다운로드) → ③ 재실행 후 업데이트 완료 토스트 안내(`consumePostUpdateCompletion`) 순으로 매끄럽게 동작합니다.
+- **🖥️ Electron IPC 네이티브 자동 교체 & 바이너리 무결성 검증 (`electron/main.cjs`, `electron/preload.cjs`)**:
+  - `native:updater:downloadAndReplace` 및 `native:updater:clearCacheAndReload` IPC 핸들러를 추가했습니다.
+  - 다운로드 URL 화이트리스트(`localhost`/`127.0.0.1` 또는 HTTPS `github.com`/`*.githubusercontent.com`), 최대 5회 리다이렉트 추적, 바이트 단위 실시간 진행률(`native:updater:progress`), 파일 크기(>1024B) 및 PE(`MZ`)·ZIP/APK(`PK`) 매직바이트 검증 후 Windows NSIS 무인(`/S`) 인스톨러 또는 OS 패키지 설치기 실행 및 정상 종료를 지원합니다.
+  - 브라우저 APK 다운로드(`downloadApkWithProgress()`) 역시 기존 가짜 타이머를 제거하고 `ReadableStream` 실제 진행률 및 `PK` 매직바이트 검증으로 교체했습니다.
+
+---
+
+## 🚀 Version 4.13.2
 
 ### 🎚️ AI 말하기 속도 연동 지시봉 단어 이동 속도 자동 조절 & 미세 보정 (`AIRoleplayView.tsx`, `speechService.ts`)
 - **⚡ 비선형 말하기 속도 곡선 & 폴백 오디오 진행률 동기화 (`speechService.ts`)**:

@@ -1,8 +1,18 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
 **최종 작업 일시:** 2026-12-01  
-**현재 버전:** WordLoop v4.13.2 (`41302`)  
+**현재 버전:** WordLoop v4.14.0 (`41400`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.14.0 — 알림 우선 · 사용자 확인 후 자동 셀프 교체 업데이트 파이프라인
+- **다중 소스 업데이트 감지 & 무캐시 헬스 엔드포인트 (`server.ts`, `src/services/githubUpdateService.ts`, `src/App.tsx`)**:
+  - `GET /api/health`에 `Cache-Control: no-store, no-cache, must-revalidate` 헤더를 추가하고, `checkForUpdates()`가 라이브 서버·GitHub Releases·대기 Service Worker를 통합 검사하도록 개선.
+  - 부팅 시 모달 자동 팝업 대신 `UpdateNotificationBanner` 상단 알림을 표시하며(15분 주기 + `visibilitychange` 재확인), `[나중에]` 세션 숨김 및 자동 확인 설정을 지원.
+- **확인 후 3단계 자동 셀프 교체 & Electron IPC/실시간 스트리밍 검증 (`src/components/UpdateNotificationBanner.tsx`, `src/components/GitHubUpdateModal.tsx`, `electron/main.cjs`, `electron/preload.cjs`)**:
+  - `runSelfReplacingUpdate()`가 `backing_up` → `downloading`/`clearing_cache` → `verifying` → `replacing`/`reloading` 단계를 실행하고 `localStorage`·IndexedDB 안전 백업 후 환경별 셀프 교체를 수행하며 재실행 시 `consumePostUpdateCompletion()` 완료 토스트를 표시.
+  - Electron `native:updater:downloadAndReplace` / `clearCacheAndReload` IPC, URL allowlist, `MZ`/`PK` 매직바이트 검증, 브라우저 `ReadableStream` 기반 `downloadApkWithProgress()` 및 모바일 네비게이션 업데이트 배지(`Navbar.tsx`) 반영 완료.
 
 ---
 
