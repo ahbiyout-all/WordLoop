@@ -1,7 +1,7 @@
 # WordLoop 보안 점검 및 보안 강화 보고서 (Security Report)
 
-**문서 버전:** v4.12.1  
-**최종 점검일:** 2026-11-30  
+**문서 버전:** v4.17.1  
+**최종 점검일:** 2026-12-02  
 **대상 시스템:** WordLoop Web SPA (Vite/React 19), Express API 프록시(`server.ts`), PC 데스크톱(Electron) 및 모바일 패키징
 
 ---
@@ -53,9 +53,14 @@ WordLoop는 사용자의 학습 기록, 녹음 오디오, 프로필 사진 및 G
 ### 2.4 데스크톱 Electron 샌드박스 & 파일 시스템 격리 (`electron/main.cjs`, `electron/preload.cjs`)
 - 외부 비인가 URL 창 탐색 차단, `setWindowOpenHandler` 팝업 거부, `contextBridge` 화이트리스트 IPC 채널(`preload.cjs`)만 허용합니다.
 - v4.6.0에 추가된 `native:fs:*` 백업 핸들러는 사용자가 대화상자(`dialog.showOpenDialog`)로 명시 선택했거나 기본 지정된 `Documents/WordLoop-Backups` 디렉터리 내부로만 쓰기/읽기 경로를 엄격히 격리하며(`path.basename` + `resolveInside` 검증), `.tmp -> rename` 원자적 파일 쓰기를 수행해 임의 경로 탐색(Path Traversal)이나 부분 손상을 차단합니다.
+- v4.14.0에 추가된 자동 셀프 교체 업데이터(`native:updater:downloadAndReplace`, `githubUpdateService.ts`)는 사용자 사전 알림 배너 승인(`확인`) 없이 자동 재시작/덮어쓰기를 수행하지 않으며, 다운로드 URL을 `localhost`/`127.0.0.1` 또는 HTTPS `github.com`/`*.githubusercontent.com` 화이트리스트와 최대 5회 리다이렉트로 제한하고, 파일 크기(>1024B) 및 PE(`MZ`)·ZIP/APK(`PK`) 매직바이트 검증 통과 후에만 설치기를 실행합니다. (웹/PWA 및 브라우저 APK 다운로드 역시 `Cache-Control: no-store` `/api/health`, `ReadableStream` 바이트 검증, `URL.revokeObjectURL` 해제를 준수합니다.)
+
+### 2.5 Web Audio 효과음 & TTS 비동기 수명주기 격리 (v4.13.0 ~ v4.17.1)
+- `sfxEngine.ts`는 외부 오디오 자산 로딩 없이 싱글톤 `getSharedAudioContext()`와 `DynamicsCompressorNode` 리미터, `WeakRef` 참조로만 28종 아케이드 효과음을 합성해 XSS/원격 미디어 주입 및 모바일 `AudioContext` 고갈을 방지합니다.
+- `speechService.ts`는 `speakCallbacksSeq` 시퀀스 가드로 취소된 이전 발화의 지연 `onend`/`onerror` 콜백 레이스를 차단하고, `audioEngine.ts`는 추정 타이머 대신 실제 `speakOnce` 완료/오류 콜백 기반으로 순차 비교 재생을 제어합니다.
 
 ---
 
-## 3. 🎯 점검 결론 (v4.12.1)
+## 3. 🎯 점검 결론 (v4.17.1)
 
-WordLoop v4.12.1은 고정 HTTPS 화이트리스트 기반 12종 무료 AI 소프트 가중치 로테이션(3티어 상태 분리·0% 실패율 우대)·일일 생존 점검·예비 풀 자동 교체(개인 키 미전송, `VALID_FREE_PROVIDER_IDS` 검증, `.data/` 경로 격리, 읽기/쓰기 Rate Limit 버킷 분리), Cloud Run 프로덕션 무중단 헬스체크(`/healthz`), 날씨 프록시 사설 IP/좌표 경계 검증, APK 스트림 안전 종료 가드, 학습 연동 5단계 진화 펫 생츄어리(타이머 수명주기 격리), 결정론적 온디바이스 학습과학 인지게임 엔진(`cognitiveGameEngine.ts`), 3계층 온디바이스 격리 저장 및 경로 격리된 로컬 파일 동기화, BYOK 엄격 격리, 3MB 오디오 페이로드 및 MIME 검증, 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화, 정적 호스트 비-JSON `/api/*` 응답 방어 및 ESM 청크 무결성을 준수합니다.
+WordLoop v4.17.1은 고정 HTTPS 화이트리스트 기반 12종 무료 AI 소프트 가중치 로테이션(3티어 상태 분리·0% 실패율 우대)·일일 생존 점검·예비 풀 자동 교체(개인 키 미전송, `VALID_FREE_PROVIDER_IDS` 검증, `.data/` 경로 격리, 읽기/쓰기 Rate Limit 버킷 분리), 확인 후 자동 셀프 교체 업데이터(URL allowlist·MZ/PK 매직바이트 검증·`no-store` 헬스체크), 싱글톤 Web Audio 효과음 및 레이스 차단된 TTS 지시봉 파이프라인, Cloud Run 프로덕션 무중단 헬스체크(`/healthz`), 날씨 프록시 사설 IP/좌표 경계 검증, APK 스트림 안전 종료 가드, 학습 연동 5단계 진화 펫 생츄어리, 3계층 온디바이스 격리 저장 및 경로 격리된 로컬 파일 동기화, BYOK 엄격 격리, 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화 및 ESM 청크 무결성을 준수합니다.

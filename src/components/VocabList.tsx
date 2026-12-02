@@ -37,6 +37,7 @@ import { VocabItem, SentenceItem, Category, UserProfile, AudioSettings } from '.
 import { DEFAULT_CATEGORIES } from '../data/defaultVocab';
 import { VocabCard } from './VocabCard';
 import { SentenceCard } from './SentenceCard';
+import { BatonTrackedText } from './BatonTrackedText';
 import { CurriculumExplorerModal } from './CurriculumExplorerModal';
 import { speechService, playBreakStartChime, playBreakEndChime } from '../services/speechService';
 import { formatEduSentenceMeaning } from '../utils/meaningUtils';
@@ -874,7 +875,22 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
                 {/* English Sentence */}
                 <div className="mb-2">
                   <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-relaxed">
-                    "{featuredRandomSentence.text}"
+                    <BatonTrackedText
+                      text={featuredRandomSentence.text}
+                      sourceIds={[
+                        featuredRandomSentence.id,
+                        `featured-sentence-once-${featuredRandomSentence.id}`,
+                      ]}
+                      quoteWrap
+                      onWordClick={(charIdx) =>
+                        speechService.playItemFromChar(
+                          featuredRandomSentence.id,
+                          featuredRandomSentence.text,
+                          charIdx,
+                          featuredRandomSentence.meaning
+                        )
+                      }
+                    />
                   </h3>
                   <p className="text-sm font-semibold text-emerald-600 dark:text-emerald-400 mt-1">
                     {formatEduSentenceMeaning(featuredRandomSentence.meaning, showEduTag)}
@@ -902,7 +918,11 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
                 {/* Quick Action Bar for the Lucky Sentence */}
                 <div className="flex items-center gap-2 flex-wrap pt-2">
                   <button
-                    onClick={() => speechService.speakOnce(featuredRandomSentence.text)}
+                    onClick={() =>
+                      speechService.speakOnce(featuredRandomSentence.text, 'en-US', undefined, {
+                        sourceId: `featured-sentence-once-${featuredRandomSentence.id}`,
+                      })
+                    }
                     className="px-3 py-1.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all hover:opacity-90 active:scale-95"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
@@ -993,8 +1013,8 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
 
       {/* Add Custom Word/Sentence Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl relative">
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl relative wl-modal-panel overflow-y-auto custom-scrollbar">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 나만의 {subTab === 'words' ? '영어 단어' : '영어 문장'} 직접 추가
@@ -1136,8 +1156,8 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
 
       {/* Options & Tools Settings Modal */}
       {showOptionModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-hidden">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 w-full max-w-lg shadow-2xl space-y-3 sm:space-y-4 animate-in fade-in zoom-in duration-150 max-h-[88dvh] sm:max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 w-full max-w-lg shadow-2xl space-y-3 sm:space-y-4 animate-in fade-in zoom-in duration-150 wl-modal-panel flex flex-col overflow-hidden">
             
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5 sm:pb-3 shrink-0">

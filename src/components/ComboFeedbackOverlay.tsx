@@ -35,7 +35,7 @@ export const ComboFeedbackOverlay: React.FC<ComboFeedbackOverlayProps> = ({
   const isUltra = combo >= 10;
 
   return (
-    <div className="pointer-events-none fixed top-24 left-1/2 -translate-x-1/2 z-50 flex items-center justify-center">
+    <div className="pointer-events-none fixed top-[calc(5.25rem+var(--wl-safe-top))] left-1/2 -translate-x-1/2 z-50 flex items-center justify-center">
       <div
         className={`px-4 py-2 rounded-2xl flex items-center gap-2.5 transition-all duration-300 transform shadow-xl ${
           animatePop ? 'scale-110 -translate-y-1' : 'scale-100 translate-y-0'

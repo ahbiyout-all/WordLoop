@@ -485,9 +485,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           onClose();
         }
       }}
-      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center wl-modal-backdrop overflow-hidden animate-in fade-in duration-150"
     >
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full p-4 sm:p-6 shadow-2xl relative my-auto max-h-[94dvh] sm:max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-xl w-full p-4 sm:p-6 shadow-2xl relative wl-modal-panel flex flex-col overflow-hidden">
         
         {/* Save & Error Toast Notification Banners */}
         {saveToast && (

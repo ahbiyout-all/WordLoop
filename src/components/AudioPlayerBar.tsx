@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   Volume2, 
   VolumeX, 
@@ -14,6 +14,7 @@ import {
   Mic
 } from 'lucide-react';
 import { speechService } from '../services/speechService';
+import { setAudioPlayerBarHeight } from '../services/deviceViewportService';
 import { AudioSettings } from '../types';
 import { BatonTrackedText } from './BatonTrackedText';
 
@@ -30,6 +31,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const minimizedScrollRef = useRef<HTMLDivElement | null>(null);
+  const expandedScrollRef = useRef<HTMLDivElement | null>(null);
+  const barContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const unsubscribe = speechService.subscribe((state) => {
@@ -44,6 +48,30 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
 
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!activeItemId || !activeText) {
+      setAudioPlayerBarHeight(0);
+      return;
+    }
+    const el = barContainerRef.current;
+    if (!el) return;
+
+    const updateHeight = () => {
+      setAudioPlayerBarHeight(el.getBoundingClientRect().height);
+    };
+    updateHeight();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateHeight);
+      ro.observe(el);
+      return () => {
+        ro.disconnect();
+        setAudioPlayerBarHeight(0);
+      };
+    }
+    return () => setAudioPlayerBarHeight(0);
+  }, [activeItemId, activeText, isMinimized, showSettings]);
 
   if (!activeItemId || !activeText) {
     return null;
@@ -85,8 +113,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
   if (isMinimized) {
     return (
       <div 
+        ref={barContainerRef}
         id="audio-player-bar-minimized" 
-        className="fixed bottom-3 left-4 right-4 sm:left-auto sm:right-6 z-40 max-w-sm sm:w-auto mx-auto bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border border-slate-700/80 text-slate-100 shadow-2xl rounded-2xl px-3.5 py-2 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200"
+        className="fixed bottom-[calc(var(--wl-bottom-clearance)+0.5rem)] md:bottom-4 left-[calc(0.75rem+var(--wl-safe-left))] right-[calc(0.75rem+var(--wl-safe-right))] sm:left-auto sm:right-6 z-40 max-w-sm sm:w-auto mx-auto bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border border-slate-700/80 text-slate-100 shadow-2xl rounded-2xl px-3.5 py-2 flex items-center justify-between gap-3 animate-in fade-in slide-in-from-bottom-2 duration-200"
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <div className="relative flex items-center justify-center w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 shrink-0">
@@ -100,9 +129,22 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
               <Volume2 className="w-3.5 h-3.5" />
             )}
           </div>
-          <p className="text-xs font-medium text-slate-200 truncate max-w-[150px] sm:max-w-[200px]">
-            "{activeText}"
-          </p>
+          <div
+            ref={minimizedScrollRef}
+            className="overflow-x-auto no-scrollbar max-w-[170px] sm:max-w-[230px] pt-1"
+          >
+            <p className="text-xs font-medium text-slate-200 whitespace-nowrap">
+              <BatonTrackedText
+                text={activeText}
+                sourceIds={[activeItemId]}
+                quoteWrap
+                compact
+                singleLine
+                surface="dark"
+                autoScrollContainerRef={minimizedScrollRef}
+              />
+            </p>
+          </div>
           <span className="text-[10px] text-slate-400 font-mono shrink-0">
             {repeatCount}/{settings.maxRepeatCount === 0 ? '∞' : settings.maxRepeatCount}
           </span>
@@ -137,8 +179,9 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
 
   return (
     <div 
+      ref={barContainerRef}
       id="audio-player-bar" 
-      className="fixed bottom-0 left-0 right-0 z-40 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-800/90 text-slate-100 shadow-2xl px-3 sm:px-4 py-2.5 sm:py-3 transition-all pb-[calc(0.6rem+env(safe-area-inset-bottom,0px))]"
+      className="fixed bottom-[var(--wl-bottom-clearance)] md:bottom-0 left-0 right-0 z-40 bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-800/90 text-slate-100 shadow-2xl pl-[calc(0.75rem+var(--wl-safe-left))] pr-[calc(0.75rem+var(--wl-safe-right))] sm:px-4 py-2.5 sm:py-3 transition-all md:pb-[calc(0.75rem+var(--wl-safe-bottom))]"
     >
       {/* 1. Track Info & Header Status Bar */}
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-800/60">
@@ -155,8 +198,8 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
               <Volume2 className="w-3.5 h-3.5" />
             )}
           </div>
-          <div className="min-w-0 flex-1 overflow-x-auto custom-scrollbar pt-1">
-            <p className="text-xs font-semibold text-slate-100 leading-normal">
+          <div ref={expandedScrollRef} className="min-w-0 flex-1 overflow-x-auto custom-scrollbar pt-1">
+            <p className="text-xs font-semibold text-slate-100 leading-normal whitespace-nowrap">
               <BatonTrackedText
                 text={activeText}
                 sourceIds={[activeItemId]}
@@ -164,6 +207,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
                 compact
                 singleLine
                 surface="dark"
+                autoScrollContainerRef={expandedScrollRef}
                 onWordClick={(charIdx) =>
                   speechService.playItemFromChar(activeItemId, activeText, charIdx)
                 }

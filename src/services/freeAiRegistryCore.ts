@@ -1,4 +1,4 @@
-import {
+import type {
   FreeAiAuditEvent,
   FreeAiAuditEventType,
   FreeAiAuditSource,
@@ -7,7 +7,7 @@ import {
   FreeAiProviderRecord,
   FreeAiRegistrySnapshot,
   FreeAiTransport,
-} from '../types/freeAi';
+} from '../types/freeAi.ts';
 
 export const FREE_AI_CONSECUTIVE_FAILURE_LIMIT = 3;
 export const FREE_AI_DOWNTIME_REPLACEMENT_MS = 24 * 60 * 60 * 1000; // 24 hours

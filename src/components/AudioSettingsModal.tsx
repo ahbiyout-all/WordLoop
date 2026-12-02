@@ -56,6 +56,7 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [isTestingSpeech, setIsTestingSpeech] = useState<boolean>(false);
   const [mobileTestStatus, setMobileTestStatus] = useState<string | null>(null);
+  const [voiceCalib, setVoiceCalib] = useState(() => speechService.getVoiceCalibrationSummary('en-US'));
 
   const handleMobileAudioTest = async () => {
     setIsTestingSpeech(true);
@@ -69,6 +70,7 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
   useEffect(() => {
     const unsubscribe = speechService.subscribe((state) => {
       setSettings(state.settings);
+      setVoiceCalib(speechService.getVoiceCalibrationSummary('en-US'));
     });
     const unsubscribeSfx = subscribeSfxSettings((nextSfx) => {
       setSfxSettings(nextSfx);
@@ -137,8 +139,8 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-hidden animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 w-full max-w-lg shadow-2xl space-y-4 max-h-[90dvh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop overflow-hidden animate-in fade-in duration-200">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-5 w-full max-w-lg shadow-2xl space-y-4 wl-modal-panel flex flex-col overflow-hidden">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3 shrink-0">
@@ -285,8 +287,28 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
                 className="w-full h-2 bg-slate-200 dark:bg-slate-700 rounded-lg appearance-none cursor-pointer accent-amber-500"
               />
               <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
-                AI 롤플레이, 단어/문장 카드, 루틴, 쉐도잉 등 모든 지시봉 이동에 일괄 적용됩니다.
+                AI 롤플레이, 단어/문장 카드, 루틴, 쉐도잉 등 모든 지시봉 이동에 일괄 적용됩니다. 재생 중 조절해도 음성이 끊기지 않고 지시봉 속도만 즉시 맞춥니다.
               </p>
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[10px]">
+                <span className="text-slate-700 dark:text-slate-200 font-bold">
+                  🎯 현재 음성 자동 동기화:{' '}
+                  <span className="font-mono text-amber-700 dark:text-amber-300 font-black">
+                    {voiceCalib.samples > 0
+                      ? `${voiceCalib.tempoFactor.toFixed(2)}x (${voiceCalib.samples}문장 학습됨)`
+                      : '음절·휴지 자동 예측 (첫 문장 재생 시 학습)'}
+                  </span>
+                </span>
+                {voiceCalib.samples > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => speechService.resetVoiceCalibration()}
+                    className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-rose-500 font-bold shrink-0 cursor-pointer"
+                    title="학습된 음성 속도 보정값 초기화"
+                  >
+                    초기화
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -299,6 +321,17 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
                 quoteWrap
                 compact
                 className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100"
+                onWordClick={(charIdx) => {
+                  setIsTestingSpeech(true);
+                  speechService.speakWithCallbacks(TEST_ENGLISH_SENTENCE, {
+                    sourceId: 'audio-settings-test',
+                    startFromChar: charIdx,
+                    rate: settings.speed,
+                    batonSpeedMultiplier: settings.batonPace ?? 1.0,
+                    onEnd: () => setIsTestingSpeech(false),
+                    onError: () => setIsTestingSpeech(false),
+                  });
+                }}
               />
             </div>
             <button

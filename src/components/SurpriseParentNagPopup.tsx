@@ -21,6 +21,7 @@ import { UserProfile, NagTonePreset, NagLanguageMode } from '../types';
 import { DEFAULT_MOM_PHOTO, DEFAULT_DAD_PHOTO } from '../utils/parentPhotoUtils';
 import { toneBgmSynthEngine } from '../utils/toneBgmSynthEngine';
 import { safeJsonParse, sanitizeDeepObject } from '../services/deviceStorageService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 export type SurpriseNagType = 'low_achievement' | 'high_achievement' | 'study_start' | 'study_complete' | 'study_delay' | 'continuous_study_break';
 
@@ -665,6 +666,7 @@ export const SurpriseParentNagPopup: React.FC<SurpriseParentNagPopupProps> = ({
     } else if (mode === 'en') {
       setActiveSpeakingLang('en');
       speechService.speakWithCallbacks(currentSpeechTextEn, {
+        sourceId: 'parent-nag-en',
         lang: 'en-US',
         pitch: currentVoiceEn.pitch,
         rate: currentVoiceEn.rate,
@@ -681,6 +683,7 @@ export const SurpriseParentNagPopup: React.FC<SurpriseParentNagPopupProps> = ({
       // Bilingual mode: English first, then Korean
       setActiveSpeakingLang('en');
       speechService.speakWithCallbacks(currentSpeechTextEn, {
+        sourceId: 'parent-nag-en',
         lang: 'en-US',
         pitch: currentVoiceEn.pitch,
         rate: currentVoiceEn.rate,
@@ -828,7 +831,7 @@ export const SurpriseParentNagPopup: React.FC<SurpriseParentNagPopupProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[99999] w-screen h-screen bg-slate-950 flex items-center justify-center select-none overflow-hidden cursor-pointer"
+      className="fixed inset-0 z-[99999] w-full h-[var(--wl-vvh,100dvh)] pt-[var(--wl-safe-top)] pb-[var(--wl-safe-bottom)] pl-[var(--wl-safe-left)] pr-[var(--wl-safe-right)] bg-slate-950 flex items-center justify-center select-none overflow-hidden cursor-pointer"
       onClick={handleDismiss}
       title="화면을 터치하면 닫힙니다"
     >
@@ -862,7 +865,7 @@ export const SurpriseParentNagPopup: React.FC<SurpriseParentNagPopupProps> = ({
       </div>
 
       {/* 2. FULLSCREEN PARENT PHOTO with Lively Comic Animations */}
-      <div className="relative w-full h-full max-w-4xl max-h-[90dvh] flex items-center justify-center p-2 sm:p-6 pointer-events-none">
+      <div className="relative w-full h-full max-w-4xl max-h-full flex items-center justify-center p-2 sm:p-6 pointer-events-none">
         
         {/* Animated Photo Container */}
         <div
@@ -1024,7 +1027,13 @@ export const SurpriseParentNagPopup: React.FC<SurpriseParentNagPopupProps> = ({
                         <span className="text-[9px] text-amber-200/70 font-mono">en-US Native</span>
                       </div>
                       <p className="text-xs sm:text-sm md:text-base font-black text-amber-100 leading-snug tracking-tight">
-                        "{currentSpeechTextEn}"
+                        <BatonTrackedText
+                          text={currentSpeechTextEn}
+                          sourceIds={['parent-nag-en']}
+                          quoteWrap
+                          compact
+                          surface="dark"
+                        />
                       </p>
                     </div>
 
@@ -1066,7 +1075,13 @@ export const SurpriseParentNagPopup: React.FC<SurpriseParentNagPopupProps> = ({
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm md:text-base font-black text-amber-100 leading-snug">
-                        "{currentSpeechTextEn}"
+                        <BatonTrackedText
+                          text={currentSpeechTextEn}
+                          sourceIds={['parent-nag-en']}
+                          quoteWrap
+                          compact
+                          surface="dark"
+                        />
                       </p>
                     </div>
                     <div className="px-2 pt-0.5">

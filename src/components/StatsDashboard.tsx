@@ -20,6 +20,7 @@ import {
 } from '../services/studentGamificationService';
 import { getDailySrsSummary, formatNextReviewLabel } from '../services/srsEngineService';
 import { speechService } from '../services/speechService';
+import { BatonTrackedText } from './BatonTrackedText';
 import { getCleanKoreanMeaning } from '../utils/meaningUtils';
 import { LazyLoadingFallback } from './LazyLoadingFallback';
 
@@ -457,7 +458,12 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline gap-2">
                           <span className="font-display text-sm font-bold text-slate-900 dark:text-white">
-                            {item.word}
+                            <BatonTrackedText
+                              text={item.word}
+                              sourceIds={[`stats-weak-${item.id}`]}
+                              compact
+                              singleLine
+                            />
                           </span>
                           <span className="font-mono-tabular text-[11px] text-slate-400">
                             {formatNextReviewLabel(item)}
@@ -471,7 +477,11 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
-                          onClick={() => speechService.speakOnce(item.word)}
+                          onClick={() =>
+                            speechService.speakOnce(item.word, 'en-US', undefined, {
+                              sourceId: `stats-weak-${item.id}`,
+                            })
+                          }
                           aria-label={`${item.word} 듣기`}
                           className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer"
                         >

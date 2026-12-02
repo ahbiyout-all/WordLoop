@@ -330,14 +330,25 @@ class WordLoopAudioEngineService {
    */
   public playTargetPhrase(targetText: string, onEnded?: () => void): void {
     this.stopAllAudio();
-    speechService.speakOnce(targetText, 'en-US');
-
-    // Estimate duration for onEnded callback
-    const estimatedMs = Math.max(1200, Math.min(5000, targetText.split(' ').length * 520));
-    this.sequentialTimer = setTimeout(() => {
-      this.sequentialTimer = null;
+    let finished = false;
+    const finishOnce = () => {
+      if (finished) return;
+      finished = true;
+      if (this.sequentialTimer) {
+        clearTimeout(this.sequentialTimer);
+        this.sequentialTimer = null;
+      }
       onEnded?.();
-    }, estimatedMs);
+    };
+
+    const safetyTimeoutMs = Math.max(4000, Math.min(20000, targetText.split(/\s+/).length * 1400));
+    this.sequentialTimer = setTimeout(finishOnce, safetyTimeoutMs);
+
+    speechService.speakOnce(targetText, 'en-US', undefined, {
+      sourceId: `audio-engine-target-${targetText}`,
+      onEnd: finishOnce,
+      onError: finishOnce,
+    });
   }
 
   /**
@@ -350,22 +361,40 @@ class WordLoopAudioEngineService {
     onStepChange?: (step: 'native' | 'pause' | 'user' | 'idle') => void
   ): () => void {
     this.stopAllAudio();
+    let cancelled = false;
+    let nativeFinished = false;
 
-    onStepChange?.('native');
-    speechService.speakOnce(targetText, 'en-US');
-
-    const estimatedMs = Math.max(1200, Math.min(4500, targetText.split(' ').length * 520));
-    this.sequentialTimer = setTimeout(() => {
+    const proceedToUser = () => {
+      if (cancelled || nativeFinished) return;
+      nativeFinished = true;
+      if (this.sequentialTimer) {
+        clearTimeout(this.sequentialTimer);
+        this.sequentialTimer = null;
+      }
       onStepChange?.('pause');
       this.sequentialTimer = setTimeout(() => {
+        if (cancelled) return;
         onStepChange?.('user');
         this.playUserAudio(snapshot, () => {
-          onStepChange?.('idle');
+          if (!cancelled) {
+            onStepChange?.('idle');
+          }
         });
       }, 350);
-    }, estimatedMs);
+    };
+
+    onStepChange?.('native');
+    const safetyTimeoutMs = Math.max(4000, Math.min(20000, targetText.split(/\s+/).length * 1400));
+    this.sequentialTimer = setTimeout(proceedToUser, safetyTimeoutMs);
+
+    speechService.speakOnce(targetText, 'en-US', undefined, {
+      sourceId: `audio-engine-target-${targetText}`,
+      onEnd: proceedToUser,
+      onError: proceedToUser,
+    });
 
     return () => {
+      cancelled = true;
       this.stopAllAudio();
       onStepChange?.('idle');
     };

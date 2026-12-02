@@ -315,8 +315,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
   const hasCustomKey = Boolean(getUserGeminiKey().trim());
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 w-full max-w-3xl shadow-2xl space-y-4 my-auto max-h-[92dvh] overflow-y-auto animate-in fade-in zoom-in duration-150">
+    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-6 w-full max-w-3xl shadow-2xl space-y-4 wl-modal-panel overflow-y-auto custom-scrollbar animate-in fade-in zoom-in duration-150">
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
           <div className="flex items-center gap-3 min-w-0">

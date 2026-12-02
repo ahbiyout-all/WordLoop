@@ -25,6 +25,7 @@ import {
   ZpdLevel,
 } from '../services/cognitiveGameEngine';
 import { GameScaffoldingBar } from './GameScaffoldingBar';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface ScaffoldedContextGameProps {
   words: VocabItem[];
@@ -263,19 +264,49 @@ export const ScaffoldedContextGame: React.FC<ScaffoldedContextGameProps> = ({
                 <span>빈칸 문맥 추론 ({currentItem.partOfSpeech || '어휘'})</span>
               </span>
               {isRevealed && (
-                <button
-                  type="button"
-                  onClick={() => speechService.playItem(currentItem.id, currentItem.word, undefined, 1)}
-                  className="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  <span>단어 발음</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => speechService.playItem(currentItem.id, currentItem.word, undefined, 1)}
+                    className="px-2.5 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>단어 발음</span>
+                  </button>
+                  {currentItem.sentence && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                          sourceId: `context-sentence-${currentItem.id}`,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>문장 듣기</span>
+                    </button>
+                  )}
+                </div>
               )}
             </div>
 
             <p className="text-base sm:text-xl font-bold text-slate-900 dark:text-white leading-relaxed">
-              {isRevealed && currentItem.sentence ? currentItem.sentence : maskedPrompt}
+              {isRevealed && currentItem.sentence ? (
+                <BatonTrackedText
+                  text={currentItem.sentence}
+                  sourceIds={[`context-sentence-${currentItem.id}`]}
+                  compact
+                  onWordClick={(charIdx) =>
+                    speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                      sourceId: `context-sentence-${currentItem.id}`,
+                      startFromChar: charIdx,
+                    })
+                  }
+                />
+              ) : (
+                maskedPrompt
+              )}
             </p>
 
             {currentItem.sentenceMeaning && (isRevealed || hintTier >= 1) && (

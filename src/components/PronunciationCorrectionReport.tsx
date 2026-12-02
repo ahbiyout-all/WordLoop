@@ -22,6 +22,7 @@ import {
   AiPronunciationAuthError,
   requestAiPronunciationReport,
 } from '../services/pronunciationReportService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 export interface PronunciationCorrectionReportProps {
   localReport: ReportData | null;
@@ -409,12 +410,15 @@ export const PronunciationCorrectionReport: React.FC<PronunciationCorrectionRepo
     if (pairTimerRef.current) clearTimeout(pairTimerRef.current);
     speechService.stop();
     speechService.speakWithCallbacks(wordA, {
+      sourceId: `report-group-${wordA}`,
       rate: 0.8,
       lang: 'en-US',
       onEnd: () => {
         if (wordB && wordB.toLowerCase() !== wordA.toLowerCase()) {
           pairTimerRef.current = setTimeout(() => {
-            speechService.speakOnce(wordB, 'en-US', 0.8);
+            speechService.speakOnce(wordB, 'en-US', 0.8, {
+              sourceId: `report-group-${wordB}`,
+            });
           }, 420);
         }
       },
@@ -560,11 +564,20 @@ export const PronunciationCorrectionReport: React.FC<PronunciationCorrectionRepo
             >
               <div className="flex items-center justify-between gap-2 px-0.5">
                 <span className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                  {group.word}
+                  <BatonTrackedText
+                    text={group.word}
+                    sourceIds={[`report-group-${group.word}`]}
+                    compact
+                    singleLine
+                  />
                 </span>
                 <button
                   type="button"
-                  onClick={() => speechService.speakOnce(group.word, 'en-US', 0.85)}
+                  onClick={() =>
+                    speechService.speakOnce(group.word, 'en-US', 0.85, {
+                      sourceId: `report-group-${group.word}`,
+                    })
+                  }
                   className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                   title={`${group.word} 원어민 발음 듣기`}
                 >
@@ -649,7 +662,16 @@ export const PronunciationCorrectionReport: React.FC<PronunciationCorrectionRepo
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono font-black text-sm text-slate-900 dark:text-white">
-                    {selectedPhoneme.word} · [{selectedPhoneme.grapheme}]
+                    <BatonTrackedText
+                      text={selectedPhoneme.word}
+                      sourceIds={[
+                        `report-selected-${selectedPhoneme.id}`,
+                        `report-group-${selectedPhoneme.word}`,
+                      ]}
+                      compact
+                      singleLine
+                    />{' '}
+                    · [{selectedPhoneme.grapheme}]
                   </span>
                   <span className="font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">
                     목표 {selectedPhoneme.expectedIpa}
@@ -722,7 +744,11 @@ export const PronunciationCorrectionReport: React.FC<PronunciationCorrectionRepo
             <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
               <button
                 type="button"
-                onClick={() => speechService.speakOnce(selectedPhoneme.word, 'en-US', 0.8)}
+                onClick={() =>
+                  speechService.speakOnce(selectedPhoneme.word, 'en-US', 0.8, {
+                    sourceId: `report-selected-${selectedPhoneme.id}`,
+                  })
+                }
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-bold hover:opacity-90 transition-opacity cursor-pointer"
               >
                 <Volume2 className="w-3.5 h-3.5" />

@@ -629,7 +629,9 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
     if (e) e.stopPropagation();
     if (currentItem) {
       if (mode === 'speech_recall') {
-        speechService.speakOnce(currentItem.word, 'en-US');
+        speechService.speakOnce(currentItem.word, 'en-US', undefined, {
+          sourceId: `quiz-word-${currentItem.id}`,
+        });
       } else {
         speechService.playItem(currentItem.id, currentItem.word, currentItem.meaning, 1);
       }
@@ -980,7 +982,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
       {/* 2. Full-screen Modal View when a mode is active (Unified compact header + 100dvh layout) */}
       {selectedQuizMode !== null && (
-    <div className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col h-[100dvh] max-h-[100dvh] select-none animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 overflow-hidden flex flex-col wl-fullscreen-safe select-none animate-in fade-in zoom-in-95 duration-200">
       {/* Unified Compact Top Header Bar */}
       <header className="shrink-0 max-w-5xl w-full mx-auto pb-1.5 sm:pb-2 mb-1 border-b border-slate-200 dark:border-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
@@ -1318,7 +1320,15 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
                 {!isFlipped ? (
                   <div>
-                    <h2 className="text-2xl sm:text-3xl font-black mb-1">{currentItem.word}</h2>
+                    <h2 className="text-2xl sm:text-3xl font-black mb-1">
+                      <BatonTrackedText
+                        text={currentItem.word}
+                        sourceIds={[currentItem.id, `quiz-word-${currentItem.id}`]}
+                        compact
+                        singleLine
+                        surface={isFlipped ? 'dark' : 'auto'}
+                      />
+                    </h2>
                     <p className="text-xs font-mono text-slate-400 mb-2">{currentItem.ipa}</p>
                     <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500">
                       💡 탭하여 뜻 확인
@@ -1412,11 +1422,42 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
             <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-3">
               {/* Cloze Sentence Box */}
               <div className="p-4 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/60 text-center space-y-2">
-                <span className="text-[11px] font-extrabold text-purple-600 dark:text-purple-400 uppercase tracking-wider block">
-                  📝 문맥에 들어갈 알맞은 단어를 선택하세요
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-purple-600 dark:text-purple-400 uppercase tracking-wider">
+                    📝 문맥에 들어갈 알맞은 단어를 선택하세요
+                  </span>
+                  {isAnswered && currentItem.sentence && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                          sourceId: `quiz-cloze-${currentItem.id}`,
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>완성 문장 듣기</span>
+                    </button>
+                  )}
+                </div>
                 <p className="text-base sm:text-lg font-serif font-bold text-slate-900 dark:text-slate-100 leading-relaxed">
-                  "{getClozeSentence(currentItem).sentence}"
+                  {isAnswered && currentItem.sentence ? (
+                    <BatonTrackedText
+                      text={currentItem.sentence}
+                      sourceIds={[`quiz-cloze-${currentItem.id}`]}
+                      quoteWrap
+                      compact
+                      onWordClick={(charIdx) =>
+                        speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                          sourceId: `quiz-cloze-${currentItem.id}`,
+                          startFromChar: charIdx,
+                        })
+                      }
+                    />
+                  ) : (
+                    `"${getClozeSentence(currentItem).sentence}"`
+                  )}
                 </p>
 
                 {/* Optional Hint Toggle */}
@@ -1649,7 +1690,28 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                 {quizStructure === 'en_ko' && (
                   <div className="space-y-2">
                     <span className="text-xs text-slate-400 font-bold block">제시된 영단어</span>
-                    <h2 className="text-4xl font-black text-slate-900 dark:text-white font-mono">{currentItem.word}</h2>
+                    <div className="flex items-center justify-center gap-2">
+                      <h2 className="text-4xl font-black text-slate-900 dark:text-white font-mono">
+                        <BatonTrackedText
+                          text={currentItem.word}
+                          sourceIds={[currentItem.id, `quiz-speed-word-${currentItem.id}`]}
+                          compact
+                          singleLine
+                        />
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          speechService.speakOnce(currentItem.word, 'en-US', undefined, {
+                            sourceId: `quiz-speed-word-${currentItem.id}`,
+                          })
+                        }
+                        className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 cursor-pointer"
+                        title="발음 듣기"
+                      >
+                        <Volume2 className="w-4 h-4" />
+                      </button>
+                    </div>
                     <div className="pt-3">
                       <span className="text-xs text-slate-400 font-bold block mb-1">아래 제시된 한국어 뜻이 일치하나요?</span>
                       <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 p-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 inline-block px-6">
@@ -2090,7 +2152,15 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
 
                 {!isFlipped ? (
                   <div>
-                    <h2 className="text-3xl font-extrabold tracking-tight mb-2">{currentItem.word}</h2>
+                    <h2 className="text-3xl font-extrabold tracking-tight mb-2">
+                      <BatonTrackedText
+                        text={currentItem.word}
+                        sourceIds={[currentItem.id, `quiz-word-${currentItem.id}`]}
+                        compact
+                        singleLine
+                        surface={isFlipped ? 'dark' : 'auto'}
+                      />
+                    </h2>
                     {currentItem.ipa && (
                       <p className="text-sm font-mono text-slate-400 mb-2">{currentItem.ipa}</p>
                     )}
@@ -2249,11 +2319,36 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
               </div>
 
               <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl text-center space-y-4">
-                <div>
+                <div className="relative">
+                  {(quizStructure === 'en_ko' || (isAnswered && currentItem.sentence)) && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (quizStructure === 'en_en' && isAnswered && currentItem.sentence) {
+                          speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                            sourceId: `quiz-sentence-${currentItem.id}`,
+                          });
+                        } else {
+                          handlePlayAudio(e);
+                        }
+                      }}
+                      className="absolute right-0 top-0 p-2 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:scale-105 transition-transform cursor-pointer"
+                      title="발음 듣기"
+                    >
+                      <Volume2 className="w-5 h-5" />
+                    </button>
+                  )}
                   {quizStructure === 'en_ko' && (
                     <>
                       <span className="text-xs font-bold text-indigo-500 uppercase tracking-wider">다음 영어 단어의 알맞은 한국어 뜻은?</span>
-                      <h3 className="text-3xl font-black text-slate-900 dark:text-white mt-1.5">{currentItem.word}</h3>
+                      <h3 className="text-3xl font-black text-slate-900 dark:text-white mt-1.5">
+                        <BatonTrackedText
+                          text={currentItem.word}
+                          sourceIds={[currentItem.id, `quiz-word-${currentItem.id}`]}
+                          compact
+                        />
+                      </h3>
                       {currentItem.ipa && <p className="text-xs font-mono text-slate-400 mt-1">{currentItem.ipa}</p>}
                     </>
                   )}
@@ -2272,7 +2367,22 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                     <>
                       <span className="text-xs font-bold text-indigo-500 uppercase tracking-wider">다음 예문의 빈칸 [ ❓ ]에 들어갈 단어는?</span>
                       <h3 className="text-lg font-extrabold text-slate-800 dark:text-indigo-100 mt-3 px-2 leading-relaxed italic">
-                        "{getClozeSentence(currentItem).sentence}"
+                        {isAnswered && currentItem.sentence ? (
+                          <BatonTrackedText
+                            text={currentItem.sentence}
+                            sourceIds={[`quiz-sentence-${currentItem.id}`]}
+                            quoteWrap
+                            compact
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                sourceId: `quiz-sentence-${currentItem.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        ) : (
+                          `"${getClozeSentence(currentItem).sentence}"`
+                        )}
                       </h3>
                       {currentItem.sentenceMeaning && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 px-4">
@@ -2493,7 +2603,12 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                         다음 취약 단어의 올바른 한국어 뜻은?
                       </span>
                       <h3 className="text-3xl font-black text-slate-900 dark:text-white mt-1.5">
-                        {currentItem.word}
+                        <BatonTrackedText
+                          text={currentItem.word}
+                          sourceIds={[currentItem.id, `quiz-word-${currentItem.id}`]}
+                          compact
+                          singleLine
+                        />
                       </h3>
                       {currentItem.ipa && (
                         <p className="text-xs font-mono text-slate-400 mt-1">{currentItem.ipa}</p>
@@ -2523,7 +2638,22 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                         다음 예문의 빈칸 [ ❓ ]에 들어갈 단어는?
                       </span>
                       <h3 className="text-lg font-extrabold text-slate-800 dark:text-rose-100 mt-3 px-2 leading-relaxed italic">
-                        "{getClozeSentence(currentItem).sentence}"
+                        {isAnswered && currentItem.sentence ? (
+                          <BatonTrackedText
+                            text={currentItem.sentence}
+                            sourceIds={[`quiz-sentence-${currentItem.id}`]}
+                            quoteWrap
+                            compact
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                sourceId: `quiz-sentence-${currentItem.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        ) : (
+                          `"${getClozeSentence(currentItem).sentence}"`
+                        )}
                       </h3>
                       {currentItem.sentenceMeaning && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 px-4">
@@ -2595,18 +2725,48 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
                           <p><strong>단어:</strong> {currentItem.word} <span className="font-mono text-slate-400">({currentItem.ipa})</span></p>
                           <p><strong>뜻:</strong> {currentItem.meaning}</p>
                           {currentItem.sentence && (
-                            <p className="italic text-slate-500">"{currentItem.sentence}" ({currentItem.sentenceMeaning})</p>
+                            <p className="italic text-slate-500">
+                              <BatonTrackedText
+                                text={currentItem.sentence}
+                                sourceIds={[`quiz-sentence-${currentItem.id}`]}
+                                quoteWrap
+                                compact
+                                onWordClick={(charIdx) =>
+                                  speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                    sourceId: `quiz-sentence-${currentItem.id}`,
+                                    startFromChar: charIdx,
+                                  })
+                                }
+                              />{' '}
+                              ({currentItem.sentenceMeaning})
+                            </p>
                           )}
                         </div>
-                        <div className="pt-1 flex items-center justify-between">
+                        <div className="pt-1 flex items-center justify-between gap-2">
                           <span className="text-[10px] text-slate-400">💡 이 단어는 취약 어휘(0단계)로 유지되어 다시 출제됩니다.</span>
-                          <button
-                            onClick={handlePlayAudio}
-                            className="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-[10px] flex items-center gap-1"
-                          >
-                            <Volume2 className="w-3 h-3" />
-                            <span>발음 듣기</span>
-                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {currentItem.sentence && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  speechService.speakOnce(currentItem.sentence, 'en-US', undefined, {
+                                    sourceId: `quiz-sentence-${currentItem.id}`,
+                                  })
+                                }
+                                className="px-2 py-1 rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                              >
+                                <Volume2 className="w-3 h-3" />
+                                <span>예문 듣기</span>
+                              </button>
+                            )}
+                            <button
+                              onClick={handlePlayAudio}
+                              className="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-600 dark:text-rose-400 font-bold text-[10px] flex items-center gap-1 cursor-pointer"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>단어 듣기</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}

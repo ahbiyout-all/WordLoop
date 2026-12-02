@@ -1,16 +1,21 @@
-# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.15.0)
+# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.19.0)
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
 - **📦 GitHub Releases:** [https://github.com/ahbiyout-all/WordLoop/releases](https://github.com/ahbiyout-all/WordLoop/releases)
 
 ## 📌 프로젝트 개요
-**WordLoop**는 **TodayHub 3분 집중 루틴**, **학습 연동 5단계 진화 펫 키우기**, **SM-2 간격 반복(SRS) 알고리즘**, **학습과학 기반 16종 인지게임 엔진(JOL 캘리브레이션·ZPD 적응형·3단계 비계 힌트)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **3계층 로컬 파일 시스템·IndexedDB 자동 동기화 엔진**, 그리고 **오프라인 오디오 루프**를 결합한 1인 전용 온디바이스 영단어·문장 학습 웹앱입니다.
+**WordLoop**는 **4단계 인터랙티브 첫 사용자 가이드**, **TodayHub 3분 집중 루틴**, **학습 연동 5단계 진화 펫 키우기**, **SM-2 간격 반복(SRS) 알고리즘**, **학습과학 기반 16종 인지게임 엔진(JOL 캘리브레이션·ZPD 적응형·3단계 비계 힌트)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **3계층 로컬 파일 시스템·IndexedDB 자동 동기화 엔진**, 그리고 **오프라인 오디오 루프**를 결합한 1인 전용 온디바이스 영단어·문장 학습 웹앱입니다.
 
 ---
 
-## 🔥 핵심 기능 (v4.15.0 기준)
-1. **TodayHub & 3단계 집중 루틴 (`TodayHub.tsx`, `FocusRoutinePlayer.tsx`)**
+## 🔥 핵심 기능 (v4.19.0 기준)
+1. **모바일 화면 자동 인식 스케일링 & 상단 핀홀·하단 바 안전 영역 (`deviceViewportService.ts`, `index.css`, `Navbar.tsx`, `AudioPlayerBar.tsx`)**
+   - `visualViewport`·`env(safe-area-inset-*)` 프로브로 스마트폰·태블릿·PC 해상도와 소프트 키보드·Android APK WebView까지 자동 인식해 전체 화면·모달·글자 크기(`--wl-font-scale`)를 맞춤 조정합니다.
+   - 상단 카메라 핀홀(노치)과 모바일 하단 4탭 바·오디오 플레이어 바 위로 모든 모달·시트·전체화면 퀴즈/게임이 겹치지 않도록 안전 여백을 자동 보장합니다.
+
+2. **첫 사용자 4단계 인터랙티브 가이드 & TodayHub 3분 집중 루틴 (`FirstUserGuideModal.tsx`, `TodayHub.tsx`, `FocusRoutinePlayer.tsx`)**
+   - 첫 실행 시 이름·아바타·일일 목표 빠른 설정, 실시간 속도 연동 지시봉 체험, 핵심 4개 모드 탐색, 펫·온디바이스 저장 안내를 단계별로 제공하며 상단 `?` 버튼으로 언제든 다시 열 수 있습니다.
    - 초심자도 고민 없이 시작할 수 있는 단일 CTA(`오늘의 3분 루틴 시작`)와 오늘 복습 우선순위 5단어 제공
    - `듣고 뜻 확인 → 4지선다 회상 → 발음/SM-2 난이도 평가` 집중 학습 파이프라인 및 세션 큐 스냅샷 보호
 
@@ -49,9 +54,9 @@
    - 싱글톤 `AudioContext` 기반 100% 오프라인 레트로 아케이드 28종 SFX 합성 (퀴즈·카드·음성·게임·UI 5개 영역)
    - 통합 ON/OFF, 마스터 볼륨(0%~100%), 영역별 개별 음소거·테스트 미리듣기 및 기존 레벨업·펫·인지게임 사운드 통합
 
-10. **전 영역 말하기 속도 연동 단어 지시봉 (`BatonTrackedText.tsx`, `speechBatonUtils.ts`, `speechService.ts`, `AIRoleplayView.tsx`)**
-    - AI 롤플레잉뿐 아니라 단어/문장 카드(`VocabCard`/`SentenceCard`), 하단 플레이어 바(`AudioPlayerBar`), 3분 루틴(`FocusRoutinePlayer`), 발음/파형(`PronunciationModal`·`InlinePronunciationWaveform`·`ShadowAudioRecorder`), 쉐도잉·문장 게임(`ShadowingQuizView`·`SentenceListeningFillGame` 빈칸 보호 포함), 펫 대화, 퀴즈/빠른 복습 전반에 지시봉 추적을 적용
-    - 말하기 속도(`0.5x~1.5x`)에 비례한 비선형 단어 이동 속도·애니메이션 자동 가감속, 글로벌 지시봉 미세 보정(`0.7x~1.3x`) 및 단어 클릭·속도 변경 즉시 이어 말하기 지원
+10. **전 영역 말하기 속도 연동 단어 지시봉 & 자동 음성 동기화 (`BatonTrackedText.tsx`, `speechBatonUtils.ts`, `speechService.ts`, `AIRoleplayView.tsx`)**
+    - AI 롤플레잉·단어/문장 카드·미니/전체 오디오 바·3분 루틴·오픈 사전·커리큘럼·일일 퀘스트·통계 약점·잔소리 팝업·발음 교정/녹음 비교·전 퀴즈·16종 인지/퍼즐 게임 전반에 100% 적용
+    - 영어 음절·문장부호 프로소디 모델, **음성 엔진별 실측 기반 자동 속도 학습 캘리브레이션(EMA)**, `performance.now()` 무드리프트 스케줄러, 40ms 음향 가중치 폴백 추적, 재생 중 무중단 지시봉 미세 보정(`0.7x~1.3x`) 및 단어 클릭 이어 듣기 지원
 
 11. **확인 후 자동 셀프 교체 업데이트 (`githubUpdateService.ts`, `UpdateNotificationBanner.tsx`, `electron/main.cjs`)**
     - 라이브 서버(`/api/health`, `no-store`)·GitHub Releases·Service Worker 다중 감지 후 상단 배너로 사전 알림 (`[나중에]` 미루기 지원)

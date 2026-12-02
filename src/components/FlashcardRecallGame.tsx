@@ -26,6 +26,7 @@ import {
   ZpdLevel,
 } from '../services/cognitiveGameEngine';
 import { GameScaffoldingBar } from './GameScaffoldingBar';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface FlashcardRecallGameProps {
   words: VocabItem[];
@@ -420,11 +421,28 @@ export const FlashcardRecallGame: React.FC<FlashcardRecallGameProps> = ({
 
               <div className="space-y-1 my-1">
                 <h2 className="text-2xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-                  {qaMode === 'ko_to_en'
-                    ? getCleanKoreanMeaning(currentItem)
-                    : qaMode === 'en_def_to_en'
-                    ? getEnglishDefinition(currentItem)
-                    : currentItem.word}
+                  {qaMode === 'ko_to_en' ? (
+                    getCleanKoreanMeaning(currentItem)
+                  ) : qaMode === 'en_def_to_en' ? (
+                    <BatonTrackedText
+                      text={getEnglishDefinition(currentItem)}
+                      sourceIds={[`flash-recall-def-${currentItem.id}`]}
+                      compact
+                      onWordClick={(charIdx) =>
+                        speechService.speakOnce(getEnglishDefinition(currentItem), 'en-US', undefined, {
+                          sourceId: `flash-recall-def-${currentItem.id}`,
+                          startFromChar: charIdx,
+                        })
+                      }
+                    />
+                  ) : (
+                    <BatonTrackedText
+                      text={currentItem.word}
+                      sourceIds={[currentItem.id]}
+                      compact
+                      singleLine
+                    />
+                  )}
                 </h2>
                 {qaMode === 'en_to_ko' && currentItem.ipa && (
                   <p className="text-xs sm:text-sm font-mono text-slate-400 dark:text-slate-500">
@@ -433,14 +451,30 @@ export const FlashcardRecallGame: React.FC<FlashcardRecallGameProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() => speechService.playItem(currentItem.id, currentItem.word, undefined, 1)}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-              >
-                <Volume2 className="w-4 h-4" />
-                <span>발음 듣기 (S)</span>
-              </button>
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => speechService.playItem(currentItem.id, currentItem.word, undefined, 1)}
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-600 dark:text-indigo-400 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" />
+                  <span>발음 듣기 (S)</span>
+                </button>
+                {qaMode === 'en_def_to_en' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speechService.speakOnce(getEnglishDefinition(currentItem), 'en-US', undefined, {
+                        sourceId: `flash-recall-def-${currentItem.id}`,
+                      })
+                    }
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Volume2 className="w-4 h-4" />
+                    <span>영영 풀이 듣기</span>
+                  </button>
+                )}
+              </div>
 
               {levelUpAnimation && (
                 <div className="px-3 py-1 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center gap-1.5">
@@ -601,7 +635,14 @@ export const FlashcardRecallGame: React.FC<FlashcardRecallGameProps> = ({
                     <Volume2 className="w-3.5 h-3.5" />
                   </button>
                   <div className="min-w-0">
-                    <span className="font-bold text-slate-900 dark:text-white mr-1.5">{item.item.word}</span>
+                    <span className="font-bold text-slate-900 dark:text-white mr-1.5">
+                      <BatonTrackedText
+                        text={item.item.word}
+                        sourceIds={[item.item.id]}
+                        compact
+                        singleLine
+                      />
+                    </span>
                     <span className="text-slate-500 dark:text-slate-400 text-[11px] truncate">
                       {getCleanKoreanMeaning(item.item)}
                     </span>

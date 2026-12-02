@@ -333,7 +333,7 @@ export const ComboStreakDisplay: React.FC<ComboStreakDisplayProps> = ({
   if (variant === 'floating') {
     return (
       <div
-        className={`fixed top-16 right-4 z-40 pointer-events-none transition-all duration-300 ${
+        className={`fixed top-[calc(3.75rem+var(--wl-safe-top))] right-[calc(1rem+var(--wl-safe-right))] z-40 pointer-events-none transition-all duration-300 ${
           isBumped ? 'scale-110 opacity-100' : 'scale-100 opacity-90'
         } ${className}`}
       >

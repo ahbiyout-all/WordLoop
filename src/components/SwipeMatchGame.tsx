@@ -28,6 +28,7 @@ import {
   selectZpdDistractors,
 } from '../services/cognitiveGameEngine';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface SwipeMatchGameProps {
   words: VocabItem[];
@@ -518,7 +519,18 @@ export const SwipeMatchGame: React.FC<SwipeMatchGameProps> = ({
               {/* Word/Definition Prompt Display */}
               <div className="text-center space-y-0.5 my-auto px-1">
                 <h2 className="text-xl sm:text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-wide">
-                  {currentCard.promptText}
+                  {activeQAMode === 'ko_to_en' ? (
+                    currentCard.promptText
+                  ) : (
+                    <BatonTrackedText
+                      text={currentCard.promptText}
+                      sourceIds={[
+                        `swipe-word-${currentCard.vocab.id}`,
+                        `swipe-card-${currentCard.vocab.id}`,
+                      ]}
+                      compact
+                    />
+                  )}
                 </h2>
                 {currentCard.promptSubtext && (
                   <p className="text-[11px] text-slate-400 font-mono">{currentCard.promptSubtext}</p>

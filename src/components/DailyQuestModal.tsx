@@ -35,6 +35,7 @@ import {
 } from '../services/habitQuestService';
 import { simulate24hInactivity } from '../services/inactivityQuizService';
 import { speechService } from '../services/speechService';
+import { BatonTrackedText } from './BatonTrackedText';
 import { rewardPetStudyAction } from '../services/petCompanionService';
 
 interface DailyQuestModalProps {
@@ -155,8 +156,8 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const handleSpeak = (text: string) => {
-    speechService.speakOnce(text);
+  const handleSpeak = (text: string, sourceId?: string) => {
+    speechService.speakOnce(text, 'en-US', undefined, sourceId ? { sourceId } : undefined);
   };
 
   const handleTriggerPronunciation = (word: string) => {
@@ -171,8 +172,8 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-hidden animate-in fade-in duration-150">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-xl shadow-2xl flex flex-col max-h-[90dvh] sm:max-h-[88vh] relative overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop overflow-hidden animate-in fade-in duration-150">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl w-full max-w-xl shadow-2xl flex flex-col wl-modal-panel relative overflow-hidden">
         
         {/* Toast alert */}
         {toastMsg && (
@@ -273,11 +274,16 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
                     </div>
                     <div className="flex items-center gap-2">
                       <h4 className="font-mono text-base sm:text-lg font-black text-slate-900 dark:text-white">
-                        {todayWord.word}
+                        <BatonTrackedText
+                          text={todayWord.word}
+                          sourceIds={[`daily-quest-word-${todayWord.id}`]}
+                          compact
+                          singleLine
+                        />
                       </h4>
                       <button
-                        onClick={() => handleSpeak(todayWord.word)}
-                        className="p-1 rounded-lg hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors"
+                        onClick={() => handleSpeak(todayWord.word, `daily-quest-word-${todayWord.id}`)}
+                        className="p-1 rounded-lg hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer"
                         title="발음 듣기"
                       >
                         <Volume2 className="w-4 h-4" />
@@ -286,6 +292,32 @@ export const DailyQuestModal: React.FC<DailyQuestModalProps> = ({
                     <p className="text-xs font-extrabold text-emerald-600 dark:text-emerald-400">
                       {todayWord.meaning}
                     </p>
+                    {todayWord.sentence && (
+                      <div className="flex items-start gap-1.5 pt-0.5">
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                          <BatonTrackedText
+                            text={todayWord.sentence}
+                            sourceIds={[`daily-quest-sent-${todayWord.id}`]}
+                            quoteWrap
+                            compact
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(todayWord.sentence, 'en-US', undefined, {
+                                sourceId: `daily-quest-sent-${todayWord.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleSpeak(todayWord.sentence, `daily-quest-sent-${todayWord.id}`)}
+                          className="p-0.5 rounded-md hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0 cursor-pointer"
+                          title="예문 듣기"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <button

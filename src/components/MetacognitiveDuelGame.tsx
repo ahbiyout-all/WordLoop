@@ -30,6 +30,7 @@ import {
   ZpdLevel,
 } from '../services/cognitiveGameEngine';
 import { GameScaffoldingBar } from './GameScaffoldingBar';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface MetacognitiveDuelGameProps {
   words: VocabItem[];
@@ -361,23 +362,56 @@ export const MetacognitiveDuelGame: React.FC<MetacognitiveDuelGameProps> = ({
           <div className="p-4 sm:p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center space-y-3">
             <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span>{currentItem.partOfSpeech || '어휘'}</span>
-              <button
-                type="button"
-                onClick={() => speechService.playItem(currentItem.id, currentItem.word, undefined, 1)}
-                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <Volume2 className="w-3.5 h-3.5" />
-                <span>발음 (S)</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                {qaMode === 'en_def_to_en' && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speechService.speakOnce(getEnglishDefinition(currentItem), 'en-US', undefined, {
+                        sourceId: `duel-def-${currentItem.id}`,
+                      })
+                    }
+                    className="min-h-[36px] px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>풀이 듣기</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => speechService.playItem(currentItem.id, currentItem.word, undefined, 1)}
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 font-semibold flex items-center gap-1 cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>발음 (S)</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-1">
               <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-                {qaMode === 'ko_to_en'
-                  ? getCleanKoreanMeaning(currentItem)
-                  : qaMode === 'en_def_to_en'
-                  ? getEnglishDefinition(currentItem)
-                  : currentItem.word}
+                {qaMode === 'ko_to_en' ? (
+                  getCleanKoreanMeaning(currentItem)
+                ) : qaMode === 'en_def_to_en' ? (
+                  <BatonTrackedText
+                    text={getEnglishDefinition(currentItem)}
+                    sourceIds={[`duel-def-${currentItem.id}`]}
+                    compact
+                    onWordClick={(charIdx) =>
+                      speechService.speakOnce(getEnglishDefinition(currentItem), 'en-US', undefined, {
+                        sourceId: `duel-def-${currentItem.id}`,
+                        startFromChar: charIdx,
+                      })
+                    }
+                  />
+                ) : (
+                  <BatonTrackedText
+                    text={currentItem.word}
+                    sourceIds={[currentItem.id]}
+                    compact
+                    singleLine
+                  />
+                )}
               </h2>
               {qaMode === 'en_to_ko' && currentItem.ipa && (
                 <p className="text-xs font-mono text-slate-500 dark:text-slate-400">{currentItem.ipa}</p>

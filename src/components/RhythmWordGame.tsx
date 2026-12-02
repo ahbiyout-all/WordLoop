@@ -25,6 +25,7 @@ import {
   loadCognitiveStats,
 } from '../services/cognitiveGameEngine';
 import { getSfxSettings, playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface RhythmWordGameProps {
   words: VocabItem[];
@@ -742,8 +743,21 @@ export const RhythmWordGame: React.FC<RhythmWordGameProps> = ({
               </>
             ) : activeQAMode === 'en_def_to_en' ? (
               <>
-                <div className="text-sm sm:text-xl font-black text-yellow-400 tracking-wide px-1 leading-tight truncate">
-                  "{getEnglishDefinition(currentTarget)}"
+                <div className="text-sm sm:text-xl font-black text-yellow-400 tracking-wide px-1 leading-tight">
+                  <BatonTrackedText
+                    text={getEnglishDefinition(currentTarget)}
+                    sourceIds={currentTarget ? [`rhythm-def-${currentTarget.id}`] : []}
+                    quoteWrap
+                    compact
+                    surface="dark"
+                    onWordClick={(charIdx) =>
+                      currentTarget &&
+                      speechService.speakOnce(getEnglishDefinition(currentTarget), 'en-US', undefined, {
+                        sourceId: `rhythm-def-${currentTarget.id}`,
+                        startFromChar: charIdx,
+                      })
+                    }
+                  />
                 </div>
                 <p className="text-[9px] sm:text-xs text-purple-300 font-mono truncate">
                   [{currentTarget?.partOfSpeech || 'n.'}] 알맞은 영단어 노트를 탭!
@@ -752,7 +766,13 @@ export const RhythmWordGame: React.FC<RhythmWordGameProps> = ({
             ) : (
               <>
                 <div className="text-lg sm:text-2xl font-black text-yellow-400 tracking-wide leading-tight truncate">
-                  {currentTarget?.word}
+                  <BatonTrackedText
+                    text={currentTarget?.word || ''}
+                    sourceIds={currentTarget ? [`rhythm-target-${currentTarget.id}`] : []}
+                    compact
+                    singleLine
+                    surface="dark"
+                  />
                 </div>
                 <p className="text-[9px] sm:text-xs text-purple-300 font-mono truncate">
                   [{currentTarget?.ipa || currentTarget?.partOfSpeech || '단어'}] 알맞은 한국어 뜻 노트를 탭!

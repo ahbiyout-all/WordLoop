@@ -195,7 +195,7 @@ export const BatonTrackedText: React.FC<BatonTrackedTextProps> = ({
 
   const activeWordRef = useRef<HTMLSpanElement | null>(null);
 
-  // Keep active word and floating baton visible inside scrollable containers
+  // Keep active word and floating baton visible inside scrollable containers (vertical & horizontal)
   useEffect(() => {
     if (!isTracking || activeWordIndex === null) return;
     const container = autoScrollContainerRef?.current;
@@ -206,19 +206,32 @@ export const BatonTrackedText: React.FC<BatonTrackedTextProps> = ({
     const wRect = wordEl.getBoundingClientRect();
     const topMargin = compact ? 36 : 44;
     const bottomMargin = compact ? 20 : 28;
+    const horizMargin = 24;
+
+    let deltaTop = 0;
+    let deltaLeft = 0;
 
     if (wRect.top < cRect.top + topMargin) {
-      container.scrollBy({
-        top: wRect.top - (cRect.top + topMargin),
-        behavior: 'smooth',
-      });
+      deltaTop = wRect.top - (cRect.top + topMargin);
     } else if (wRect.bottom > cRect.bottom - bottomMargin) {
+      deltaTop = wRect.bottom - (cRect.bottom - bottomMargin);
+    }
+
+    if (wRect.left < cRect.left + horizMargin) {
+      deltaLeft = wRect.left - (cRect.left + horizMargin);
+    } else if (wRect.right > cRect.right - horizMargin) {
+      deltaLeft = wRect.right - (cRect.right - horizMargin);
+    }
+
+    if (deltaTop !== 0 || deltaLeft !== 0) {
+      const fastPace = effectiveRate * effectiveBatonPace >= 1.2;
       container.scrollBy({
-        top: wRect.bottom - (cRect.bottom - bottomMargin),
-        behavior: 'smooth',
+        top: deltaTop,
+        left: deltaLeft,
+        behavior: fastPace ? 'auto' : 'smooth',
       });
     }
-  }, [isTracking, activeWordIndex, autoScrollContainerRef, compact]);
+  }, [isTracking, activeWordIndex, autoScrollContainerRef, compact, effectiveRate, effectiveBatonPace]);
 
   const combinedPace = effectiveRate * effectiveBatonPace;
   const wordTransitionMs = computeBatonHighlightTransitionMs(
@@ -250,7 +263,7 @@ export const BatonTrackedText: React.FC<BatonTrackedTextProps> = ({
 
   if (!isTracking || !tokens) {
     return (
-      <span className={className}>
+      <span className={`${className} ${singleLine ? 'whitespace-nowrap inline-block' : ''}`}>
         {quoteWrap ? `"${text}"` : text}
       </span>
     );
@@ -260,7 +273,7 @@ export const BatonTrackedText: React.FC<BatonTrackedTextProps> = ({
     <span
       className={`${className} ${
         singleLine
-          ? 'inline-flex items-baseline flex-wrap gap-y-2'
+          ? 'inline-block whitespace-nowrap pt-3.5'
           : compact
           ? 'leading-[1.95] pt-2.5 inline-block'
           : 'leading-[2.05] pt-3 inline-block'

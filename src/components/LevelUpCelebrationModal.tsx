@@ -138,9 +138,9 @@ export const LevelUpCelebrationModal: React.FC<LevelUpCelebrationModalProps> = (
           handleSafeClose();
         }
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center wl-modal-backdrop bg-slate-950/85 backdrop-blur-md animate-in fade-in duration-200"
     >
-      <div className="relative w-full max-w-md rounded-3xl bg-gradient-to-b from-slate-900 via-slate-900 to-indigo-950 text-white border-2 border-amber-400/60 shadow-2xl shadow-amber-500/20 p-6 sm:p-8 overflow-hidden animate-levelup-pop">
+      <div className="relative w-full max-w-md rounded-3xl bg-gradient-to-b from-slate-900 via-slate-900 to-indigo-950 text-white border-2 border-amber-400/60 shadow-2xl shadow-amber-500/20 p-5 sm:p-8 wl-modal-panel overflow-y-auto custom-scrollbar animate-levelup-pop">
         
         {/* Rotating Sunburst Rays Background */}
         <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-gradient-to-tr from-amber-500/15 via-rose-500/15 to-indigo-500/15 blur-3xl pointer-events-none animate-golden-ray" />

@@ -25,6 +25,7 @@ import { speechService } from '../services/speechService';
 import { getCleanKoreanMeaning, getEnglishDefinition } from '../utils/meaningUtils';
 import { buildAdaptiveVocabQueue, loadCognitiveStats, shuffleFisherYates } from '../services/cognitiveGameEngine';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface WordBlockGameProps {
   words: VocabItem[];
@@ -852,8 +853,42 @@ export const WordBlockGame: React.FC<WordBlockGameProps> = ({
               </div>
             </div>
 
-            <div className="text-base sm:text-xl font-black text-emerald-600 dark:text-emerald-400 px-1 leading-tight truncate">
-              "{getPromptText(currentTarget)}"
+            <div className="text-base sm:text-xl font-black text-emerald-600 dark:text-emerald-400 px-1 leading-tight">
+              {activeQAMode === 'en_def_to_en' ? (
+                <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                  <BatonTrackedText
+                    text={getPromptText(currentTarget)}
+                    sourceIds={[`block-def-${currentTarget.id}`]}
+                    surface="auto"
+                    quoteWrap
+                    compact
+                    onWordClick={(charIdx) =>
+                      speechService.playItemFromChar(
+                        `block-def-${currentTarget.id}`,
+                        getPromptText(currentTarget),
+                        charIdx
+                      )
+                    }
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speechService.playItem(
+                        `block-def-${currentTarget.id}`,
+                        getPromptText(currentTarget),
+                        undefined,
+                        1
+                      )
+                    }
+                    className="p-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer"
+                    title="영영 풀이 듣기"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <span className="truncate block">"{getPromptText(currentTarget)}"</span>
+              )}
             </div>
 
             {/* Letter Slots - Auto-fills width dynamically for mobile */}

@@ -73,7 +73,7 @@ export const InactivityQuizToast: React.FC<InactivityQuizToastProps> = ({
       aria-live="assertive"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="fixed top-16 md:top-20 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-lg animate-in fade-in slide-in-from-top-6 duration-300 pointer-events-auto select-none"
+      className="fixed top-[calc(3.75rem+var(--wl-safe-top))] md:top-[calc(4.5rem+var(--wl-safe-top))] left-1/2 -translate-x-1/2 z-50 w-[min(94vw,32rem)] animate-in fade-in slide-in-from-top-6 duration-300 pointer-events-auto select-none"
     >
       <div className="relative rounded-3xl bg-slate-950/95 dark:bg-slate-900/95 text-white border-2 border-amber-500/60 shadow-2xl backdrop-blur-xl p-4 sm:p-5 overflow-hidden flex flex-col gap-3.5">
         

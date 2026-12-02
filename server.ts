@@ -4,7 +4,7 @@ import fs from "fs";
 import { execSync } from "child_process";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
-import type { FreeAiProviderId, FreeAiRegistrySnapshot } from "./src/types/freeAi";
+import type { FreeAiProviderId, FreeAiRegistrySnapshot } from "./src/types/freeAi.ts";
 import {
   FREE_AI_DAILY_CHECK_INTERVAL_MS,
   VALID_FREE_PROVIDER_IDS,
@@ -16,7 +16,7 @@ import {
   resetOrRecoverProvider,
   rollUsageWindows,
   selectWeightedProviders,
-} from "./src/services/freeAiRegistryCore";
+} from "./src/services/freeAiRegistryCore.ts";
 
 dotenv.config();
 
@@ -3188,7 +3188,25 @@ app.get("/api/weather", async (req, res) => {
 });
 
 async function startServer() {
-  if (process.env.NODE_ENV !== "production") {
+  const candidateDistCwd = path.join(process.cwd(), "dist");
+  const candidateDistDir = typeof __dirname !== "undefined" ? __dirname : candidateDistCwd;
+  const distPath = fs.existsSync(path.join(candidateDistCwd, "index.html"))
+    ? candidateDistCwd
+    : candidateDistDir;
+  const hasDistBuild = fs.existsSync(path.join(distPath, "index.html"));
+  const isCloudRun = Boolean(
+    process.env.K_SERVICE || process.env.K_REVISION || process.env.CLOUD_RUN_JOB
+  );
+  const isExplicitDev =
+    process.env.NODE_ENV === "development" ||
+    process.env.npm_lifecycle_event === "dev" ||
+    process.env.DISABLE_HMR === "true";
+  const shouldUseViteDev =
+    process.env.NODE_ENV !== "production" &&
+    !isCloudRun &&
+    (isExplicitDev || !hasDistBuild);
+
+  if (shouldUseViteDev) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -3196,11 +3214,6 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const candidateDistCwd = path.join(process.cwd(), "dist");
-    const candidateDistDir = typeof __dirname !== "undefined" ? __dirname : candidateDistCwd;
-    const distPath = fs.existsSync(path.join(candidateDistCwd, "index.html"))
-      ? candidateDistCwd
-      : candidateDistDir;
     app.use(express.static(distPath));
     app.get("*", (_req, res) => {
       const indexFile = path.join(distPath, "index.html");
@@ -3211,8 +3224,11 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const httpServer = app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
+  });
+  httpServer.on("error", (err) => {
+    console.error("HTTP server error:", err);
   });
 
   // Daily (24h) Keyless Free AI Health-Check Scheduler

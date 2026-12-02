@@ -5,6 +5,7 @@ import { exportCurriculum3000ToCSV, OFFICIAL_CURRICULUM_3000_LIST } from '../dat
 import { VocabItem } from '../types';
 import { formatEduVocabMeaning, formatEduSentenceMeaning } from '../utils/meaningUtils';
 import { speechService } from '../services/speechService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface CurriculumExplorerModalProps {
   isOpen: boolean;
@@ -52,11 +53,21 @@ export const CurriculumExplorerModal: React.FC<CurriculumExplorerModalProps> = (
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const handleSpeakWord = (word: string, e: React.MouseEvent) => {
+  const handleSpeakWord = (item: VocabItem, e: React.MouseEvent) => {
     e.stopPropagation();
-    setSpeakingWord(word);
-    speechService.speakOnce(word, 'en-US');
-    setTimeout(() => setSpeakingWord(null), 1000);
+    setSpeakingWord(item.word);
+    speechService.speakOnce(item.word, 'en-US', undefined, {
+      sourceId: `curriculum-word-${item.id}`,
+      onEnd: () => setSpeakingWord(null),
+      onError: () => setSpeakingWord(null),
+    });
+  };
+
+  const handleSpeakSentence = (item: VocabItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    speechService.speakOnce(item.sentence, 'en-US', undefined, {
+      sourceId: `curriculum-sentence-${item.id}`,
+    });
   };
 
   const handleAddSingle = (item: VocabItem) => {
@@ -106,8 +117,8 @@ export const CurriculumExplorerModal: React.FC<CurriculumExplorerModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-hidden">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-5 w-full max-w-4xl shadow-2xl space-y-2 sm:space-y-3.5 animate-in fade-in zoom-in duration-150 h-[92dvh] sm:h-[88vh] max-h-[92dvh] sm:max-h-[88vh] flex flex-col relative overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-5 w-full max-w-4xl shadow-2xl space-y-2 sm:space-y-3.5 animate-in fade-in zoom-in duration-150 h-[88vh] wl-modal-panel flex flex-col relative overflow-hidden">
         
         {toastMessage && (
           <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white dark:bg-emerald-500 dark:text-slate-950 px-3.5 py-1.5 rounded-2xl text-[11px] sm:text-xs font-black shadow-xl border border-slate-700 dark:border-emerald-400 flex items-center gap-1.5 animate-bounce">
@@ -267,13 +278,18 @@ export const CurriculumExplorerModal: React.FC<CurriculumExplorerModalProps> = (
                     <div className="space-y-0.5 sm:space-y-1 flex-1 min-w-0">
                       <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
                         <span className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white font-mono">
-                          {item.word}
+                          <BatonTrackedText
+                            text={item.word}
+                            sourceIds={[`curriculum-word-${item.id}`]}
+                            compact
+                            singleLine
+                          />
                         </span>
                         
                         {/* Pronunciation Audio Button */}
                         <button
                           type="button"
-                          onClick={(e) => handleSpeakWord(item.word, e)}
+                          onClick={(e) => handleSpeakWord(item, e)}
                           className={`p-0.5 sm:p-1 rounded-lg transition-colors cursor-pointer ${
                             isSpeaking
                               ? 'bg-emerald-500 text-white animate-pulse'
@@ -307,9 +323,34 @@ export const CurriculumExplorerModal: React.FC<CurriculumExplorerModalProps> = (
                         {formatEduVocabMeaning(item.meaning, showEduTag)}
                       </p>
 
-                      <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                        {item.sentence} <span className="text-slate-400 dark:text-slate-500">({formatEduSentenceMeaning(item.sentenceMeaning, showEduTag)})</span>
-                      </p>
+                      <div className="flex items-start gap-1.5">
+                        <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed flex-1 min-w-0">
+                          <BatonTrackedText
+                            text={item.sentence}
+                            sourceIds={[`curriculum-sentence-${item.id}`]}
+                            compact
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(item.sentence, 'en-US', undefined, {
+                                sourceId: `curriculum-sentence-${item.id}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />{' '}
+                          <span className="text-slate-400 dark:text-slate-500">
+                            ({formatEduSentenceMeaning(item.sentenceMeaning, showEduTag)})
+                          </span>
+                        </p>
+                        {item.sentence && (
+                          <button
+                            type="button"
+                            onClick={(e) => handleSpeakSentence(item, e)}
+                            className="p-0.5 sm:p-1 rounded-lg text-slate-400 hover:text-indigo-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0 cursor-pointer"
+                            title="예문 발음 듣기"
+                          >
+                            <Volume2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <button

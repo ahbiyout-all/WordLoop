@@ -1,8 +1,8 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "4.15.0",
-  "description": "WordLoop English Vocabulary & Sentence Learning App with Universal Speech-Speed-Synchronized Reading Baton (Vocab/Sentence Cards, Audio Bar, Routine, Pronunciation, Shadowing & Sentence Games, Pet Dialogue, Audio Settings), Confirm-First Self-Replacing Auto-Updater (Web/PWA/Electron/APK), Unified Retro Arcade Web Audio SFX Engine, Interactive 5-Stage Study Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Auto-Rotating Keyless Free AI Pool",
+  "version": "4.19.0",
+  "description": "WordLoop English Vocabulary & Sentence Learning App with Auto-Calibrated Mobile Viewport & Safe-Area Protection (Web & Android APK), Interactive First-Time User Guide, Adaptive Voice-Calibrated Syllable-Prosody Speech Baton, Confirm-First Auto-Updater, Retro Arcade SFX, 5-Stage Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Free AI Pool",
   "author": "WordLoop Team",
   "type": "module",
   "main": "electron/main.cjs",
@@ -18,7 +18,7 @@
     "build:pc": "node scripts/build-electron.js",
     "build:android": "node scripts/sync-android.js auto",
     "build:all": "node scripts/build-electron.js && node scripts/sync-android.js auto",
-    "start": "node dist/server.cjs",
+    "start": "node server.ts",
     "clean": "rm -rf dist server.js android dist_electron",
     "lint": "tsc --noEmit"
   },

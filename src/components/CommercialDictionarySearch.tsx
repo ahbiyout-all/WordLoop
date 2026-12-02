@@ -5,6 +5,7 @@ import { speechService } from '../services/speechService';
 import { lookupEmbeddedDict, EMBEDDED_DICTIONARY } from '../data/embeddedDictionary';
 import { getAuthHeaders } from '../services/apiClient';
 import { generateBrowserFreeAiText, extractJsonFromAiText } from '../services/freeAiService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface CommercialDictionarySearchProps {
   onAddVocab: (item: Omit<VocabItem, 'id'>) => void;
@@ -158,15 +159,16 @@ export const CommercialDictionarySearch: React.FC<CommercialDictionarySearchProp
   };
 
   const handlePlayAudio = () => {
+    const wordSourceId = result?.word ? `dict-word-${result.word}` : undefined;
     if (result?.audioUrl) {
       const audio = new Audio(result.audioUrl);
       audio.play().catch(() => {
         if (result?.word) {
-          speechService.speakOnce(result.word, 'en-US');
+          speechService.speakOnce(result.word, 'en-US', undefined, { sourceId: wordSourceId });
         }
       });
     } else if (result?.word) {
-      speechService.speakOnce(result.word, 'en-US');
+      speechService.speakOnce(result.word, 'en-US', undefined, { sourceId: wordSourceId });
     }
   };
 
@@ -288,9 +290,20 @@ export const CommercialDictionarySearch: React.FC<CommercialDictionarySearchProp
           {/* Header */}
           <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
             <div>
-              <div className="flex items-baseline gap-3">
+              <div className="flex items-baseline gap-3 flex-wrap">
                 <h3 className="text-3xl font-extrabold text-slate-900 dark:text-white">
-                  {result.word}
+                  <BatonTrackedText
+                    text={result.word}
+                    sourceIds={[`dict-word-${result.word}`]}
+                    compact
+                    singleLine
+                    onWordClick={(charIdx) =>
+                      speechService.speakOnce(result.word, 'en-US', undefined, {
+                        sourceId: `dict-word-${result.word}`,
+                        startFromChar: charIdx,
+                      })
+                    }
+                  />
                 </h3>
                 {result.ipa && (
                   <span className="text-base font-mono text-slate-400">{result.ipa}</span>
@@ -351,13 +364,38 @@ export const CommercialDictionarySearch: React.FC<CommercialDictionarySearchProp
 
               <div className="space-y-2">
                 {result.examples.map((ex: any, idx: number) => (
-                  <div key={idx} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs">
-                    <p className="font-bold text-slate-900 dark:text-white">
-                      "{ex.en}"
-                    </p>
-                    <p className="text-slate-500 dark:text-slate-400 mt-0.5">
-                      {ex.ko}
-                    </p>
+                  <div key={idx} className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 text-xs flex items-start justify-between gap-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-slate-900 dark:text-white leading-relaxed">
+                        <BatonTrackedText
+                          text={ex.en}
+                          sourceIds={[`dict-example-${idx}`]}
+                          quoteWrap
+                          compact
+                          onWordClick={(charIdx) =>
+                            speechService.speakOnce(ex.en, 'en-US', undefined, {
+                              sourceId: `dict-example-${idx}`,
+                              startFromChar: charIdx,
+                            })
+                          }
+                        />
+                      </p>
+                      <p className="text-slate-500 dark:text-slate-400 mt-0.5">
+                        {ex.ko}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        speechService.speakOnce(ex.en, 'en-US', undefined, {
+                          sourceId: `dict-example-${idx}`,
+                        })
+                      }
+                      className="p-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 shrink-0 transition-colors cursor-pointer"
+                      title="예문 발음 듣기"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                    </button>
                   </div>
                 ))}
               </div>
@@ -370,13 +408,69 @@ export const CommercialDictionarySearch: React.FC<CommercialDictionarySearchProp
               <h4 className="font-bold text-xs text-slate-500 uppercase tracking-wider">
                 영영 정의 (FreeDictionaryAPI / Wiktionary)
               </h4>
-              <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+              <div className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
                 {result.englishDefinitions.map((d: any, idx: number) => (
-                  <div key={idx} className="flex gap-2">
-                    <span className="font-semibold text-slate-400">{idx + 1}.</span>
-                    <div>
-                      <p className="text-slate-800 dark:text-slate-200 font-medium">{d.definition}</p>
-                      {d.example && <p className="text-[11px] italic text-slate-400">e.g. "{d.example}"</p>}
+                  <div key={idx} className="flex items-start gap-2">
+                    <span className="font-semibold text-slate-400 pt-0.5">{idx + 1}.</span>
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-slate-800 dark:text-slate-200 font-medium leading-relaxed">
+                          <BatonTrackedText
+                            text={d.definition}
+                            sourceIds={[`dict-def-${idx}`]}
+                            compact
+                            onWordClick={(charIdx) =>
+                              speechService.speakOnce(d.definition, 'en-US', undefined, {
+                                sourceId: `dict-def-${idx}`,
+                                startFromChar: charIdx,
+                              })
+                            }
+                          />
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            speechService.speakOnce(d.definition, 'en-US', undefined, {
+                              sourceId: `dict-def-${idx}`,
+                            })
+                          }
+                          className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-emerald-500/20 text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 shrink-0 cursor-pointer"
+                          title="영영 정의 듣기"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      {d.example && (
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-[11px] italic text-slate-400 leading-relaxed">
+                            e.g.{' '}
+                            <BatonTrackedText
+                              text={d.example}
+                              sourceIds={[`dict-def-ex-${idx}`]}
+                              quoteWrap
+                              compact
+                              onWordClick={(charIdx) =>
+                                speechService.speakOnce(d.example, 'en-US', undefined, {
+                                  sourceId: `dict-def-ex-${idx}`,
+                                  startFromChar: charIdx,
+                                })
+                              }
+                            />
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              speechService.speakOnce(d.example, 'en-US', undefined, {
+                                sourceId: `dict-def-ex-${idx}`,
+                              })
+                            }
+                            className="p-1 rounded-lg text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 shrink-0 cursor-pointer"
+                            title="정의 예문 듣기"
+                          >
+                            <Volume2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}

@@ -31,6 +31,7 @@ import { getCleanKoreanMeaning, getEnglishDefinition, QA_MODES_CONFIG } from '..
 import { QAModeSelector } from './QAModeSelector';
 import { buildAdaptiveVocabQueue, loadCognitiveStats } from '../services/cognitiveGameEngine';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface CrosswordGameProps {
   words: VocabItem[];
@@ -1146,8 +1147,42 @@ export const CrosswordGame: React.FC<CrosswordGameProps> = ({
                 </div>
 
                 {/* Clue Prompt */}
-                <div className="text-[11px] sm:text-xs font-black text-slate-900 dark:text-white leading-tight">
-                  힌트: {getClueText(activeClue, activeQAMode)}
+                <div className="text-[11px] sm:text-xs font-black text-slate-900 dark:text-white leading-tight flex items-center gap-1.5 flex-wrap">
+                  <span>힌트:</span>
+                  {activeQAMode === 'en_def_to_en' ? (
+                    <>
+                      <BatonTrackedText
+                        text={getClueText(activeClue, activeQAMode)}
+                        sourceIds={[`crossword-def-${activeClue.id}`]}
+                        surface="auto"
+                        compact
+                        onWordClick={(charIdx) =>
+                          speechService.playItemFromChar(
+                            `crossword-def-${activeClue.id}`,
+                            getClueText(activeClue, activeQAMode),
+                            charIdx
+                          )
+                        }
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          speechService.playItem(
+                            `crossword-def-${activeClue.id}`,
+                            getClueText(activeClue, activeQAMode),
+                            undefined,
+                            1
+                          )
+                        }
+                        className="p-0.5 rounded bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 transition-colors cursor-pointer"
+                        title="영영 풀이 듣기"
+                      >
+                        <Volume2 className="w-3 h-3" />
+                      </button>
+                    </>
+                  ) : (
+                    <span>{getClueText(activeClue, activeQAMode)}</span>
+                  )}
                 </div>
 
                 {/* Word Letter-by-Letter Slots (Interactive Quick Edit) */}

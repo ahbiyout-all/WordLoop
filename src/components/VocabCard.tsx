@@ -171,12 +171,26 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
       {/* Main Word Display & Audio Trigger */}
       <div className="mb-3">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-baseline gap-3">
+          <div className="flex items-baseline gap-3 min-w-0">
             <h3 className="text-2xl font-extrabold tracking-tight group-hover:text-emerald-500 dark:group-hover:text-emerald-400 transition-colors">
-              {item.word}
+              <BatonTrackedText
+                text={item.word}
+                sourceIds={[item.id, `vocab-word-once-${item.id}`]}
+                compact
+                singleLine
+                surface={isCurrentlyLooping ? 'dark' : 'auto'}
+                onWordClick={(charIdx) =>
+                  speechService.playItemFromChar(
+                    item.id,
+                    item.word,
+                    charIdx,
+                    formattedMeaning
+                  )
+                }
+              />
             </h3>
             {item.ipa && (
-              <span className="text-sm font-mono text-slate-400 dark:text-slate-500">
+              <span className="text-sm font-mono text-slate-400 dark:text-slate-500 shrink-0">
                 {item.ipa}
               </span>
             )}
@@ -187,7 +201,9 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
             onTouchStart={() => window.dispatchEvent(new CustomEvent('audio-prepare'))}
             onClick={(e) => {
               e.stopPropagation();
-              speechService.speakOnce(item.word, 'en-US');
+              speechService.speakOnce(item.word, 'en-US', undefined, {
+                sourceId: `vocab-word-once-${item.id}`,
+              });
             }}
             className="p-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-slate-950 transition-all shadow-xs flex items-center gap-1.5 active:scale-95 cursor-pointer shrink-0"
             title="원어민 발음 듣기"

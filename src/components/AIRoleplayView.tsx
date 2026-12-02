@@ -831,8 +831,8 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
 
         {/* Optional BYOK Prompt Modal (Shown only when user explicitly selected gemini_byok without key) */}
         {showApiKeyRequiredModal && needsByokKey && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-amber-500/40 shadow-2xl space-y-4">
+          <div className="fixed inset-0 z-50 flex items-center justify-center wl-modal-backdrop bg-slate-950/75 backdrop-blur-sm animate-in fade-in">
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-amber-500/40 shadow-2xl space-y-4 wl-modal-panel overflow-y-auto custom-scrollbar">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3.5">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2.5 rounded-2xl bg-amber-500/15 text-amber-500 border border-amber-500/30 shrink-0">
@@ -1201,8 +1201,8 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
 
         {/* Custom Scenario Builder Modal */}
         {showCustomModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-            <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center wl-modal-backdrop bg-black/60 backdrop-blur-sm animate-in fade-in">
+            <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-6 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-4 wl-modal-panel overflow-y-auto custom-scrollbar">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="text-2xl">✨</span>
@@ -1331,7 +1331,7 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
   const progressPercent = Math.round((completedCount / totalMissionsCount) * 100);
 
   return (
-    <div className="max-w-4xl mx-auto flex flex-col h-[calc(100dvh-7.25rem)] md:h-[calc(100dvh-6.25rem)] min-h-[460px] relative">
+    <div className="max-w-4xl mx-auto flex flex-col h-[calc(var(--wl-vvh,100dvh)-var(--wl-safe-top)-var(--wl-bottom-clearance)-var(--wl-audio-bar-h,0px)-4.5rem)] md:h-[calc(var(--wl-vvh,100dvh)-var(--wl-safe-top)-var(--wl-audio-bar-h,0px)-5.25rem)] min-h-[300px] relative">
       {roleplayNotice && (
         <div className="mb-1.5 px-3.5 py-2 rounded-2xl bg-amber-500/95 text-slate-950 font-bold text-xs shadow-lg flex items-center justify-between gap-2 animate-in fade-in duration-150">
           <span>⚠️ {roleplayNotice}</span>
@@ -1926,8 +1926,8 @@ export const AIRoleplayView: React.FC<AIRoleplayViewProps> = ({
 
       {/* Comprehensive Report Modal */}
       {report && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center wl-modal-backdrop bg-black/70 backdrop-blur-md animate-in fade-in">
+          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl p-5 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-2xl space-y-6 wl-modal-panel overflow-y-auto custom-scrollbar">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
               <div className="space-y-1">

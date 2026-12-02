@@ -17,6 +17,11 @@ import {
   setupInactivityActivityTracker,
 } from './services/inactivityQuizService';
 import type { SurpriseNagType } from './components/SurpriseParentNagPopup';
+import {
+  hasCompletedFirstUserGuide,
+  markFirstUserGuideCompleted,
+  clearFirstUserGuideCompleted,
+} from './components/FirstUserGuideModal';
 import { APP_VERSION } from './constants/version';
 import { calculateStudentLevel } from './services/studentGamificationService';
 import { getLocalDateString } from './utils/dateUtils';
@@ -132,6 +137,9 @@ const JsonBackupModal = React.lazy(() =>
 );
 const PetSanctuaryModal = React.lazy(() =>
   import('./components/PetSanctuaryModal').then((m) => ({ default: m.PetSanctuaryModal }))
+);
+const FirstUserGuideModal = React.lazy(() =>
+  import('./components/FirstUserGuideModal').then((m) => ({ default: m.FirstUserGuideModal }))
 );
 
 export default function App() {
@@ -263,9 +271,11 @@ export default function App() {
     return loadUserProfileFromDevice();
   });
 
-  const [showProfileModal, setShowProfileModal] = useState<boolean>(() => {
+  const [showProfileModal, setShowProfileModal] = useState<boolean>(false);
+
+  const [showFirstUserGuide, setShowFirstUserGuide] = useState<boolean>(() => {
     const saved = loadUserProfileFromDevice();
-    return !saved; // If no profile saved, show onboarding on first launch
+    return !saved && !hasCompletedFirstUserGuide();
   });
 
   // Data State with Compact v2 LocalStorage Persistence & Auto-Repair
@@ -658,6 +668,8 @@ export default function App() {
           if (restored.userProfile) {
             setUserProfile(restored.userProfile);
             setShowProfileModal(false);
+            markFirstUserGuideCompleted();
+            setShowFirstUserGuide(false);
           }
           if (restored.vocabList?.length) setVocabList(restored.vocabList);
           if (restored.sentenceList?.length) setSentenceList(restored.sentenceList);
@@ -1163,6 +1175,7 @@ export default function App() {
     localStorage.removeItem(PET_STORAGE_KEY);
     resetPetState();
     void clearIndexedDbAppState();
+    clearFirstUserGuideCompleted();
     setPendingFolderRecoveryName(null);
     setUserProfile(null);
     setVocabList(DEFAULT_VOCAB);
@@ -1170,7 +1183,8 @@ export default function App() {
     setGoals(DEFAULT_GOALS);
     setHistory(generateSampleHistory());
     setTotalRepeatsCount(0);
-    setShowProfileModal(true);
+    setShowProfileModal(false);
+    setShowFirstUserGuide(true);
   }, []);
 
   // Export Data (JSON / CSV)
@@ -1483,6 +1497,7 @@ export default function App() {
     showPetSanctuary,
     showCurriculumModalFromApp,
     showProfileModal,
+    showFirstUserGuide,
     Boolean(pronunciationModalText),
     Boolean(aiExplanationText),
     surpriseNagState.isOpen,
@@ -1581,7 +1596,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#fafafa] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors pb-24 md:pb-12">
+    <div className="min-h-[var(--wl-vvh,100dvh)] bg-[#fafafa] dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors">
       {/* In-App Browser (KakaoTalk/WebView) Guidance Banner */}
       <InAppBrowserBanner />
 
@@ -1624,6 +1639,7 @@ export default function App() {
         onOpenRecordingHistory={() => handleOpenRecordingHistory()}
         onOpenJsonBackup={() => setShowJsonBackupModal(true)}
         onOpenPetSanctuary={() => setShowPetSanctuary(true)}
+        onOpenFirstUserGuide={() => setShowFirstUserGuide(true)}
       />
 
       {/* Crash Recovery Notification Toast */}
@@ -1631,7 +1647,7 @@ export default function App() {
         <aside
           role="status"
           aria-live="polite"
-          className="fixed top-16 md:top-18 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto"
+          className="fixed top-[calc(3.5rem+var(--wl-safe-top))] md:top-[calc(4rem+var(--wl-safe-top))] left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto"
         >
           <div className="p-3.5 rounded-2xl bg-emerald-950/95 dark:bg-slate-900/95 text-white border border-emerald-500/50 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 overflow-hidden">
@@ -1665,7 +1681,7 @@ export default function App() {
         <aside
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-24 left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-lg pointer-events-auto"
+          className="fixed bottom-[calc(var(--wl-bottom-clearance)+var(--wl-audio-bar-h,0px)+0.5rem)] left-1/2 -translate-x-1/2 z-40 w-[92%] max-w-lg pointer-events-auto"
         >
           <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 shadow-xl flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1709,7 +1725,7 @@ export default function App() {
         <aside
           role="status"
           aria-live="polite"
-          className="fixed top-16 md:top-18 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto"
+          className="fixed top-[calc(3.5rem+var(--wl-safe-top))] md:top-[calc(4rem+var(--wl-safe-top))] left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto"
         >
           <div className="p-3.5 rounded-2xl bg-slate-900/95 dark:bg-slate-800/95 text-white border border-amber-500/40 shadow-2xl backdrop-blur-md flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 overflow-hidden">
@@ -1775,7 +1791,7 @@ export default function App() {
       )}
 
       {/* Main Content Viewport (Fluid Top/Bottom/Left/Right Auto-Spacing) */}
-      <main className={`max-w-6xl mx-auto fluid-viewport-main transition-all ${activeLoopItemId ? '!pb-28 sm:!pb-24' : ''}`}>
+      <main className="max-w-6xl mx-auto fluid-viewport-main transition-all">
         
         {/* Main Landing: Minimalist Beginner Today Hub */}
         {activeTab === 'vocab' && homeViewMode === 'launcher' && (
@@ -1937,7 +1953,7 @@ export default function App() {
         <aside
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-24 right-4 z-40 max-w-xs w-[calc(100%-2rem)] sm:w-auto rounded-2xl bg-emerald-950/95 dark:bg-slate-900/95 text-white border border-emerald-500/40 shadow-xl backdrop-blur-md p-3.5 flex items-center justify-between gap-3"
+          className="fixed bottom-[calc(var(--wl-bottom-clearance)+var(--wl-audio-bar-h,0px)+0.5rem)] right-[calc(1rem+var(--wl-safe-right))] z-40 max-w-xs w-[calc(100%-2rem)] sm:w-auto rounded-2xl bg-emerald-950/95 dark:bg-slate-900/95 text-white border border-emerald-500/40 shadow-xl backdrop-blur-md p-3.5 flex items-center justify-between gap-3"
         >
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
@@ -2051,12 +2067,40 @@ export default function App() {
             }}
           />
         )}
+
+        {showFirstUserGuide && (
+          <FirstUserGuideModal
+            isOpen={showFirstUserGuide}
+            userProfile={userProfile}
+            vocabCount={vocabList.length}
+            masteredCount={vocabList.filter((v) => (v.masteryLevel ?? (v.isLearned ? 2 : 0)) >= 2).length}
+            dueCount={vocabList.filter((v) => (v.masteryLevel ?? (v.isLearned ? 2 : 0)) < 2).length}
+            streakDays={userProfile?.streakDays ?? 1}
+            onApplyQuickSetup={(updatedProfile) => {
+              const savedRes = saveUserProfileToDevice(updatedProfile);
+              setUserProfile(savedRes.profile);
+            }}
+            onStartFocusRoutine={() => setShowFocusRoutine(true)}
+            onNavigateTab={(tab) => {
+              if (tab === 'sentences') {
+                setInitialVocabSubTab('sentences');
+                setActiveTab('vocab');
+                handleSetHomeViewMode('list');
+              } else {
+                setActiveTab(tab);
+              }
+            }}
+            onOpenJsonBackup={() => setShowJsonBackupModal(true)}
+            onOpenPetSanctuary={() => setShowPetSanctuary(true)}
+            onClose={() => setShowFirstUserGuide(false)}
+          />
+        )}
       </Suspense>
 
       {/* AI Nuance Explanation Modal */}
       {aiExplanationText && (
-        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative max-h-[80vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl relative wl-modal-panel overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-purple-500" />

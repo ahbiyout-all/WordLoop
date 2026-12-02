@@ -22,6 +22,7 @@ export const STORAGE_KEYS = {
   LAST_DEVICE_SYNC: 'wordloop_last_device_sync_time',
   LAST_JSON_EXPORT: 'wordloop_last_json_export_at',
   PRE_IMPORT_ROLLBACK: 'wordloop_pre_import_rollback',
+  FIRST_RUN_GUIDE: 'wordloop_first_run_guide_completed_v1',
 };
 
 export const BROWSER_STORAGE_QUOTA_BYTES = 5 * 1024 * 1024; // ~5MB typical browser localStorage cap
@@ -267,6 +268,7 @@ const KEY_LABELS: Record<string, string> = {
   wordloop_atomic_safety_ledger: '안전 저장 원장',
   wordloop_pre_import_rollback: '가져오기 직전 롤백 본',
   wordloop_ai_engine_mode: 'AI 엔진 모드',
+  wordloop_first_run_guide_completed_v1: '첫 사용자 가이드 완료 상태',
 };
 
 export interface CompactVocabProgress {

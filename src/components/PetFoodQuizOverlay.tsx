@@ -13,6 +13,7 @@ import { VocabItem } from '../types';
 import { DEFAULT_VOCAB } from '../data/defaultVocab';
 import { getCleanKoreanMeaning } from '../utils/meaningUtils';
 import { speechService } from '../services/speechService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 export interface PetFoodQuizResult {
   correctCount: number;
@@ -213,7 +214,12 @@ export const PetFoodQuizOverlay: React.FC<PetFoodQuizOverlayProps> = ({
                   알맞은 한국어 뜻을 선택하세요
                 </div>
                 <div className="mt-1 font-display text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight break-words">
-                  {currentQ.item.word}
+                  <BatonTrackedText
+                    text={currentQ.item.word}
+                    sourceIds={[`pet-quiz-${currentQ.item.id}`]}
+                    compact
+                    singleLine
+                  />
                 </div>
                 {(currentQ.item.ipa || currentQ.item.partOfSpeech) && (
                   <div className="mt-1 text-xs font-mono-tabular text-slate-500 dark:text-slate-400">
@@ -225,7 +231,11 @@ export const PetFoodQuizOverlay: React.FC<PetFoodQuizOverlayProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => speechService.speakOnce(currentQ.item.word)}
+                onClick={() =>
+                  speechService.speakOnce(currentQ.item.word, 'en-US', undefined, {
+                    sourceId: `pet-quiz-${currentQ.item.id}`,
+                  })
+                }
                 aria-label={`${currentQ.item.word} 발음 듣기`}
                 className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-slate-800 flex items-center justify-center shrink-0 cursor-pointer"
               >

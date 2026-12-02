@@ -64,7 +64,7 @@ export const InAppBrowserBanner: React.FC = () => {
   return (
     <aside
       aria-label="인앱 브라우저 외부 실행 안내"
-      className="bg-amber-500/15 border-b border-amber-500/30 text-amber-900 dark:text-amber-200 px-3.5 py-2.5 transition-all text-xs"
+      className="bg-amber-500/15 border-b border-amber-500/30 text-amber-900 dark:text-amber-200 pt-[calc(0.625rem+var(--wl-safe-top))] pb-2.5 pl-[calc(0.875rem+var(--wl-safe-left))] pr-[calc(0.875rem+var(--wl-safe-right))] transition-all text-xs"
     >
       <div className="max-w-4xl mx-auto flex items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">

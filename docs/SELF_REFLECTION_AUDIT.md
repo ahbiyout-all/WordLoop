@@ -1,18 +1,33 @@
 # WordLoop 자아성찰 및 심층 시스템 감사 보고서 (Self-Reflection & Deep Audit)
 
-**문서 작성일:** 2026-11-30  
-**대상 버전:** WordLoop v4.12.1 (`41201`)  
-**감사 범위:** 3차 전수 자아성찰 감사 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts` Cloud Run 프로덕션 기동·레이트 리밋·APK 스트림), v4.12.0 소프트 로테이션 가중치 조정 & 실시간 상태판, v4.11.0 최근 30건 시스템 로그 탭, v4.10.1 2차 감사 및 펫 생츄어리/일일 점검 시스템
+**문서 작성일:** 2026-12-02  
+**대상 버전:** WordLoop v4.17.1 (`41701`)  
+**감사 범위:** 4차 전수 자아성찰 감사 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `speechService.ts`, `audioEngine.ts`, `QuizMode.tsx`, `PronunciationModal.tsx`, `sfxEngine.ts`, `githubUpdateService.ts`), v4.17.0 음성별 자동 속도 학습·무드리프트 지시봉, v4.15.0~v4.16.0 전 화면 지시봉 확장, v4.14.0 확인 후 자동 셀프 교체 업데이터, v4.13.0 레트로 아케이드 SFX 엔진 및 3차 감사(v4.12.1)
 
 ---
 
 ## Executive Summary (총괄 요약)
 
-v4.12.1 **3차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.11.0(시스템 로그 30건)·Cloud Run 배포 수정·v4.12.0(0% 실패율 우대 소프트 로테이션 및 실시간 상태판) 구현 전반을 대상으로 깊은 정적·실행 감사를 수행했습니다. 그 결과 **(1) `selectWeightedProviders()` 내 소프트 확률 추출 시 `degraded` 또는 429 `cooldownUntil` 상태인 엔진도 1순위 후보에 섞일 수 있던 순위 혼선 결함**, **(2) 격리 엔진 복구 시 대체 승격 엔진의 `replacedFromProviderId`가 영구 잔존해 상태판·시스템 로그 배너가 허위 대체 상태를 유지하던 동기화 누락**, **(3) `ApiKeyModal` 실시간 폴링이 비활성 탭 중단·`silent` 동기화·저장 타이머 `ref` 정리 없이 동작하며 일반 API Rate-Limit(60/min)과 버킷을 공유하던 경합 문제**, **(4) `/api/download/apk` 읽기 스트림의 에러·조기 종료 핸들러 누락**을 모두 발견해 수정하고 `/docs` 전체 문서를 `v4.12.1` 기준으로 현행화했습니다.
+v4.17.1 **4차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.13.0(레트로 아케이드 28종 SFX)~v4.17.0(음성별 자동 속도 학습·음절 프로소디·무드리프트 지시봉 및 전 화면 통합)에 이르는 대규모 오디오·UI·업데이트 파이프라인을 전수 점검했습니다. 그 결과 **(1) `BatonTrackedText`의 `singleLine` 모드에서 `inline-flex flex-wrap`이 공백 토큰을 0px로 붕괴시키고 줄바꿈·지시봉 클리핑을 유발하던 레이아웃 결함**, **(2) `AudioPlayerBar` 최소화/확장 바의 가로 자동 스크롤 `autoScrollContainerRef` 미연결 및 `QuizMode` 영어 숙어의 `singleLine` 오버플로 문제**, **(3) 지시봉 보정 슬라이더 연속 드래그 시 현재 단어 경과 시간이 매 프레임 초기화되던 마감 타이머 기아(Starvation) 현상**, **(4) `speakWithCallbacks()`의 배속 전환/재시작 직후 구버전 `utterance.onend`/`onerror`가 지연 도착하며 발생하던 레이스 컨디션 및 `maybeResyncActiveBatonSpeed()`의 콜백 유실**, **(5) `audioEngine.ts`의 5초 고정 추측 타이머 조기 절단 및 `PronunciationModal` 음절 카드 원어민 듣기 `sourceId` 누락**, **(6) `/docs` 문서군의 버전 드리프트**를 발견해 모두 수정하고 `v4.17.1 (41701)` 기준으로 전체 문서를 현행화했습니다.
 
 ---
 
-## 0. 금번 v4.9.0 ~ v4.12.1 자아성찰 감사 및 수정 내역
+## 0. 금번 v4.9.0 ~ v4.17.1 자아성찰 감사 및 수정 내역
+
+### -0.6 4차 심층 감사 — 지시봉 단일 행 레이아웃 · 슬라이더 드래그 타이머 기아 · 발화 콜백 레이스 · 순차 발음 대기 & 문서 드리프트 해소 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `speechService.ts`, `audioEngine.ts`, `QuizMode.tsx`, `PronunciationModal.tsx`)
+- **발견한 결함:**
+  1. **`singleLine` 공백 소실·줄바꿈·지시봉 상단 클리핑 (`BatonTrackedText.tsx`, `QuizMode.tsx`):** `singleLine` 활성화 시 컨테이너가 `inline-flex items-baseline flex-wrap gap-y-2`로 렌더링되어 CSS Flexbox 규칙상 공백 전용 텍스트 노드가 0px로 접혀 단어가 붙어 보이고, `flex-wrap` 때문에 한 줄 유지가 깨지며 `-top-4` 위치의 지시봉이 상단에서 잘릴 수 있었습니다. 또한 `QuizMode` `en_ko` 카드가 `singleLine`을 사용해 좁은 모바일 화면에서 다단어 숙어가 넘칠 위험이 있었습니다.
+  2. **미니/확장 오디오 바 가로 자동 스크롤 미연결 (`AudioPlayerBar.tsx`):** 최소화 필(`truncate`)이 가로 스크롤 컨테이너 ref 없이 잘려 긴 문장 발화 시 지시봉이 보이지 않는 영역으로 벗어나도 스크롤이 따라가지 않았습니다.
+  3. **지시봉 보정 슬라이더 연속 드래그 시 단어 진행 정지 (`speechService.ts`):** `handleLivePaceResync()`가 `scheduleDeadlineFromIndex(idx, tokens, performance.now(), false)`를 호출해, 슬라이더를 40ms 이하 간격으로 계속 드래그하면 현재 단어의 시작 시각이 계속 현재 시각으로 초기화되어 다음 단어로 넘어가지 못하는 타이머 기아 현상이 발생했습니다.
+  4. **중도 배속 전환·취소 시 구버전 발화 콜백 레이스 및 콜백 유실 (`speechService.ts`):** `speakWithCallbacks()`에서 새 발화나 배속 재시작 시 기존 `speechSynthesis.cancel()` 직후 구버전 `utterance.onend`/`onerror`가 비동기로 늦게 도착해 새 발화의 `onEnd`나 폴백 재생을 잘못 트리거할 수 있었으며, `maybeResyncActiveBatonSpeed()` 재시작 컨텍스트가 `onStart`/`onEnd`/`onError`/`onWordBoundary` 콜백을 전달하지 않고 있었습니다.
+  5. **순차 비교 재생 조기 중단 & 음절 카드 지시봉 미연동 (`audioEngine.ts`, `PronunciationModal.tsx`):** `playTargetPhrase()`/`playSequentialComparison()`이 고정 추정 공식(`Math.min(5000, words * 520)`)으로 대기해 긴 문장이나 느린 배속에서 원어민 발음이 끝나기 전에 내 목소리가 겹쳐 재생되었고, `PronunciationModal` 음절 드릴 카드의 `원어민` 버튼이 `sourceId`를 전달하지 않아 지시봉이 움직이지 않았습니다.
+  6. **문서 버전 드리프트 (`/docs/*`):** `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `DLL_SPECS.md`가 `v4.12.1`에 머물러 있었고 `ARCHITECTURE.md` 104행에 `4.15.0`/`41500` 구버전 표기가 잔존해 있었습니다.
+- **적용한 해결책:**
+  - `BatonTrackedText.tsx`의 `singleLine` 분기를 `inline-block whitespace-nowrap pt-3.5`(비활성 시 `whitespace-nowrap inline-block`)로 교체하고, `AudioPlayerBar.tsx` 최소화/확장 바에 `minimizedScrollRef`/`expandedScrollRef` + `overflow-x-auto no-scrollbar`를 연결했으며 `QuizMode.tsx` `en_ko` 표제어의 `singleLine`을 제거했습니다.
+  - `speechService.ts`에 `currentWordStartedAtMs`를 도입해 `handleLivePaceResync()`가 `performance.now() - elapsedInWord` 기준으로 잔여 시간만 재계산하도록 수정했고, `speakCallbacksSeq` 시퀀스 가드와 `activeOnceRestartContext` 콜백 보존 및 실시간 `this.settings.speed` 참조를 적용했습니다.
+  - `audioEngine.ts`의 `playTargetPhrase()`/`playSequentialComparison()`이 `speechService.speakOnce`의 실제 `onEnd`/`onError` 콜백(최대 안전 타임아웃 병행)을 기다리도록 교체하고, `PronunciationModal.tsx`에 `sourceId: \`pron-group-${syl.word}\``를 전달했습니다.
+  - `/docs` 전체 문서를 `v4.17.1 (41701)` 기준으로 일괄 현행화했습니다.
+
 
 ### -0.5 3차 심층 감사 — 소프트 로테이션 3티어 분리 · 복구 동기화 · 폴링/레이트리밋 격리 & Cloud Run 기동 하드닝 (`freeAiRegistryCore.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts`)
 - **발견한 결함:**
@@ -148,12 +163,13 @@ v4.12.1 **3차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.11.0(시
 
 ---
 
-## 3. 종합 품질 검증 지표 (v4.12.1 Verification)
+## 3. 종합 품질 검증 지표 (v4.17.1 Verification)
 
 | 검증 항목 | 상태 | 검증 근거 |
 | :--- | :---: | :--- |
+| **지시봉 레이아웃·슬라이더 보정·콜백 경합** | **Verified** | `BatonTrackedText` singleLine 공백/스크롤, `speechService` 경과시간 보존·`speakCallbacksSeq` 가드·콜백 복구, `audioEngine` 실제 완료 대기 반영 |
+| **레트로 SFX·확인 후 업데이터 정적 감사** | **Verified** | `sfxEngine.ts` 싱글톤 컨텍스트/`WeakRef` 보호, `githubUpdateService.ts` `AbortController`/URL revoke·매직바이트 검증 확인 |
 | **소프트 로테이션 3티어·복구 동기화** | **Verified** | `freeAiRegistryCore.ts` 0% 실패율 우대(+16점) vs 실패(40%, -35점) 및 3티어 추첨·복구 시뮬레이션 통과 |
 | **실시간 폴링·타이머 누수·레이트 리밋** | **Verified** | `ApiKeyModal` `savedTimerRef`/백그라운드 정지/이중 렌더 차단 및 `server.ts` `/free-ai/status|logs` 버킷 분리 적용 |
-| **TypeScript & Lint (`tsc --noEmit`)** | **Verified** | `lint_applet` 0 에러 통과 |
-| **프로덕션 빌드 & Cloud Run 기동** | **Verified** | `npm run build` (`vite` + `dist/server.cjs`) 및 `/healthz`, `/api/health` (`4.12.1` / `41201`) 검증 완료 |
+| **TypeScript & Vite 프로덕션 빌드 (`compile_applet` + `lint_applet`)** | **Verified** | `tsc --noEmit` 0 에러 및 `vite build` + `dist/server.cjs`(`4.17.1` / `41701`) 빌드 검증 완료 |
 | **블로킹 다이얼로그(`alert`) 제거** | **Verified** | `src/` 전역 `grep` 기준 실행 코드 0건 확인 |

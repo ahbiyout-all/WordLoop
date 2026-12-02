@@ -21,6 +21,30 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Calibrated Runtime Device Viewport & Clearance Tokens (synced by deviceViewportService.ts) */
+  --wl-vw: 100vw;
+  --wl-vvh: 100dvh;
+  --wl-font-scale: 1;
+  --wl-safe-top: var(--safe-top);
+  --wl-safe-bottom: var(--safe-bottom);
+  --wl-safe-left: var(--safe-left);
+  --wl-safe-right: var(--safe-right);
+  --wl-bottom-nav-h: 56px;
+  --wl-audio-bar-h: 0px;
+  --wl-bottom-clearance: calc(var(--wl-bottom-nav-h) + var(--wl-safe-bottom));
+}
+
+@media (min-width: 768px) {
+  :root {
+    --wl-bottom-nav-h: 0px;
+  }
+}
+
+html {
+  font-size: calc(16px * var(--wl-font-scale, 1));
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: contain;
 }
 
 .dark {
@@ -49,15 +73,15 @@
 
 /* Fluid Container that adapts top/bottom/left/right spacing to device resolution */
 .fluid-viewport-main {
-  padding-left: calc(var(--fluid-px) + var(--safe-left));
-  padding-right: calc(var(--fluid-px) + var(--safe-right));
+  padding-left: calc(var(--fluid-px) + var(--wl-safe-left));
+  padding-right: calc(var(--fluid-px) + var(--wl-safe-right));
   padding-top: var(--fluid-py);
-  padding-bottom: calc(var(--fluid-py) + var(--safe-bottom));
+  padding-bottom: calc(var(--fluid-py) + var(--wl-bottom-clearance) + var(--wl-audio-bar-h, 0px));
 }
 
-/* Fluid Launcher Shell: fills remaining 100dvh and distributes vertical spacing evenly */
+/* Fluid Launcher Shell: fills remaining visualViewport height cleanly above bottom dock */
 .fluid-launcher-shell {
-  min-height: calc(100dvh - 6.25rem - var(--safe-top) - var(--safe-bottom));
+  min-height: calc(var(--wl-vvh, 100dvh) - 6.5rem - var(--wl-safe-top) - var(--wl-bottom-clearance) - var(--wl-audio-bar-h, 0px));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -66,7 +90,7 @@
 
 @media (min-width: 768px) {
   .fluid-launcher-shell {
-    min-height: calc(100dvh - 5.5rem);
+    min-height: calc(var(--wl-vvh, 100dvh) - 5.5rem - var(--wl-safe-top) - var(--wl-audio-bar-h, 0px));
   }
 }
 
@@ -79,6 +103,44 @@
 
 .fluid-launcher-card {
   padding: var(--fluid-card-p);
+}
+
+/* Unified Modal & Fullscreen Safe-Area Contracts (Avoids Top Pinhole/Notch & Bottom Nav/Bar Overlap) */
+.wl-modal-backdrop {
+  padding-top: calc(var(--wl-safe-top, env(safe-area-inset-top, 0px)) + clamp(0.5rem, 1.5dvh, 1rem));
+  padding-bottom: calc(var(--wl-bottom-clearance, env(safe-area-inset-bottom, 0px)) + clamp(0.5rem, 1.5dvh, 1rem));
+  padding-left: calc(clamp(0.5rem, 2.5vw, 1rem) + var(--wl-safe-left, env(safe-area-inset-left, 0px)));
+  padding-right: calc(clamp(0.5rem, 2.5vw, 1rem) + var(--wl-safe-right, env(safe-area-inset-right, 0px)));
+}
+
+.wl-modal-panel {
+  max-height: calc(
+    var(--wl-vvh, 100dvh) - var(--wl-safe-top, env(safe-area-inset-top, 0px)) -
+      var(--wl-bottom-clearance, env(safe-area-inset-bottom, 0px)) - clamp(1rem, 3dvh, 2rem)
+  );
+}
+
+.wl-bottom-sheet-backdrop {
+  padding-top: calc(var(--wl-safe-top, env(safe-area-inset-top, 0px)) + 0.75rem);
+  padding-bottom: calc(var(--wl-bottom-clearance, env(safe-area-inset-bottom, 0px)) + 0.5rem);
+  padding-left: calc(0.5rem + var(--wl-safe-left, env(safe-area-inset-left, 0px)));
+  padding-right: calc(0.5rem + var(--wl-safe-right, env(safe-area-inset-right, 0px)));
+}
+
+.wl-bottom-sheet-panel {
+  max-height: calc(
+    var(--wl-vvh, 100dvh) - var(--wl-safe-top, env(safe-area-inset-top, 0px)) -
+      var(--wl-bottom-clearance, env(safe-area-inset-bottom, 0px)) - 1.5rem
+  );
+}
+
+.wl-fullscreen-safe {
+  height: var(--wl-vvh, 100dvh);
+  max-height: var(--wl-vvh, 100dvh);
+  padding-top: calc(var(--wl-safe-top, env(safe-area-inset-top, 0px)) + clamp(0.375rem, 1.2dvh, 1rem));
+  padding-bottom: calc(var(--wl-safe-bottom, env(safe-area-inset-bottom, 0px)) + clamp(0.375rem, 1.2dvh, 1rem));
+  padding-left: calc(clamp(0.375rem, 2vw, 1rem) + var(--wl-safe-left, env(safe-area-inset-left, 0px)));
+  padding-right: calc(clamp(0.375rem, 2vw, 1rem) + var(--wl-safe-right, env(safe-area-inset-right, 0px)));
 }
 
 /* Hide scrollbars for sleek mobile/tablet navigation and chip carousels */

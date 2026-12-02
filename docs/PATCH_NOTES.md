@@ -2,7 +2,76 @@
 
 ---
 
-## 🚀 Version 4.15.0 (최신 업데이트)
+## 🚀 Version 4.19.0 (최신 업데이트)
+
+### 📱 모바일 기기 화면 자동 인식·전체 비율 스케일링 & 상단 핀홀·하단 바 겹침 방지 안전 영역 (`deviceViewportService.ts`, `index.css`, `index.html`, `capacitor.config.json`, `Navbar.tsx`, `AudioPlayerBar.tsx`, 전 모달/전체화면)
+- **📐 실시간 기기 해상도·방향·가상 키보드 자동 인식 및 폰트/레이아웃 스케일링**:
+  - `src/services/deviceViewportService.ts`를 신설하고 `src/main.tsx` 부팅 직전에 `initDeviceViewportCalibration()`을 실행해 `visualViewport` API, `orientationchange`, 및 숨겨진 `env(safe-area-inset-*)` 프로브로 기기 크기(`compact-phone`/`phone`/`phablet`/`tablet`/`desktop`), 화면 방향, 소프트 키보드 열림 여부를 실시간 측정합니다.
+  - 루트 `<html>` 글꼴 크기(`--wl-font-scale`: `0.875x~1.0x`)와 가용 화면 높이(`--wl-vvh`), 하단 바 여유 높이(`--wl-bottom-clearance`), 오디오 바 높이(`--wl-audio-bar-h`)를 자동 동기화하며 `index.html`에 `viewport-fit=cover` 및 `interactive-widget=resizes-content`를 적용했습니다.
+- **🛡️ 모바일 웹 · Android APK 상단 핀홀(노치) & 하단 내비게이션/바 겹침 완전 차단**:
+  - Android WebView / Capacitor Standalone APK에서 `env(safe-area-inset-top/bottom)`가 `0px`로 보고되는 단말기에서도 안전 여백 폴백(`--wl-safe-top`, `--wl-safe-bottom`)을 자동 확보하고 `capacitor.config.json`에 Android `Keyboard.resize: "body"` 및 `resizeOnFullScreen` 설정을 추가했습니다.
+  - 상단 헤더·배너(`Navbar`, `InAppBrowserBanner`, `UpdateNotificationBanner`, `InactivityQuizToast`, `ComboStreakDisplay`, `ComboFeedbackOverlay`), 하단 4탭 바(키보드 입력 시 자동 숨김), `AudioPlayerBar`(실시간 높이 연동 및 하단 4탭 바 위로 적층), `AIRoleplayView` 채팅창, 전체화면 뷰(`QuizMode`, `StudentWordGame`, `SurpriseParentNagPopup`) 및 앱 내 **모든 모달·탐색 시트(25종)**에 `wl-modal-backdrop`/`wl-modal-panel`/`wl-bottom-sheet-panel`/`wl-fullscreen-safe` 안전 영역 계약을 일괄 적용했습니다.
+
+---
+
+## 🚀 Version 4.18.0
+
+### 🧭 첫 방문자 단계별 인터랙티브 사용법 안내 & 실시간 지시봉 체험 (`FirstUserGuideModal.tsx`, `App.tsx`, `Navbar.tsx`, `deviceStorageService.ts`, `ErrorBoundary.tsx`)
+- **🎯 1단계 — 이름 · 아바타 · 일일 목표 빠른 설정**:
+  - 첫 실행 시 기존의 무거운 전체 프로필 설정 창 대신 4단계 인터랙티브 가이드 모달(`FirstUserGuideModal`)이 자동으로 열립니다.
+  - 학습자 이름, 아바타(6종 프리셋), 추천 학년 수준 및 하루 목표 단어(`10 / 20 / 30 / 50` 프리셋 및 5단위 슬라이더)를 입력하면 실시간 미리보기 카드에서 예상 소요 시간과 주간 누적 단어 수를 즉시 확인할 수 있으며, 건너뛰기/저장 시 기본 프로필이 안전하게 생성됩니다.
+  - 브라우저 캐시 초기화 후 IndexedDB나 로컬 동기화 폴더에서 기존 프로필이 복원된 경우에는 가이드 완료 상태(`wordloop_first_run_guide_completed_v1`)를 자동 마킹해 재방문자를 방해하지 않습니다.
+- **🪄 2단계 — 3분 집중 루틴 구조 & 속도 연동 지시봉 라이브 체험**:
+  - SM-2 3단계 집중 루틴 흐름과 함께 실제 `BatonTrackedText` + `speechService.speakOnce`가 동작하는 체험 샌드박스를 탑재해 `0.8x~1.3x` 배속 전환 및 단어 클릭 이어 듣기를 바로 시연합니다.
+- **🚀 3~4단계 — 핵심 모드 바로가기 · 펫/온디바이스 저장 & `?` 버튼 언제든 재열기**:
+  - 발음 파형 교정·AI 원어민 회화·16종 인지 게임·오픈 사전으로 즉시 이동하고, 학습 펫 키우기와 3계층 온디바이스 저장 구조를 확인한 뒤 `오늘의 3분 루틴 바로 시작`으로 진입할 수 있습니다.
+  - 가이드를 닫은 뒤에도 상단 내비게이션의 **`?` 도움말 버튼**, 데스크톱 설정 메뉴, 모바일 하단 탐색 시트의 **`처음 사용법 안내`** 항목으로 언제든 다시 열 수 있습니다.
+
+---
+
+## 🚀 Version 4.17.1
+
+### 🛠️ 4차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 및 지시봉·오디오·문서 안정화 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `speechService.ts`, `audioEngine.ts`, `QuizMode.tsx`, `PronunciationModal.tsx`, `/docs/*`)
+- **📐 단일 행(`singleLine`) 공백 소실 수정 & 미니 플레이어 가로 스크롤 연결 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `QuizMode.tsx`)**:
+  - `singleLine` 모드에서 Flexbox(`inline-flex flex-wrap`) 사용 시 단어 사이 공백 텍스트 노드가 `0px`로 접히고 줄바꿈 및 상단 지시봉 클리핑이 발생하던 문제를 `inline-block whitespace-nowrap pt-3.5`로 교정했습니다.
+  - `AudioPlayerBar` 최소화 필과 확장 플레이어에 `minimizedScrollRef`·`expandedScrollRef`(`autoScrollContainerRef`)를 연결해 긴 문장도 지시봉이 화면을 벗어나지 않고 부드럽게 따라가며, `QuizMode` `en_ko` 카드에서는 `singleLine`을 해제해 좁은 화면 숙어 줄바꿈을 보장했습니다.
+- **⏱️ 슬라이더 연속 드래그 타이머 기아 해결 & 발화 콜백 레이스 차단 (`speechService.ts`)**:
+  - `currentWordStartedAtMs`를 추적해 `handleLivePaceResync()`가 지시봉 속도 보정 슬라이더 연속 드래그 중에도 현재 단어의 경과 시간을 보존(`performance.now() - elapsedInWord`)하도록 수정했습니다.
+  - `speakWithCallbacks()`에 `speakCallbacksSeq` 시퀀스 가드를 적용해 취소/배속 변경 직후 지연 도착하는 구버전 `onend`/`onerror`를 무시하고, `maybeResyncActiveBatonSpeed()` 재시작 컨텍스트가 `onStart`/`onEnd`/`onError`/`onWordBoundary` 콜백과 실시간 `this.settings.speed`를 유지하도록 보강했습니다.
+- **🎙️ 순차 발음 비교 완료 대기 & 음절 카드 지시봉 동기화 (`audioEngine.ts`, `PronunciationModal.tsx`)**:
+  - `playTargetPhrase()`·`playSequentialComparison()`의 5초 고정 추측 타임아웃을 실제 `speechService.speakOnce` 완료/오류 콜백 대기(안전 타임아웃 병행)로 교체해 긴 문장 조기 절단을 방지하고, `PronunciationModal` 음절 드릴 카드의 원어민 버튼에도 `sourceId`를 연결해 지시봉이 동작하도록 개선했습니다.
+- **📚 전 `/docs` 기술·보안·아키텍처·출시가이드·사용자 문서 `v4.17.1` 동기화**:
+  - `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `PATCH_NOTES.md`, `WorkLog.md`, `README.md`, `USER_GUIDE.md` 전체를 최신 코드와 일치시켰습니다.
+
+---
+
+## 🚀 Version 4.17.0
+
+### 🎯 말하기 속도 연동 지시봉 단어 이동속도 정밀 동기화 강화 (`speechBatonUtils.ts`, `speechService.ts`, `BatonTrackedText.tsx`, `AudioSettingsModal.tsx`)
+- **🧠 음성 엔진별 실시간 자동 속도 학습 (`recordVoiceCalibration`, `getVoiceTempoFactor`)**:
+  - 발화가 정상 종료될 때마다 예측 발화 시간(`computePredictedUtteranceDurationMs`)과 실제 실측 시간(`performance.now()` - 리드인 보정)을 비교해 현재 선택된 음성 URI(`voiceURI`) 또는 폴백 오디오별 고유 템포 배율(`0.65x~1.55x`)을 지수이동평균(EMA)으로 자동 학습·영속화(`wordloop_baton_voice_calibration_v1`)합니다.
+  - `AudioSettingsModal` 지시봉 보정 섹션에 **`🎯 현재 음성 자동 동기화 (N문장 학습됨)`** 상태 배지와 **`[초기화]`** 버튼을 추가했습니다.
+- **🔤 영어 음절·약어·숫자·문장부호 프로소디 모델 (`estimateWordSyllables`, `extractTimingTokens`)**:
+  - 단순 문자 길이 대신 묵음 `-e`·`-ed/-es`·이중모음(`ia/io/eo`)·대문자 약어(`USA`/`API`)·숫자·한글 음절을 분해해 실제 발화 길이에 가깝게 단어별 가중치를 산출합니다.
+- **⏱️ 무드리프트 절대 타임라인 · 무중단 보정 · 40ms 오디오 추적**:
+  - `performance.now()` 절대 마감 스케줄링과 초기 발성 지연(`computeUtteranceLeadInMs`) 반영으로 긴 문장에서도 타이머 누적 오차가 쌓이지 않습니다.
+  - 네이티브 `onboundary`의 비단어(`sentence`) 리셋 차단 및 중간 멈춤 자동 복구 워치독(`2.4x` 초과 시 합성 추적 즉시 인계), HTML5 폴백 오디오의 **40ms 고주파 폴링 + 누적 음향 가중치(`findTokenAtAcousticRatio`) 매핑**, 그리고 **`setBatonPace()` 호출 시 음성을 끊지 않는 무중단 지시봉 재동기화**를 구현했습니다.
+
+---
+
+## 🚀 Version 4.16.0
+
+### 🪄 앱 전 화면 말하기 속도 연동 지시봉 100% 확장 적용 (25개 학습·게임·사전·음성 UI 추가 통합)
+- **🔍 가로 자동 스크롤 & 사전·커리큘럼·미니 플레이어·팝업 전면 통합 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `CommercialDictionarySearch.tsx`, `CurriculumExplorerModal.tsx`, `DailyQuestModal.tsx`, `SurpriseParentNagPopup.tsx`)**:
+  - `BatonTrackedText`에 단일 행 가로 자동 스크롤(`deltaLeft`)을 추가해 최소화 플로팅 바(`AudioPlayerBar`)에서도 발화 중인 단어를 놓치지 않고 따라갑니다.
+  - `CommercialDictionarySearch`(표제어·예문·영영 정의·정의 예문), `CurriculumExplorerModal`(단어·예문), `DailyQuestModal`(오늘의 단어·예문), `StatsDashboard`(약점 단어), `VocabCard` 표제어, `VocabList` 랜덤 대표 문장, `SurpriseParentNagPopup` 영어/이중언어 응원 음성까지 모두 속도 연동 지시봉과 단어 클릭 이어 듣기를 지원합니다.
+- **🎮 전 퀴즈·인지·퍼즐 게임 · 발음 교정 & 녹음 히스토리 통합 (`QuizMode.tsx`, `StudentWordGame.tsx`, `PronunciationCorrectionReport.tsx`, `RecordingHistoryModal.tsx` 외)**:
+  - `QuizMode`(빈칸 Cloze·스피드·객관식·오답 복습·영영풀이 공개), `SentenceSpeedRushGame`(보기 및 방금 완성한 문장 티커), `FlashcardRecallGame`, `MetacognitiveDuelGame`, `ScaffoldedContextGame`, `GameScaffoldingBar`(3단계 예문 힌트), `RhythmWordGame`, `SwipeMatchGame`, `WordMatchGame`, `StudentWordGame`(스펠링·스피드 영영풀이), `WordBlockGame`, `CrosswordGame`, `PetFoodQuizOverlay`에 지시봉을 연동했습니다.
+  - `PronunciationModal`(히스토리·그룹 단어·구간 듣기), `PronunciationCorrectionReport`(최소대립쌍 비교 포함), `RecordingHistoryModal`(대상 문장 원음/순차 비교 재생)에서도 지시봉이 말하기 속도에 맞춰 이동합니다.
+
+---
+
+## 🚀 Version 4.15.0
 
 ### 🪄 말하기 속도 연동 지시봉 단어 이동 전 학습 영역 확대 (`speechService.ts`, `speechBatonUtils.ts`, `BatonTrackedText.tsx`)
 - **⚡ 중앙 지시봉 추적 엔진 & 공용 UI (`speechService.ts`, `speechBatonUtils.ts`, `BatonTrackedText.tsx`)**:

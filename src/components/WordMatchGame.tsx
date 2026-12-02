@@ -31,6 +31,7 @@ import { speechService } from '../services/speechService';
 import { getCleanKoreanMeaning, getEnglishDefinition } from '../utils/meaningUtils';
 import { buildAdaptiveVocabQueue, loadCognitiveStats, shuffleFisherYates } from '../services/cognitiveGameEngine';
 import { playSfx } from '../services/sfxEngine';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface WordMatchGameProps {
   words: VocabItem[];
@@ -275,7 +276,7 @@ export const WordMatchGame: React.FC<WordMatchGameProps> = ({
 
     // Play pronunciation if word card
     if (card.type === 'word') {
-      speechService.speakOnce(card.content);
+      speechService.speakOnce(card.content, 'en-US', undefined, { sourceId: `match-${card.id}` });
     }
     playCardSound('flip');
 
@@ -314,7 +315,7 @@ export const WordMatchGame: React.FC<WordMatchGameProps> = ({
         // Speak word if 2nd clicked card was meaning card
         const wordCard = firstCard.type === 'word' ? firstCard : secondCard;
         if (secondCard.type !== 'word') {
-          speechService.speakOnce(wordCard.content);
+          speechService.speakOnce(wordCard.content, 'en-US', undefined, { sourceId: `match-${wordCard.id}` });
         }
 
         // Notify High Score outside of state updater
@@ -667,7 +668,17 @@ export const WordMatchGame: React.FC<WordMatchGameProps> = ({
                     {isFlippedOrMatched ? (
                       <div className="flex flex-col items-center justify-center h-full w-full py-0.5 min-w-0">
                         <span className="font-black leading-snug tracking-tight drop-shadow-sm px-1 text-center break-words break-keep max-w-full">
-                          {card.content}
+                          {isWord ? (
+                            <BatonTrackedText
+                              text={card.content}
+                              sourceIds={[`match-${card.id}`]}
+                              fallbackMatchByText
+                              surface="dark"
+                              compact
+                            />
+                          ) : (
+                            card.content
+                          )}
                         </span>
                         {card.subContent && cardCount <= 12 && (
                           <span className="text-[10px] sm:text-xs opacity-85 font-medium truncate max-w-full mt-0.5">
@@ -708,8 +719,8 @@ export const WordMatchGame: React.FC<WordMatchGameProps> = ({
 
       {/* STAGE CLEAR VICTORY MODAL */}
       {isStageCleared && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-md bg-white dark:bg-slate-900 border-2 border-emerald-500/50 rounded-3xl p-6 shadow-2xl text-center space-y-5 animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop animate-in fade-in duration-200">
+          <div className="w-full max-w-md bg-white dark:bg-slate-900 border-2 border-emerald-500/50 rounded-3xl p-5 sm:p-6 shadow-2xl text-center space-y-5 wl-modal-panel overflow-y-auto custom-scrollbar animate-in zoom-in-95 duration-200">
             {/* Header Icon & Stars */}
             <div className="space-y-2">
               <div className="w-16 h-16 bg-emerald-500/20 text-emerald-400 rounded-full flex items-center justify-center mx-auto shadow-inner">
@@ -796,8 +807,8 @@ export const WordMatchGame: React.FC<WordMatchGameProps> = ({
 
       {/* CARD COUNT & MODE CONFIGURATION MODAL */}
       {showConfigModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop animate-in fade-in duration-200">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-200 wl-modal-panel overflow-y-auto custom-scrollbar">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
               <div className="flex items-center gap-2">
                 <Boxes className="w-5 h-5 text-indigo-500" />

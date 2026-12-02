@@ -267,7 +267,7 @@ export const ConfettiCanvas: React.FC<ConfettiCanvasProps> = ({
   const isTitle = celebrationData.type === 'title_unlocked';
 
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center wl-modal-backdrop bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-300">
       {/* Full-screen HTML5 Confetti Canvas */}
       <canvas
         ref={canvasRef}
@@ -275,7 +275,7 @@ export const ConfettiCanvas: React.FC<ConfettiCanvasProps> = ({
       />
 
       {/* Level-Up Overlay Banner Card */}
-      <div className="relative z-20 w-full max-w-md rounded-3xl p-6 sm:p-8 bg-gradient-to-b from-slate-900 via-slate-900 to-indigo-950 text-white border-2 border-amber-400/60 shadow-2xl shadow-amber-500/20 text-center space-y-6 transform animate-in zoom-in-90 duration-300">
+      <div className="relative z-20 w-full max-w-md rounded-3xl p-5 sm:p-8 bg-gradient-to-b from-slate-900 via-slate-900 to-indigo-950 text-white border-2 border-amber-400/60 shadow-2xl shadow-amber-500/20 text-center space-y-5 sm:space-y-6 wl-modal-panel overflow-y-auto custom-scrollbar transform animate-in zoom-in-90 duration-300">
         {/* Glowing Aura Behind Card */}
         <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-48 h-48 bg-gradient-to-tr from-amber-400/30 via-pink-500/30 to-violet-500/30 rounded-full blur-3xl pointer-events-none animate-pulse" />
 

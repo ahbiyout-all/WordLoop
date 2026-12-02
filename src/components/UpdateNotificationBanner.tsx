@@ -52,7 +52,7 @@ export const UpdateNotificationBanner: React.FC<UpdateNotificationBannerProps> =
     <aside
       role="status"
       aria-live="polite"
-      className="fixed top-16 md:top-18 left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-2xl animate-in fade-in slide-in-from-top-3 duration-200 pointer-events-auto"
+      className="fixed top-[calc(3.5rem+var(--wl-safe-top))] md:top-[calc(4rem+var(--wl-safe-top))] left-1/2 -translate-x-1/2 z-50 w-[94%] max-w-2xl animate-in fade-in slide-in-from-top-3 duration-200 pointer-events-auto"
     >
       <div className="rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-indigo-200 dark:border-indigo-500/40 shadow-2xl p-3.5 sm:p-4 text-slate-900 dark:text-slate-100 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

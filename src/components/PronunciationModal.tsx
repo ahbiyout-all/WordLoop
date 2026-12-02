@@ -1268,8 +1268,8 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl max-w-2xl w-full max-h-[92dvh] flex flex-col shadow-2xl relative overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop animate-in fade-in duration-200">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl max-w-2xl w-full wl-modal-panel flex flex-col shadow-2xl relative overflow-hidden">
         
         {/* Sticky Top Header & Tab Switcher */}
         <div className="shrink-0 px-4 pt-3.5 sm:px-6 sm:pt-5 bg-white dark:bg-slate-900 z-10">
@@ -1986,12 +1986,21 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                                   : 'text-slate-700 dark:text-slate-200'
                               }`}
                             >
-                              {group.word}
+                              <BatonTrackedText
+                                text={group.word}
+                                sourceIds={[`pron-group-${group.word}`]}
+                                compact
+                                singleLine
+                              />
                             </span>
                             <button
                               type="button"
-                              onClick={() => speechService.speakOnce(group.word)}
-                              className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5"
+                              onClick={() =>
+                                speechService.speakOnce(group.word, 'en-US', undefined, {
+                                  sourceId: `pron-group-${group.word}`,
+                                })
+                              }
+                              className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                               title={`'${group.word}' 원어민 발음 듣기`}
                             >
                               <Volume2 className="w-3 h-3" />
@@ -2308,7 +2317,9 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  speechService.speakOnce(syl.word);
+                                  speechService.speakOnce(syl.word, 'en-US', undefined, {
+                                    sourceId: `pron-group-${syl.word}`,
+                                  });
                                 }}
                                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold transition-all active:scale-95"
                                 title={`'${syl.word}' 원어민 발음 듣기`}
@@ -2461,7 +2472,19 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                             ⏰ {snippet.timestamp}
                           </span>
                           <p className="text-sm font-extrabold text-slate-900 dark:text-white">
-                            "{snippet.targetText}"
+                            <BatonTrackedText
+                              text={snippet.targetText}
+                              sourceIds={[`snippet-target-${snippet.id}`]}
+                              quoteWrap
+                              compact
+                              onWordClick={(charIdx) =>
+                                speechService.playItemFromChar(
+                                  `snippet-target-${snippet.id}`,
+                                  snippet.targetText,
+                                  charIdx
+                                )
+                              }
+                            />
                           </p>
                         </div>
 
@@ -2599,7 +2622,18 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                             <div className="flex items-center gap-2">
                               <span className="text-[10px] font-bold text-indigo-500 uppercase">표적:</span>
                               <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                                "{item.targetText}"
+                                <BatonTrackedText
+                                  text={item.targetText}
+                                  sourceIds={[`pron-history-${item.id}`]}
+                                  quoteWrap
+                                  compact
+                                  onWordClick={(charIdx) =>
+                                    speechService.speakOnce(item.targetText, 'en-US', undefined, {
+                                      sourceId: `pron-history-${item.id}`,
+                                      startFromChar: charIdx,
+                                    })
+                                  }
+                                />
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
@@ -2615,9 +2649,11 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                speechService.speakOnce(item.targetText);
+                                speechService.speakOnce(item.targetText, 'en-US', undefined, {
+                                  sourceId: `pron-history-${item.id}`,
+                                });
                               }}
-                              className="p-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white transition-all shrink-0"
+                              className="p-1 rounded-lg bg-indigo-500/10 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white transition-all shrink-0 cursor-pointer"
                               title="원어민 발음 다시 듣기"
                             >
                               <Volume2 className="w-3.5 h-3.5" />
@@ -2698,8 +2734,8 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
 
         {/* Microphone Troubleshooting Guide Sub-Modal */}
         {showMicGuideModal && (
-          <div className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden relative animate-in zoom-in-95 duration-200">
+          <div className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-md flex items-center justify-center wl-modal-backdrop animate-in fade-in duration-200">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl max-w-lg w-full wl-modal-panel flex flex-col shadow-2xl overflow-hidden relative animate-in zoom-in-95 duration-200">
               
               {/* Modal Header */}
               <div className="shrink-0 px-4 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-900/90">

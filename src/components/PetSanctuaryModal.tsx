@@ -634,7 +634,7 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center wl-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -643,7 +643,7 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="pet-sanctuary-title"
-        className="relative w-full max-w-5xl max-h-[92dvh] rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden"
+        className="relative w-full max-w-5xl wl-modal-panel rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl flex flex-col overflow-hidden"
       >
         <PetEvolutionOverlay
           isOpen={Boolean(evolutionOverlay?.isOpen)}

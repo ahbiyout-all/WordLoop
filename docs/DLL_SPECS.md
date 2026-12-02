@@ -1,6 +1,6 @@
 # WordLoop 모듈 및 네이티브 패키지 명세서 (DLL & Module Specs)
 
-**문서 버전:** v4.12.1  
+**문서 버전:** v4.17.1  
 **프로젝트:** WordLoop AI Multi-Platform Suite  
 **레포지토리:** https://github.com/ahbiyout-all/WordLoop  
 **순수 창작 DLL 상세 기술 문서:** [/docs/NATIVE_DLL_ARCHITECTURE.md](./NATIVE_DLL_ARCHITECTURE.md)
@@ -73,11 +73,12 @@ WordLoop는 크로스 플랫폼 호환성과 독립적인 실행을 보장하기
   - 빌드 스크립트: `scripts/sync-ios.js`
   - 산출물: `WordLoop-iOS-Project-v{version}.zip` / PWA 전체화면 설치
 
-### 2.3 🎙️ 실시간 음성 분석 및 파형 동기화 엔진 (`audioWaveformUtils.ts`)
+### 2.3 🎙️ 실시간 음성 분석 · 레트로 SFX & 속도 연동 지시봉 엔진 (`audioWaveformUtils.ts`, `audioEngine.ts`, `speechService.ts`, `sfxEngine.ts`)
 - **주요 모듈:**
   - `Voice Activity Detection (Smart VAD)`: 단어/문장 길이에 따른 묵음 감지 및 녹음 자동 정지
-  - `PCM Waveform Superimposition`: 원어민 오디오와 사용자 녹음 오디오 파형 정규화 및 1:1 오버레이
-  - `Syllable Alignment Engine`: 음절 단위 진단 점수 및 발음 미흡 구간 추출
+  - `PCM Waveform Superimposition`: 원어민 오디오와 사용자 녹음 오디오 파형 정규화 및 1:1 오버레이 (`audioEngine.ts`는 `speechService.speakOnce` 완료 콜백 기반 순차 비교 재생 지원)
+  - `Syllable Alignment & Speech Baton`: 영어 음절/휴지 프로소디 및 음성 URI별 EMA 자동 속도 캘리브레이션, `performance.now()` 무드리프트 지시봉 추적
+  - `Retro Arcade Web Audio Synth (sfxEngine.ts)`: 싱글톤 `AudioContext` 기반 100% 오프라인 28종 레트로 효과음 합성 및 5개 영역 개별 제어
 
 ### 2.4 🎯 취약 어휘 타겟 복습 퀴즈 엔진 (`QuizMode.tsx`)
 - **마스터 등급:**
@@ -89,10 +90,8 @@ WordLoop는 크로스 플랫폼 호환성과 독립적인 실행을 보장하기
   - 1단계 단어 정답 시 ➔ 2단계 승급
   - 오답 시 ➔ 0단계 유지 및 상세 오답 리포트(단어, 발음기호, 뜻, 예문) 노출
 
-### 2.5 🔄 GitHub Releases 실시간 자동 업데이트 엔진 (`githubUpdateService.ts`)
-- **API 엔드포인트:** `https://api.github.com/repos/ahbiyout-all/WordLoop/releases/latest`
+### 2.5 🔄 알림 우선 · 확인 후 자동 셀프 교체 업데이트 엔진 (`githubUpdateService.ts`, `UpdateNotificationBanner.tsx`, `electron/main.cjs`)
+- **감지 소스:** 라이브 서버(`/api/health`, `no-store`) · GitHub Releases API(`releases/latest`) · 대기 Service Worker
 - **동작 방식:**
-  - 앱 시작 시 백그라운드로 최신 릴리스 버전 조회
-  - 현재 버전과 Semver 비교 (`compareVersions`)
-  - 신규 버전 발견 시 상단 네비게이션 바 배지 및 모달(`GitHubUpdateModal.tsx`) 알림
-  - PC(.exe), 안드로이드(.apk), iOS 패키지 직접 다운로드 링크 제공
+  - 앱 시작·15분 주기·탭 복귀 시 신규 버전을 다중 감지하고 상단 알림 배너(`UpdateNotificationBanner`)로 사전 안내
+  - 사용자 **`[확인]`** 시에만 ① `localStorage`/IndexedDB 안전 백업 → ② 환경별 자동 셀프 교체(웹/PWA `SKIP_WAITING` + 무캐시 재부팅, Electron `native:updater:downloadAndReplace` URL allowlist·`MZ`/`PK` 매직바이트 검증 인스톨러 교체, Android `ReadableStream` 바이트 진행률 & `PK` 검증 APK 다운로드) 실행

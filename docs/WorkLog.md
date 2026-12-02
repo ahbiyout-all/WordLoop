@@ -1,8 +1,60 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
-**최종 작업 일시:** 2026-12-01  
-**현재 버전:** WordLoop v4.15.0 (`41500`)  
+**최종 작업 일시:** 2026-12-02  
+**현재 버전:** WordLoop v4.19.0 (`41900`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.19.0 — 모바일 화면 자동 인식·전체 비율 스케일링 & 상단 핀홀·하단 바 겹침 방지 안전 영역 구축
+- **실시간 뷰포트·안전영역 캘리브레이션 서비스 (`src/services/deviceViewportService.ts`, `src/main.tsx`, `index.html`, `capacitor.config.json`)**:
+  - `visualViewport`·`window.resize`·`orientationchange`·CSS `env(safe-area-inset-*)` 프로브를 결합해 `deviceTier`, `isKeyboardOpen`, `isAndroid`, `isStandaloneApp`을 감지하고 Android WebView/APK 폴백 안전 여백까지 포함한 `--wl-*` CSS 변수를 실시간 동기화.
+  - `index.html`에 `viewport-fit=cover`, `interactive-widget=resizes-content`, 안전 여백 적용 프리로더 반영 및 `capacitor.config.json` Android WebView/Keyboard 리사이즈 설정 추가.
+- **통합 유동 레이아웃·크롬·전 모달/전체화면 안전 영역 일괄 적용 (`src/index.css`, `App.tsx`, `Navbar.tsx`, `AudioPlayerBar.tsx` 외 25개 컴포넌트)**:
+  - `.wl-modal-backdrop`, `.wl-modal-panel`, `.wl-bottom-sheet-backdrop`, `.wl-bottom-sheet-panel`, `.wl-fullscreen-safe` 규격 및 `--wl-font-scale` 루트 글꼴 스케일링 도입.
+  - `Navbar` 상단 핀홀 패딩·하단 4탭 바 키보드 자동 숨김, `AudioPlayerBar` `ResizeObserver` 높이 동기화 및 하단 바 위 적층, 상/하단 토스트·배너·AI 롤플레잉 채팅창·전체화면 퀴즈/게임·25종 전체 모달 안전 여백 적용 완료.
+
+---
+
+## 📌 Milestone: v4.18.0 — 첫 방문 사용자 단계별 인터랙티브 사용법 안내 모달 & `?` 도움말 재열기 경로 구현
+- **단계별 온보딩 가이드 컴포넌트 (`src/components/FirstUserGuideModal.tsx`)**:
+  - 1단계(이름·아바타·일일 목표 빠른 설정 + 실시간 예상 학습량 미리보기), 2단계(3분 집중 루틴 + `BatonTrackedText`/`speechService` 속도 연동 지시봉 라이브 체험), 3단계(발음 교정·AI 롤플레잉·16종 게임·오픈 사전 탐색 및 즉시 이동), 4단계(펫·3계층 온디바이스 저장 안내 + 루틴 바로 시작) 구현.
+  - `ESC`/배경 클릭/언마운트 시 `speechService.stop()` 오디오 정리 및 완료 키(`wordloop_first_run_guide_completed_v1`) 관리 유틸리티 제공.
+- **첫 실행 분기 · 복구 · 초기화 & 상단 도움말 버튼 통합 (`src/App.tsx`, `src/components/Navbar.tsx`, `src/services/deviceStorageService.ts`, `src/components/ErrorBoundary.tsx`)**:
+  - 첫 방문 자동 진입을 `UserProfileModal`에서 `FirstUserGuideModal`로 전환하고, IndexedDB/폴더 복원 시 완료 자동 마킹, 전체 데이터 초기화/캐시 정리 시 재노출 복원.
+  - `Navbar` 우측 유틸리티 바의 `?`(`HelpCircle`) 버튼과 데스크톱 설정 메뉴·모바일 탐색 시트에 `처음 사용법 안내` 재진입 경로 추가.
+
+---
+
+## 📌 Milestone: v4.17.1 — 4차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 지시봉/오디오 버그 6건 수정 & `/docs` 전면 동기화
+- **단일 행 지시봉 레이아웃 & 오디오 바 스크롤 수정 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `QuizMode.tsx`)**:
+  - `singleLine` 스타일을 `inline-flex flex-wrap`에서 `inline-block whitespace-nowrap pt-3.5`로 교체해 공백 토큰 붕괴·줄바꿈·지시봉 잘림을 제거하고, `AudioPlayerBar` 최소화/확장 바에 `autoScrollContainerRef`를 연결하며 `QuizMode` `en_ko` 표제어에서 `singleLine`을 해제.
+- **슬라이더 드래그 마감 기아·발화 콜백 레이스·순차 비교 조기 절단 해결 (`speechService.ts`, `audioEngine.ts`, `PronunciationModal.tsx`)**:
+  - `currentWordStartedAtMs` 보존으로 `handleLivePaceResync()` 드래그 정지 현상을 해결하고, `speakCallbacksSeq` 시퀀스 가드 및 `activeOnceRestartContext` 콜백/실시간 배속 보존 적용.
+  - `audioEngine.ts`의 고정 5초 추측 대기를 `speakOnce` `onEnd`/`onError` 완료 대기로 교체하고 `PronunciationModal` 음절 드릴 버튼에 `sourceId` 연동.
+- **`/docs` 전체 문서 및 버전 메타데이터 v4.17.1 현행화**:
+  - `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `PATCH_NOTES.md`, `WorkLog.md`, `README.md`, `USER_GUIDE.md` 및 `version.ts`/`package.json`/`metadata.json`/`index.html`/`patchNotesData.ts` 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.17.0 — 말하기 속도 연동 지시봉 단어 이동속도 정밀 동기화 강화
+- **프로소디 & 음향 가중치 모델 (`src/utils/speechBatonUtils.ts`)**:
+  - `estimateWordSyllables()`(영어 음절/묵음/이중모음/약어/숫자/한글), `computeUtteranceLeadInMs()`, `computePredictedUtteranceDurationMs()`, `findTokenAtAcousticRatio()` 구현 및 `computeCalibratedWordDurationMs()`에 `voiceTempoFactor`·음절 프로소디 통합.
+- **음성별 자동 속도 학습 · 무드리프트 스케줄러 · 무중단 보정 (`src/services/speechService.ts`)**:
+  - 음성 URI 및 폴백 오디오별 `tempoFactor`(`0.65x~1.55x`) EMA 자동 학습/초기화(`getVoiceCalibrationSummary`, `resetVoiceCalibration`) 구현.
+  - `performance.now()` 절대 마감 스케줄러, `onboundary` word-only 가드 & 멈춤 복구 워치독, HTML5 `<audio>` 40ms 고주파 폴링, 재생 중 `setBatonPace()` 무중단 재동기화(`activeTrackerPaceResync`) 구현.
+- **UI 반응성 & 설정 (`src/components/BatonTrackedText.tsx`, `src/components/AudioSettingsModal.tsx`)**:
+  - 고속 발화(`combinedPace >= 1.2`) 시 스크롤 즉시 추종(`auto`/`smooth` 자동 전환), 오디오 설정 내 자동 동기화 상태/초기화 버튼 및 테스트 문장 단어 클릭 점프 지원.
+
+---
+
+## 📌 Milestone: v4.16.0 — 말하기 속도 연동 지시봉 앱 100% 확장 (사전·퀴즈·인지/퍼즐 게임·발음교정·녹음기록·팝업)
+- **공용 엔진 보강 (`src/components/BatonTrackedText.tsx`)**:
+  - `autoScrollContainerRef`가 수직 스크롤뿐 아니라 단일 행 가로(`deltaLeft`) 자동 스크롤도 지원하도록 개선해 `AudioPlayerBar` 최소화 플로팅 바 추적 완성.
+- **25개 추가 UI 통합 완료**:
+  - **사전·탐색·홈·알림**: `AudioPlayerBar`(최소화 필), `VocabCard`(단어 표제어), `VocabList`(랜덤 대표 문장), `CommercialDictionarySearch`(표제어/예문/영영정의/정의예문), `CurriculumExplorerModal`(단어/예문), `DailyQuestModal`(오늘의 단어/예문), `StatsDashboard`(약점 단어), `SurpriseParentNagPopup`(영어/이중언어 잔소리 TTS).
+  - **발음·녹음**: `PronunciationModal`(그룹/구간/히스토리), `PronunciationCorrectionReport`(음소 그룹/최소대립쌍 비교), `RecordingHistoryModal`(대상 문장 비교 재생).
+  - **전 퀴즈·인지·퍼즐 게임**: `QuizMode`(Cloze/스피드/객관식/오답 복습/영영 예문), `SentenceSpeedRushGame`(선택지 & 방금 완성 문장 티커), `GameScaffoldingBar`(Tier 3 예문), `ScaffoldedContextGame`, `FlashcardRecallGame`, `MetacognitiveDuelGame`, `RhythmWordGame`, `SwipeMatchGame`, `WordMatchGame`, `StudentWordGame`(스펠링/스피드 영영풀이), `WordBlockGame`, `CrosswordGame`, `PetFoodQuizOverlay`.
 
 ---
 

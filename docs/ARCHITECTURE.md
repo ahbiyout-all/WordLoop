@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.15.0)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.19.0)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -19,6 +19,7 @@
 │                            ▼                                               │
 │  ┌──────────────────────────────────────────────────────────────────────┐  │
 │  │ Core Services (/src/services & /src/utils)                           │  │
+│  │  • deviceViewportService.ts  (모바일 뷰포트·폰트 스케일·안전영역)   │  │
 │  │  • freeAiRegistryCore.ts     (가중치 로테이션·일일점검·예비풀 교체)  │  │
 │  │  • freeAiService.ts          (브라우저 직결·텔레메트리·정적폴백)    │  │
 │  │  • srsEngineService.ts       (SM-2 복습 간격 · Today 큐 생성)        │  │
@@ -28,9 +29,10 @@
 │  │  • persistentStorageEngine.ts(IndexedDB Blob · Gzip · 로컬폴더 동기화)│  │
 │  │  • deviceStorageService.ts   (Compact v2 델타 · Schema v3 .json.gz)  │  │
 │  │  • autoSavePersistenceService.ts (종료 동기 델타 스냅샷 보호)         │  │
-│  │  • speechService.ts          (싱글톤 AudioContext·속도연동 지시봉 TTS)│  │
-│  │  • speechBatonUtils.ts       (비선형 지시봉 속도 보정·단어 매핑 엔진)│  │
-│  │  • BatonTrackedText.tsx      (O(1) sourceId 기반 전역 지시봉 UI 컴포넌트)│  │
+│  │  • speechService.ts          (음성학습·무드리프트·시퀀스가드 TTS)    │  │
+│  │  • speechBatonUtils.ts       (음절·휴지 프로소디·음향가중치 매핑)   │  │
+│  │  • BatonTrackedText.tsx      (O(1) sourceId·단일행/자동스크롤 UI)   │  │
+│  │  • audioEngine.ts            (DTW·완료콜백 기반 순차 발음 비교)     │  │
 │  │  • sfxEngine.ts              (레트로 아케이드 28종 SFX·5영역 제어)   │  │
 │  │  • pronunciationReportService.ts (AbortController 디바운스 AI 진단)  │  │
 │  │  • phonemeAnalysisUtils.ts   (자소-IPA 정렬 · 음소 오류 휴리스틱)    │  │
@@ -61,7 +63,12 @@
 
 ## 📁 주요 계층별 구성 요소
 
-### 1. 프론트엔드 UI & 번들 최적화 (`/src/components`)
+### 1. 프론트엔드 UI & 모바일 안전 영역/뷰포트 적응 (`/src/components`, `/src/services/deviceViewportService.ts`, `/src/index.css`)
+- **`deviceViewportService.ts` & 통합 Safe-Area/Fluid CSS 계약**:
+  - `initDeviceViewportCalibration()`이 `visualViewport`·`orientationchange`·`env(safe-area-inset-*)` 프로브와 Android WebView/Standalone APK 폴백을 결합해 `--wl-vvh`, `--wl-font-scale`, `--wl-safe-top/bottom/left/right`, `--wl-bottom-clearance`, `--wl-audio-bar-h`를 실시간 동기화합니다.
+  - 전 팝업 모달·바텀 시트·전체화면 뷰에 `.wl-modal-backdrop`/`.wl-modal-panel`, `.wl-bottom-sheet-backdrop`/`.wl-bottom-sheet-panel`, `.wl-fullscreen-safe` 규격을 적용해 상단 카메라 핀홀(노치)과 모바일 하단 4탭 바·오디오 바와의 겹침을 원천 차단하며, 소프트 키보드 열림 시 하단 내비게이션을 자동 숨깁니다.
+- **`FirstUserGuideModal.tsx`**:
+  - 첫 방문 시 자동 실행되며 상단 `Navbar`의 `?` 도움말 버튼으로 언제든 재열기 가능한 4단계 인터랙티브 온보딩 모달(이름/일일 목표 빠른 설정 · 라이브 속도 연동 지시봉 체험 · 핵심 모드 즉시 이동 · 펫/3계층 저장 안내).
 - **`TodayHub.tsx` & `FocusRoutinePlayer.tsx`**:
   - 초기 진입 시 즉시 로드되는 초심자 친화형 홈 허브와 3단계 집중 루틴 플레이어(`듣고 뜻 확인 → 4지선다 회상 → 발음/자가 평가`).
   - 루틴 시작 시 `sessionQueue`를 스냅샷해 SM-2 등급 반영 중 카드가 밀리거나 누락되지 않습니다.
@@ -101,7 +108,7 @@
 - **선택적 개인 Gemini SDK (`@google/genai`) 및 엄격 BYOK 격리**:
   - `generateGeminiContent()`가 `["gemini-4-hydrogen", "gemini-3.1-flash-lite"]` 폴백 체인으로 호출하며, `gemini_byok` 모드에서는 개인 키 누락·인증 실패(`401`/`429`) 시 서버 키나 가짜 성공으로 우회하지 않습니다.
 - **동적 버전/APK 메타데이터 & 스키마 정규화**:
-  - `package.json`에서 버전(`4.15.0`)과 `SERVER_VERSION_CODE`(`41500`)를 동적 파싱해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `package.json`에서 버전(`4.19.0`)과 `SERVER_VERSION_CODE`(`41900`)를 동적 파싱해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
   - 정적 웹 배포(GitHub Pages) 시 `vendor-react` 청크(`react`, `react-dom`, `scheduler`) 통합으로 ESM 순환 참조 부팅 오류를 차단하며, `/api/*` HTML 404 응답 시 `safeParseApiJson()`으로 안전 폴백합니다.
 
 ### 4. 레트로 아케이드 Web Audio 효과음(SFX) 아키텍처 (`sfxEngine.ts`)

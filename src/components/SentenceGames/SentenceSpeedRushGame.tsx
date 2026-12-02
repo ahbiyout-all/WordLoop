@@ -16,6 +16,7 @@ import { SentenceItem } from '../../types';
 import { speechService } from '../../services/speechService';
 import { buildAdaptiveSentenceQueue } from '../../services/cognitiveGameEngine';
 import { playSfx } from '../../services/sfxEngine';
+import { BatonTrackedText } from '../BatonTrackedText';
 
 interface SentenceSpeedRushGameProps {
   sentences: SentenceItem[];
@@ -47,6 +48,7 @@ export const SentenceSpeedRushGame: React.FC<SentenceSpeedRushGameProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [shuffledPool, setShuffledPool] = useState<SentenceItem[]>([]);
   const [feedback, setFeedback] = useState<'correct' | 'wrong' | null>(null);
+  const [lastCompletedSentence, setLastCompletedSentence] = useState<SentenceItem | null>(null);
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -64,6 +66,7 @@ export const SentenceSpeedRushGame: React.FC<SentenceSpeedRushGameProps> = ({
     setIsGameOver(false);
     setIsPlaying(true);
     setFeedback(null);
+    setLastCompletedSentence(null);
   }, [validSentences]);
 
   useEffect(() => {
@@ -130,7 +133,10 @@ export const SentenceSpeedRushGame: React.FC<SentenceSpeedRushGameProps> = ({
       }
 
       setFeedback('correct');
-      speechService.speakOnce(currentSentence.text);
+      setLastCompletedSentence(currentSentence);
+      speechService.speakOnce(currentSentence.text, 'en-US', undefined, {
+        sourceId: `speed-rush-${currentSentence.id}`,
+      });
     } else {
       // Wrong
       playSfx('quiz_wrong');
@@ -316,10 +322,50 @@ export const SentenceSpeedRushGame: React.FC<SentenceSpeedRushGameProps> = ({
             <span className="w-5 h-5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">
               {idx + 1}
             </span>
-            <span className="flex-1">{opt}</span>
+            <span className="flex-1">
+              <BatonTrackedText
+                text={opt}
+                sourceIds={
+                  opt === currentSentence.text
+                    ? [`speed-rush-${currentSentence.id}`]
+                    : []
+                }
+                compact
+              />
+            </span>
           </button>
         ))}
       </div>
+
+      {/* Live Baton Ticker for Last Completed Sentence */}
+      {lastCompletedSentence && (
+        <div className="px-3.5 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-xs">
+          <div className="min-w-0 flex-1">
+            <span className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 block">
+              ✓ 방금 완성한 문장 (속도 연동 지시봉)
+            </span>
+            <p className="font-bold text-slate-800 dark:text-slate-100 leading-snug">
+              <BatonTrackedText
+                text={lastCompletedSentence.text}
+                sourceIds={[`speed-rush-${lastCompletedSentence.id}`]}
+                quoteWrap
+                compact
+              />
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              speechService.speakOnce(lastCompletedSentence.text, 'en-US', undefined, {
+                sourceId: `speed-rush-${lastCompletedSentence.id}`,
+              })
+            }
+            className="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-700 dark:text-emerald-300 font-bold text-[11px] shrink-0 cursor-pointer"
+          >
+            다시 듣기
+          </button>
+        </div>
+      )}
     </div>
   );
 };

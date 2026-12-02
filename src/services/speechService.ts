@@ -1,10 +1,20 @@
 import { AudioSettings, PronunciationResult, WordMatch } from '../types';
 import {
+  BatonTimingToken,
   computeCalibratedWordDurationMs,
+  computePredictedUtteranceDurationMs,
+  computeUtteranceLeadInMs,
   extractTimingTokens,
+  findTokenAtAcousticRatio,
   findWordIndexAtChar,
   tokenizeTextForBaton,
 } from '../utils/speechBatonUtils';
+
+export interface VoiceTempoCalibrationEntry {
+  tempoFactor: number;
+  samples: number;
+  lastUpdatedAt: number;
+}
 
 export interface SpeechBatonState {
   sourceId: string | null;
@@ -28,6 +38,7 @@ export type SpeechStateListener = (state: {
 
 const AUDIO_SETTINGS_STORAGE_KEY = 'wordloop_audio_settings';
 const LEGACY_BATON_PACE_KEY = 'wordloop_roleplay_baton_pace';
+const VOICE_CALIBRATION_STORAGE_KEY = 'wordloop_baton_voice_calibration_v1';
 
 const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   speed: 0.9,       // Default comfortable speed for learners (0.9x)
@@ -233,6 +244,9 @@ class SpeechService {
   private onItemRepeatCallback: ((itemId: string, text: string, count: number) => void) | null = null;
   private fallbackAudio: HTMLAudioElement | null = null;
   private activeWordTrackerCleanup: (() => void) | null = null;
+  private activeTrackerPaceResync: ((nextPace: number) => void) | null = null;
+  private activeRateChangedDuringUtterance: boolean = false;
+  private voiceCalibrations: Record<string, VoiceTempoCalibrationEntry> = {};
   private speakCallbacksSeq: number = 0;
   private activeBaton: SpeechBatonState = {
     ...IDLE_BATON_STATE,
@@ -247,15 +261,116 @@ class SpeechService {
     useCustomRate: boolean;
     rate: number;
     batonSpeedMultiplier?: number;
+    onStart?: () => void;
+    onEnd?: () => void;
+    onError?: () => void;
+    onWordBoundary?: (charIndex: number, charLength?: number) => void;
   } | null = null;
 
   constructor() {
+    this.loadVoiceCalibrations();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       this.loadVoices();
       if (window.speechSynthesis.onvoiceschanged !== undefined) {
         window.speechSynthesis.onvoiceschanged = () => this.loadVoices();
       }
     }
+  }
+
+  private loadVoiceCalibrations() {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = localStorage.getItem(VOICE_CALIBRATION_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const clean: Record<string, VoiceTempoCalibrationEntry> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (
+            v &&
+            typeof v === 'object' &&
+            typeof (v as VoiceTempoCalibrationEntry).tempoFactor === 'number' &&
+            typeof (v as VoiceTempoCalibrationEntry).samples === 'number'
+          ) {
+            const entry = v as VoiceTempoCalibrationEntry;
+            clean[k] = {
+              tempoFactor: Math.max(0.65, Math.min(1.55, entry.tempoFactor)),
+              samples: Math.max(0, Math.round(entry.samples)),
+              lastUpdatedAt: entry.lastUpdatedAt || Date.now(),
+            };
+          }
+        }
+        this.voiceCalibrations = clean;
+      }
+    } catch {}
+  }
+
+  private saveVoiceCalibrations() {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.setItem(VOICE_CALIBRATION_STORAGE_KEY, JSON.stringify(this.voiceCalibrations));
+    } catch {}
+  }
+
+  public getVoiceTempoFactor(voiceKey: string): number {
+    return this.voiceCalibrations[voiceKey]?.tempoFactor ?? 1.0;
+  }
+
+  public getVoiceCalibrationSummary(lang: string = 'en-US'): {
+    voiceKey: string;
+    tempoFactor: number;
+    samples: number;
+  } {
+    const resolved = this.resolveVoice(lang);
+    const voiceKey = resolved?.voiceURI || 'default';
+    const entry = this.voiceCalibrations[voiceKey];
+    return {
+      voiceKey,
+      tempoFactor: entry?.tempoFactor ?? 1.0,
+      samples: entry?.samples ?? 0,
+    };
+  }
+
+  public resetVoiceCalibration() {
+    this.voiceCalibrations = {};
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(VOICE_CALIBRATION_STORAGE_KEY);
+      } catch {}
+    }
+    this.notify();
+  }
+
+  private recordVoiceCalibration(
+    voiceKey: string,
+    timingTokens: BatonTimingToken[],
+    rate: number,
+    elapsedMs: number
+  ) {
+    if (!voiceKey || timingTokens.length < 2 || elapsedMs < 420 || this.activeRateChangedDuringUtterance) {
+      return;
+    }
+    const neutralPredictedMs = computePredictedUtteranceDurationMs(timingTokens, rate, 1.0, 1.0);
+    if (neutralPredictedMs <= 200) return;
+
+    const overheadMs = computeUtteranceLeadInMs(rate) + 45;
+    const effectiveElapsed = Math.max(240, elapsedMs - overheadMs);
+    const observedFactor = Math.max(0.65, Math.min(1.55, effectiveElapsed / neutralPredictedMs));
+
+    const prev = this.voiceCalibrations[voiceKey];
+    const samples = (prev?.samples ?? 0) + 1;
+    const alpha = !prev || prev.samples < 3 ? 0.42 : 0.25;
+    const nextFactor = prev
+      ? prev.tempoFactor * (1 - alpha) + observedFactor * alpha
+      : 1.0 * (1 - alpha) + observedFactor * alpha;
+
+    this.voiceCalibrations[voiceKey] = {
+      tempoFactor: Math.round(Math.max(0.65, Math.min(1.55, nextFactor)) * 1000) / 1000,
+      samples,
+      lastUpdatedAt: Date.now(),
+    };
+    this.saveVoiceCalibrations();
+    this.notify();
   }
 
   public setOnItemRepeatCallback(cb: (itemId: string, text: string, count: number) => void) {
@@ -429,6 +544,10 @@ class SpeechService {
         sourceId: ctx.sourceId ?? undefined,
         startFromChar: startChar,
         batonSpeedMultiplier: nextBatonPace,
+        onStart: ctx.onStart,
+        onEnd: ctx.onEnd,
+        onError: ctx.onError,
+        onWordBoundary: ctx.onWordBoundary,
       });
     }
   }
@@ -443,6 +562,7 @@ class SpeechService {
     }
     this.updateSettings({ speed: clampedSpeed });
     if (Math.abs(clampedSpeed - prevSpeed) >= 0.02) {
+      this.activeRateChangedDuringUtterance = true;
       this.maybeResyncActiveBatonSpeed(clampedSpeed, this.settings.batonPace ?? 1.0);
     }
   }
@@ -451,8 +571,18 @@ class SpeechService {
     const clamped = Math.max(0.7, Math.min(1.3, Math.round(pace * 100) / 100));
     const prev = this.settings.batonPace ?? 1.0;
     this.updateSettings({ batonPace: clamped });
-    if (Math.abs(clamped - prev) >= 0.02) {
-      this.maybeResyncActiveBatonSpeed(this.settings.speed, clamped);
+    if (Math.abs(clamped - prev) >= 0.01) {
+      if (this.activeBaton.isSpeaking) {
+        this.activeBaton = {
+          ...this.activeBaton,
+          batonPace: clamped,
+        };
+        if (this.activeTrackerPaceResync) {
+          // Resync remaining synthetic word timeline seamlessly without interrupting speech!
+          this.activeTrackerPaceResync(clamped);
+        }
+        this.notify();
+      }
     }
   }
 
@@ -527,22 +657,36 @@ class SpeechService {
       this.fallbackAudio = audio;
 
       let finished = false;
+      let progressPollTimer: ReturnType<typeof setInterval> | null = null;
+
+      const emitCurrentProgress = () => {
+        if (finished || !options?.onTimeProgress) return;
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+          options.onTimeProgress(ratio, audio.currentTime, audio.duration);
+        }
+      };
+
       const done = () => {
         if (finished) return;
         finished = true;
+        if (progressPollTimer) {
+          clearInterval(progressPollTimer);
+          progressPollTimer = null;
+        }
         audio.ontimeupdate = null;
         this.fallbackAudio = null;
         onComplete?.();
       };
 
       if (options?.onTimeProgress) {
-        audio.ontimeupdate = () => {
-          if (finished) return;
-          if (Number.isFinite(audio.duration) && audio.duration > 0) {
-            const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
-            options.onTimeProgress?.(ratio, audio.currentTime, audio.duration);
+        audio.ontimeupdate = emitCurrentProgress;
+        // High-frequency 40ms polling so short words aren't skipped by browser 250ms ontimeupdate throttling
+        progressPollTimer = setInterval(() => {
+          if (!finished && !audio.paused && !audio.ended) {
+            emitCurrentProgress();
           }
-        };
+        }, 40);
       }
 
       audio.onended = done;
@@ -639,27 +783,52 @@ class SpeechService {
       } catch {}
       this.activeWordTrackerCleanup = null;
     }
+    this.activeTrackerPaceResync = null;
+    this.activeRateChangedDuringUtterance = false;
 
     const pointerTokens = tokenizeTextForBaton(fullText);
     const timingTokens = extractTimingTokens(spokenText, safeOffset);
     const activeRate = this.settings.speed || 0.9;
-    const activeBatonPace = this.settings.batonPace ?? 1.0;
+    let liveBatonPace = this.settings.batonPace ?? 1.0;
+
+    const resolvedVoice =
+      typeof window !== 'undefined' && 'speechSynthesis' in window
+        ? this.resolveVoice('en-US')
+        : null;
+    let activeVoiceKey = resolvedVoice?.voiceURI || 'default';
 
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let boundaryStallTimer: ReturnType<typeof setTimeout> | null = null;
     let nativeBoundarySeen = false;
     let audioProgressSeen = false;
     let trackerStopped = false;
+    let currentTokenIdx = 0;
+    let lastNativeChar = -1;
+    let speechStartedAtMs = 0;
+    let currentWordStartedAtMs = 0;
 
     const emitCharBoundary = (absCharIndex: number) => {
       if (trackerStopped || mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
       const wordIdx = findWordIndexAtChar(pointerTokens, absCharIndex);
+      let nextTokenIdx = currentTokenIdx;
+      for (let i = 0; i < timingTokens.length; i++) {
+        if (timingTokens[i].start <= absCharIndex) {
+          nextTokenIdx = i;
+        } else {
+          break;
+        }
+      }
+      if (nextTokenIdx !== currentTokenIdx || currentWordStartedAtMs === 0) {
+        currentWordStartedAtMs = performance.now();
+      }
+      currentTokenIdx = nextTokenIdx;
       this.setBatonState({
         sourceId: itemId,
         text: fullText,
         charIndex: absCharIndex,
         wordIndex: wordIdx,
         rate: this.settings.speed || activeRate,
-        batonPace: this.settings.batonPace ?? activeBatonPace,
+        batonPace: liveBatonPace,
         isSpeaking: true,
         mode: 'loop',
       });
@@ -671,60 +840,145 @@ class SpeechService {
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
+      if (boundaryStallTimer) {
+        clearTimeout(boundaryStallTimer);
+        boundaryStallTimer = null;
+      }
       if (this.activeWordTrackerCleanup === cleanupTracker) {
         this.activeWordTrackerCleanup = null;
       }
+      if (this.activeTrackerPaceResync === handleLivePaceResync) {
+        this.activeTrackerPaceResync = null;
+      }
     };
-    this.activeWordTrackerCleanup = cleanupTracker;
 
-    const getTokenDurationMs = (tok: { coreLen: number; pauseMs: number }) => {
+    const getTokenDurationMs = (tok: BatonTimingToken) => {
+      const rate = this.settings.speed || activeRate;
+      const voiceTempo = this.getVoiceTempoFactor(activeVoiceKey);
       return computeCalibratedWordDurationMs(
         tok.coreLen,
         tok.pauseMs,
-        this.settings.speed || activeRate,
-        this.settings.batonPace ?? activeBatonPace
+        rate,
+        liveBatonPace,
+        tok.syllables,
+        voiceTempo
       );
     };
 
-    const startSyntheticWordPacing = (startTokenIdx = 0) => {
+    // Drift-free absolute deadline scheduler using performance.now()
+    const scheduleDeadlineFromIndex = (startIdx: number, anchorTimeMs: number, emitFirstImmediately: boolean) => {
       if (
         timingTokens.length === 0 ||
         trackerStopped ||
         nativeBoundarySeen ||
-        audioProgressSeen
+        audioProgressSeen ||
+        mySeq !== this.speakCallbacksSeq ||
+        !this.isPlaying
       ) {
         return;
       }
-      let idx = startTokenIdx;
-      const stepNext = () => {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+
+      let idx = Math.max(0, Math.min(startIdx, timingTokens.length - 1));
+      let nextDeadlineMs = anchorTimeMs;
+
+      if (emitFirstImmediately) {
+        emitCharBoundary(timingTokens[idx].start);
+        nextDeadlineMs += getTokenDurationMs(timingTokens[idx]);
+        idx += 1;
+      } else {
+        nextDeadlineMs += getTokenDurationMs(timingTokens[idx]);
+        idx += 1;
+      }
+
+      const scheduleNextStep = () => {
         if (
           trackerStopped ||
           nativeBoundarySeen ||
           audioProgressSeen ||
           mySeq !== this.speakCallbacksSeq ||
-          !this.isPlaying
+          !this.isPlaying ||
+          idx >= timingTokens.length
         ) {
           return;
         }
-        if (idx >= timingTokens.length) return;
-        const tok = timingTokens[idx];
-        emitCharBoundary(tok.start);
-        idx += 1;
-        if (idx < timingTokens.length) {
-          fallbackTimer = setTimeout(stepNext, getTokenDurationMs(tok));
-        }
+        const delayMs = Math.max(12, nextDeadlineMs - performance.now());
+        fallbackTimer = setTimeout(() => {
+          if (
+            trackerStopped ||
+            nativeBoundarySeen ||
+            audioProgressSeen ||
+            mySeq !== this.speakCallbacksSeq ||
+            !this.isPlaying ||
+            idx >= timingTokens.length
+          ) {
+            return;
+          }
+          const tok = timingTokens[idx];
+          emitCharBoundary(tok.start);
+          nextDeadlineMs += getTokenDurationMs(tok);
+          idx += 1;
+          scheduleNextStep();
+        }, delayMs);
       };
-      stepNext();
+
+      scheduleNextStep();
     };
+
+    const armBoundaryStallWatchdog = () => {
+      if (boundaryStallTimer) {
+        clearTimeout(boundaryStallTimer);
+        boundaryStallTimer = null;
+      }
+      if (trackerStopped || currentTokenIdx >= timingTokens.length - 1) return;
+      const curTok = timingTokens[currentTokenIdx];
+      const stallMs = Math.max(1100, getTokenDurationMs(curTok) * 2.4);
+      boundaryStallTimer = setTimeout(() => {
+        if (trackerStopped || audioProgressSeen || mySeq !== this.speakCallbacksSeq || !this.isPlaying) {
+          return;
+        }
+        // Native onboundary stalled mid-sentence -> smoothly resume synthetic deadline pacing
+        nativeBoundarySeen = false;
+        const nextIdx = Math.min(timingTokens.length - 1, currentTokenIdx + 1);
+        scheduleDeadlineFromIndex(nextIdx, performance.now(), true);
+      }, stallMs);
+    };
+
+    const handleLivePaceResync = (nextPace: number) => {
+      liveBatonPace = nextPace;
+      if (!trackerStopped && !nativeBoundarySeen && !audioProgressSeen && timingTokens.length > 1) {
+        const elapsedInWord =
+          currentWordStartedAtMs > 0 ? Math.max(0, performance.now() - currentWordStartedAtMs) : 0;
+        scheduleDeadlineFromIndex(currentTokenIdx, performance.now() - elapsedInWord, false);
+      }
+    };
+
+    this.activeWordTrackerCleanup = cleanupTracker;
+    this.activeTrackerPaceResync = handleLivePaceResync;
 
     const runFallbackLoopAudio = () => {
       if (mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
-      startSyntheticWordPacing(0);
-      const spokenSliceLen = Math.min(200, spokenText.length);
+      activeVoiceKey = 'fallback-audio';
+      speechStartedAtMs = performance.now();
+      scheduleDeadlineFromIndex(
+        0,
+        speechStartedAtMs + computeUtteranceLeadInMs(this.settings.speed || activeRate),
+        true
+      );
       this.playFallbackAudio(
         spokenText,
         'en',
         () => {
+          const elapsed = speechStartedAtMs > 0 ? performance.now() - speechStartedAtMs : 0;
+          this.recordVoiceCalibration(
+            'fallback-audio',
+            timingTokens,
+            this.settings.speed || activeRate,
+            elapsed
+          );
           cleanupTracker();
           this.clearBatonState(true);
           this.handleAfterEnglishSpoken();
@@ -741,16 +995,10 @@ class SpeechService {
                 fallbackTimer = null;
               }
             }
-            const targetChar = safeOffset + Math.floor(ratio * spokenSliceLen);
-            let matchedTok = timingTokens[0];
-            for (const tok of timingTokens) {
-              if (tok.start <= targetChar) {
-                matchedTok = tok;
-              } else {
-                break;
-              }
+            const matchedTok = findTokenAtAcousticRatio(timingTokens, ratio);
+            if (matchedTok) {
+              emitCharBoundary(matchedTok.start);
             }
-            emitCharBoundary(matchedTok.start);
           },
         }
       );
@@ -780,9 +1028,8 @@ class SpeechService {
       utterance.lang = 'en-US';
 
       // 2. Samsung Voice Resolution: ensure we do not set an invalid voiceURI
-      const voice = this.resolveVoice('en-US');
-      if (voice) {
-        utterance.voice = voice;
+      if (resolvedVoice) {
+        utterance.voice = resolvedVoice;
       }
 
       // 3. Samsung TTS Watchdog Timer (850ms)
@@ -797,7 +1044,12 @@ class SpeechService {
 
       utterance.onboundary = (event: SpeechSynthesisEvent) => {
         if (trackerStopped || mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+        const evtName = (event as unknown as { name?: string }).name;
+        if (evtName && evtName !== 'word') return;
         if (typeof event.charIndex === 'number') {
+          const absChar = event.charIndex + safeOffset;
+          if (absChar < lastNativeChar && lastNativeChar > 0) return;
+          lastNativeChar = absChar;
           if (!nativeBoundarySeen) {
             nativeBoundarySeen = true;
             if (fallbackTimer) {
@@ -805,27 +1057,25 @@ class SpeechService {
               fallbackTimer = null;
             }
           }
-          emitCharBoundary(event.charIndex + safeOffset);
+          emitCharBoundary(absChar);
+          armBoundaryStallWatchdog();
         }
       };
 
       utterance.onstart = () => {
         if (mySeq !== this.speakCallbacksSeq || trackerStopped || !this.isPlaying) return;
         hasStarted = true;
+        speechStartedAtMs = performance.now();
         if (watchdog) {
           clearTimeout(watchdog);
           watchdog = null;
         }
         if (timingTokens.length > 0) {
-          emitCharBoundary(timingTokens[0].start);
-          if (timingTokens.length > 1) {
-            const firstWait = Math.max(120, getTokenDurationMs(timingTokens[0]));
-            fallbackTimer = setTimeout(() => {
-              if (!nativeBoundarySeen && !audioProgressSeen) {
-                startSyntheticWordPacing(1);
-              }
-            }, firstWait);
-          }
+          scheduleDeadlineFromIndex(
+            0,
+            speechStartedAtMs + computeUtteranceLeadInMs(this.settings.speed || activeRate),
+            true
+          );
         }
       };
 
@@ -835,6 +1085,14 @@ class SpeechService {
           watchdog = null;
         }
         if (mySeq !== this.speakCallbacksSeq) return;
+        if (hasStarted && speechStartedAtMs > 0) {
+          this.recordVoiceCalibration(
+            activeVoiceKey,
+            timingTokens,
+            this.settings.speed || activeRate,
+            performance.now() - speechStartedAtMs
+          );
+        }
         cleanupTracker();
         this.clearBatonState(true);
         this.handleAfterEnglishSpoken();
@@ -1005,6 +1263,7 @@ class SpeechService {
   public pause() {
     this.isPlaying = false;
     this.speakCallbacksSeq += 1;
+    this.activeTrackerPaceResync = null;
     if (this.activeWordTrackerCleanup) {
       try {
         this.activeWordTrackerCleanup();
@@ -1046,6 +1305,7 @@ class SpeechService {
     this.isPlaying = false;
     this.activeCustomMaxRepeat = null;
     this.activeOnceRestartContext = null;
+    this.activeTrackerPaceResync = null;
     this.speakCallbacksSeq += 1;
     if (this.activeWordTrackerCleanup) {
       try {
@@ -1130,6 +1390,10 @@ class SpeechService {
             useCustomRate: customRate !== undefined,
             rate: resolvedRate,
             batonSpeedMultiplier: options?.batonSpeedMultiplier,
+            onStart: options?.onStart,
+            onEnd: options?.onEnd,
+            onError: options?.onError,
+            onWordBoundary: options?.onWordBoundary,
           }
         : undefined,
       onStart: options?.onStart,
@@ -1165,6 +1429,10 @@ class SpeechService {
         useCustomRate: boolean;
         rate: number;
         batonSpeedMultiplier?: number;
+        onStart?: () => void;
+        onEnd?: () => void;
+        onError?: () => void;
+        onWordBoundary?: (charIndex: number, charLength?: number) => void;
       };
     }
   ) {
@@ -1195,9 +1463,10 @@ class SpeechService {
     }
 
     this.stopInternal();
+    this.activeRateChangedDuringUtterance = false;
     const mySeq = ++this.speakCallbacksSeq;
     const initialRate = options?.rate ?? this.settings.speed ?? 0.9;
-    const batonMultiplier = options?.batonSpeedMultiplier ?? this.settings.batonPace ?? 1.0;
+    let liveBatonPace = options?.batonSpeedMultiplier ?? this.settings.batonPace ?? 1.0;
     const trackingSourceId = !isKorean ? (options?.sourceId ?? fullText) : null;
     const trackingMode = options?.mode ?? 'callbacks';
     if (options?._restartContext) {
@@ -1208,27 +1477,59 @@ class SpeechService {
     const pointerTokens = !isKorean ? tokenizeTextForBaton(fullText) : [];
     const tokens = extractTimingTokens(processedText, safeOffset);
 
-    const getTokenDurationMs = (tok: { coreLen: number; pauseMs: number }) => {
+    const resolvedVoice =
+      typeof window !== 'undefined' && 'speechSynthesis' in window
+        ? this.resolveVoice(lang)
+        : null;
+    let activeVoiceKey = !isKorean ? (resolvedVoice?.voiceURI || 'default') : '';
+
+    const getTokenDurationMs = (tok: BatonTimingToken) => {
       const liveRate = options?.rate !== undefined ? options.rate : (this.settings.speed || initialRate);
-      return computeCalibratedWordDurationMs(tok.coreLen, tok.pauseMs, liveRate, batonMultiplier);
+      const voiceTempo = activeVoiceKey ? this.getVoiceTempoFactor(activeVoiceKey) : 1.0;
+      return computeCalibratedWordDurationMs(
+        tok.coreLen,
+        tok.pauseMs,
+        liveRate,
+        liveBatonPace,
+        tok.syllables,
+        voiceTempo
+      );
     };
 
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+    let boundaryStallTimer: ReturnType<typeof setTimeout> | null = null;
     let nativeBoundarySeen = false;
     let audioProgressSeen = false;
     let trackerStopped = false;
+    let currentTokenIdx = 0;
+    let lastNativeChar = -1;
+    let speechStartedAtMs = 0;
+    let currentWordStartedAtMs = 0;
 
     const emitBoundary = (absCharIndex: number, explicitLen?: number) => {
       if (trackerStopped || mySeq !== this.speakCallbacksSeq) return;
+      let nextTokenIdx = currentTokenIdx;
+      for (let i = 0; i < tokens.length; i++) {
+        if (tokens[i].start <= absCharIndex) {
+          nextTokenIdx = i;
+        } else {
+          break;
+        }
+      }
+      if (nextTokenIdx !== currentTokenIdx || currentWordStartedAtMs === 0) {
+        currentWordStartedAtMs = performance.now();
+      }
+      currentTokenIdx = nextTokenIdx;
       if (trackingSourceId) {
         const wordIdx = findWordIndexAtChar(pointerTokens, absCharIndex);
+        const liveRate = options?.rate !== undefined ? options.rate : (this.settings.speed || initialRate);
         this.setBatonState({
           sourceId: trackingSourceId,
           text: fullText,
           charIndex: absCharIndex,
           wordIndex: wordIdx,
-          rate: initialRate,
-          batonPace: batonMultiplier,
+          rate: liveRate,
+          batonPace: liveBatonPace,
           isSpeaking: true,
           mode: trackingMode,
         });
@@ -1242,8 +1543,15 @@ class SpeechService {
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
+      if (boundaryStallTimer) {
+        clearTimeout(boundaryStallTimer);
+        boundaryStallTimer = null;
+      }
       if (this.activeWordTrackerCleanup === cleanupTracker) {
         this.activeWordTrackerCleanup = null;
+      }
+      if (this.activeTrackerPaceResync === handleLivePaceResync) {
+        this.activeTrackerPaceResync = null;
       }
       if (mySeq === this.speakCallbacksSeq) {
         this.activeOnceRestartContext = null;
@@ -1252,49 +1560,129 @@ class SpeechService {
         }
       }
     };
-    this.activeWordTrackerCleanup = cleanupTracker;
 
     const shouldTrackWords = Boolean(options?.onWordBoundary || trackingSourceId);
 
-    const startSyntheticWordPacing = (startTokenIdx = 0) => {
+    const scheduleDeadlineFromIndex = (
+      startIdx: number,
+      anchorTimeMs: number,
+      emitFirstImmediately: boolean
+    ) => {
       if (
         !shouldTrackWords ||
         tokens.length === 0 ||
         trackerStopped ||
         nativeBoundarySeen ||
-        audioProgressSeen
+        audioProgressSeen ||
+        mySeq !== this.speakCallbacksSeq
       ) {
         return;
       }
-      let idx = startTokenIdx;
-      const stepNext = () => {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+
+      let idx = Math.max(0, Math.min(startIdx, tokens.length - 1));
+      let nextDeadlineMs = anchorTimeMs;
+
+      if (emitFirstImmediately) {
+        const firstTok = tokens[idx];
+        emitBoundary(firstTok.start, firstTok.end - firstTok.start);
+        nextDeadlineMs += getTokenDurationMs(firstTok);
+        idx += 1;
+      } else {
+        nextDeadlineMs += getTokenDurationMs(tokens[idx]);
+        idx += 1;
+      }
+
+      const scheduleNextStep = () => {
         if (
           trackerStopped ||
           nativeBoundarySeen ||
           audioProgressSeen ||
-          mySeq !== this.speakCallbacksSeq
+          mySeq !== this.speakCallbacksSeq ||
+          idx >= tokens.length
         ) {
           return;
         }
-        if (idx >= tokens.length) return;
-        const tok = tokens[idx];
-        emitBoundary(tok.start, tok.end - tok.start);
-        idx += 1;
-        if (idx < tokens.length) {
-          fallbackTimer = setTimeout(stepNext, getTokenDurationMs(tok));
-        }
+        const delayMs = Math.max(12, nextDeadlineMs - performance.now());
+        fallbackTimer = setTimeout(() => {
+          if (
+            trackerStopped ||
+            nativeBoundarySeen ||
+            audioProgressSeen ||
+            mySeq !== this.speakCallbacksSeq ||
+            idx >= tokens.length
+          ) {
+            return;
+          }
+          const tok = tokens[idx];
+          emitBoundary(tok.start, tok.end - tok.start);
+          nextDeadlineMs += getTokenDurationMs(tok);
+          idx += 1;
+          scheduleNextStep();
+        }, delayMs);
       };
-      stepNext();
+
+      scheduleNextStep();
     };
+
+    const armBoundaryStallWatchdog = () => {
+      if (boundaryStallTimer) {
+        clearTimeout(boundaryStallTimer);
+        boundaryStallTimer = null;
+      }
+      if (trackerStopped || !shouldTrackWords || currentTokenIdx >= tokens.length - 1) return;
+      const curTok = tokens[currentTokenIdx];
+      const stallMs = Math.max(1100, getTokenDurationMs(curTok) * 2.4);
+      boundaryStallTimer = setTimeout(() => {
+        if (trackerStopped || audioProgressSeen || mySeq !== this.speakCallbacksSeq) return;
+        nativeBoundarySeen = false;
+        const nextIdx = Math.min(tokens.length - 1, currentTokenIdx + 1);
+        scheduleDeadlineFromIndex(nextIdx, performance.now(), true);
+      }, stallMs);
+    };
+
+    const handleLivePaceResync = (nextPace: number) => {
+      liveBatonPace = nextPace;
+      if (
+        shouldTrackWords &&
+        !trackerStopped &&
+        !nativeBoundarySeen &&
+        !audioProgressSeen &&
+        tokens.length > 1
+      ) {
+        const elapsedInWord =
+          currentWordStartedAtMs > 0 ? Math.max(0, performance.now() - currentWordStartedAtMs) : 0;
+        scheduleDeadlineFromIndex(currentTokenIdx, performance.now() - elapsedInWord, false);
+      }
+    };
+
+    this.activeWordTrackerCleanup = cleanupTracker;
+    this.activeTrackerPaceResync = handleLivePaceResync;
 
     const runFallbackWithTracking = () => {
       if (mySeq !== this.speakCallbacksSeq) return;
-      startSyntheticWordPacing(0);
-      const spokenSliceLen = Math.min(200, processedText.length);
+      if (!isKorean) activeVoiceKey = 'fallback-audio';
+      speechStartedAtMs = performance.now();
+      scheduleDeadlineFromIndex(
+        0,
+        speechStartedAtMs + computeUtteranceLeadInMs(initialRate),
+        true
+      );
       this.playFallbackAudio(
         processedText,
         isKorean ? 'ko' : 'en',
         () => {
+          if (!isKorean && speechStartedAtMs > 0) {
+            this.recordVoiceCalibration(
+              'fallback-audio',
+              tokens,
+              initialRate,
+              performance.now() - speechStartedAtMs
+            );
+          }
           cleanupTracker();
           options?.onEnd?.();
         },
@@ -1310,16 +1698,10 @@ class SpeechService {
                 fallbackTimer = null;
               }
             }
-            const targetChar = safeOffset + Math.floor(ratio * spokenSliceLen);
-            let matchedTok = tokens[0];
-            for (const tok of tokens) {
-              if (tok.start <= targetChar) {
-                matchedTok = tok;
-              } else {
-                break;
-              }
+            const matchedTok = findTokenAtAcousticRatio(tokens, ratio);
+            if (matchedTok) {
+              emitBoundary(matchedTok.start, matchedTok.end - matchedTok.start);
             }
-            emitBoundary(matchedTok.start, matchedTok.end - matchedTok.start);
           },
         }
       );
@@ -1349,9 +1731,8 @@ class SpeechService {
         utterance.pitch = options?.pitch || this.settings.pitch || 1.0;
         utterance.lang = lang;
 
-        const voice = this.resolveVoice(lang);
-        if (voice) {
-          utterance.voice = voice;
+        if (resolvedVoice) {
+          utterance.voice = resolvedVoice;
         }
 
         let hasStarted = false;
@@ -1366,7 +1747,12 @@ class SpeechService {
 
         utterance.onboundary = (event: SpeechSynthesisEvent) => {
           if (trackerStopped || mySeq !== this.speakCallbacksSeq) return;
+          const evtName = (event as unknown as { name?: string }).name;
+          if (evtName && evtName !== 'word') return;
           if (typeof event.charIndex === 'number') {
+            const absChar = event.charIndex + safeOffset;
+            if (absChar < lastNativeChar && lastNativeChar > 0) return;
+            lastNativeChar = absChar;
             if (!nativeBoundarySeen) {
               nativeBoundarySeen = true;
               if (fallbackTimer) {
@@ -1375,28 +1761,26 @@ class SpeechService {
               }
             }
             const charLen = (event as unknown as { charLength?: number }).charLength;
-            emitBoundary(event.charIndex + safeOffset, charLen);
+            emitBoundary(absChar, charLen);
+            armBoundaryStallWatchdog();
           }
         };
 
         utterance.onstart = () => {
           if (mySeq !== this.speakCallbacksSeq || trackerStopped) return;
           hasStarted = true;
+          speechStartedAtMs = performance.now();
           if (watchdog) {
             clearTimeout(watchdog);
             watchdog = null;
           }
           options?.onStart?.();
           if (shouldTrackWords && tokens.length > 0) {
-            emitBoundary(tokens[0].start, tokens[0].end - tokens[0].start);
-            if (tokens.length > 1) {
-              const firstWait = Math.max(120, getTokenDurationMs(tokens[0]));
-              fallbackTimer = setTimeout(() => {
-                if (!nativeBoundarySeen && !audioProgressSeen) {
-                  startSyntheticWordPacing(1);
-                }
-              }, firstWait);
-            }
+            scheduleDeadlineFromIndex(
+              0,
+              speechStartedAtMs + computeUtteranceLeadInMs(initialRate),
+              true
+            );
           }
         };
 
@@ -1404,6 +1788,15 @@ class SpeechService {
           if (watchdog) {
             clearTimeout(watchdog);
             watchdog = null;
+          }
+          if (mySeq !== this.speakCallbacksSeq) return;
+          if (!isKorean && hasStarted && speechStartedAtMs > 0) {
+            this.recordVoiceCalibration(
+              activeVoiceKey,
+              tokens,
+              initialRate,
+              performance.now() - speechStartedAtMs
+            );
           }
           cleanupTracker();
           options?.onEnd?.();
@@ -1414,6 +1807,7 @@ class SpeechService {
             clearTimeout(watchdog);
             watchdog = null;
           }
+          if (mySeq !== this.speakCallbacksSeq) return;
           console.warn('Speech synthesis with callbacks error:', e);
           if (e.error !== 'interrupted' && e.error !== 'canceled') {
             if (fallbackTimer) {

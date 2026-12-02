@@ -14,9 +14,113 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.15.0',
+    version: '4.19.0',
     date: '2026-12',
     isLatest: true,
+    tagline: '모바일 기기 화면 비율 자동 인식·전체 UI/폰트 스케일링 & 상단 핀홀(노치)·하단 내비게이션/바 겹침 방지 안전 영역(모바일 웹 & Android APK)',
+    highlights: [
+      {
+        category: '📱 실시간 모바일 화면 인식 & 자동 비율 맞춤 (deviceViewportService.ts · index.css · main.tsx)',
+        items: [
+          '📐 [기기 크기·방향·가상 키보드 자동 캘리브레이션]: visualViewport API와 env(safe-area-inset-*) 실시간 프로브를 결합해 화면 폭·높이(compact-phone/phone/phablet/tablet/desktop), 가로·세로 회전, 모바일 소프트 키보드 열림 여부를 즉시 감지합니다.',
+          '🔠 [전체 화면·모달·글자 크기 유동 스케일링]: 기기 해상도에 맞춘 --wl-font-scale(0.875x~1.0x)과 --wl-vvh 런타임 변수를 루트에 반영하고, HTML viewport에 viewport-fit=cover 및 interactive-widget=resizes-content를 적용해 소형 스마트폰부터 태블릿·데스크톱까지 균형 잡힌 비율을 자동 유지합니다.',
+        ],
+      },
+      {
+        category: '🛡️ 상단 핀홀(노치)·하단 기본 바/모달 겹침 전면 방지 (Navbar · AudioPlayerBar · 전 모달/전체화면)',
+        items: [
+          '📸 [모바일 웹 & Android APK 이중 안전 영역 확보]: 브라우저 안전 여백과 함께 Android WebView/Standalone APK 환경에서 env(safe-area-inset-top/bottom)가 0px로 보고되는 기기까지 자동 보정(--wl-safe-top, --wl-safe-bottom)해 상단 카메라 핀홀·노치·시스템 제스처 바와 헤더·배너·전체화면 게임이 겹치지 않습니다.',
+          '🗂️ [상하단 안전 여백 반응형 모달 & 하단 바 공존 배치]: 25종 전체 팝업 모달·모바일 탐색 시트·퀴즈/게임 전체화면에 wl-modal-backdrop/wl-modal-panel/wl-bottom-sheet-panel/wl-fullscreen-safe 안전 규격을 일괄 적용하고, 하단 미니 오디오 바와 토스트가 모바일 4탭 내비게이션 바 위로 자동 적층되며 키보드 입력 시 하단 바가 자동 숨김 처리됩니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.18.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '첫 방문 사용자를 위한 4단계 인터랙티브 사용법 안내 모달, 실시간 지시봉 체험 샌드박스 & 상단 ? 도움말 재열기 경로 추가',
+    highlights: [
+      {
+        category: '🧭 첫 사용자 단계별 인터랙티브 온보딩 가이드 (FirstUserGuideModal · App · Navbar)',
+        items: [
+          '🎯 [1단계 — 이름·아바타·일일 목표 빠른 설정]: 첫 실행 시 기존 무거운 전체 프로필 창 대신 4단계 인터랙티브 가이드가 열리며, 이름·아바타·하루 목표 단어(10/20/30/50 프리셋 및 슬라이더)와 예상 학습 시간·주간 누적 단어를 실시간으로 미리보며 즉시 저장할 수 있습니다.',
+          '🪄 [2단계 — 3분 집중 루틴 & 속도 연동 지시봉 직접 체험]: SM-2 3단계 집중 루틴 구조 안내와 함께 실제 원어민 TTS 및 속도 조절(0.8x~1.3x)·단어 클릭 이어 듣기가 작동하는 라이브 지시봉 체험 샌드박스를 제공합니다.',
+          '🚀 [3~4단계 — 핵심 모드 탐색 · 펫·3계층 온디바이스 저장 & ? 버튼 언제든 다시 열기]: 발음 파형 교정·AI 원어민 회화·16종 인지 게임·오픈 사전으로 바로 이동할 수 있고, 상단 내비게이션의 ? 도움말 버튼과 설정/탐색 메뉴에서 언제든 사용법 안내를 다시 열 수 있습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.17.1',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '4차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 및 지시봉 레이아웃·비동기 타이머 경합·오디오 완료 대기·문서 전면 동기화',
+    highlights: [
+      {
+        category: '🛠️ 4차 심층 감사(Deep Audit) 핵심 결함 6건 수정 (BatonTrackedText · AudioPlayerBar · speechService · audioEngine)',
+        items: [
+          '📐 [단일 행 지시봉 공백 소실 및 미니 바 스크롤 교정 (BatonTrackedText · AudioPlayerBar · QuizMode)]: singleLine 모드에서 Flexbox(inline-flex flex-wrap) 사용으로 단어 사이 공백 토큰이 0px로 붕괴되고 줄바꿈·지시봉 잘림이 발생하던 문제를 inline-block whitespace-nowrap pt-3.5로 교정했습니다. AudioPlayerBar 최소화/확장 바에는 autoScrollContainerRef를 연결하고, QuizMode 영어 표제어에서는 singleLine을 해제해 좁은 화면 숙어 줄바꿈을 보호했습니다.',
+          '⏱️ [슬라이더 드래그 마감 무한 연장 & 이전 발화 레이스 차단 (speechService)]: 지시봉 속도 보정 슬라이더를 연속 드래그할 때 현재 단어 경과 시간이 초기화되던 현상을 currentWordStartedAtMs 보존 방식으로 해결하고, speakWithCallbacks()에 시퀀스(speakCallbacksSeq) 가드 및 maybeResyncActiveBatonSpeed() 콜백 보존을 추가해 배속 전환 중 구버전 onend 경합과 콜백 유실을 차단했습니다.',
+          '🎙️ [순차 발음 비교 조기 중단 & 음절 카드 지시봉 동기화 (audioEngine · PronunciationModal)]: 고정 5초(words * 520ms) 추측 타이머 대신 speechService.speakOnce 완료/오류 콜백 + 안전 타임아웃으로 긴 문장 조기 절단을 방지하고, 발음 연습 모달 원어민 듣기 버튼에도 sourceId를 연결해 지시봉이 정확히 따라가도록 보강했습니다.',
+        ],
+      },
+      {
+        category: '📚 전 /docs 기술·보안·아키텍처·사용자 문서 v4.17.1 현행화',
+        items: [
+          '📝 [자아성찰·보안·아키텍처·DLL·출시가이드·패치노트·작업로그 일괄 동기화]: v4.12.1에 머물러 있던 SELF_REFLECTION_AUDIT.md, SECURITY_REPORT.md, PLAYSTORE_LAUNCH_GUIDE.md, DLL_SPECS.md와 ARCHITECTURE.md의 구버전 표기를 포함한 /docs 전체 문서를 v4.17.1(41701) 기준으로 현행화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.17.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '음절·강세 프로소디 모델, 음성 엔진별 자동 속도 학습 캘리브레이션, 무드리프트 절대 타임라인 & 재생 중 무중단 지시봉 보정으로 단어 이동 정밀도 대폭 강화',
+    highlights: [
+      {
+        category: '🎯 음성별 자동 속도 학습 & 음절·휴지 프로소디 모델 (speechBatonUtils.ts · speechService.ts)',
+        items: [
+          '🧠 [음성 엔진별 실시간 자동 속도 학습 (Voice Tempo Calibration)]: 실제 발화가 끝날 때마다 예측 시간과 실측 발화 시간을 비교해 현재 사용 중인 TTS 음성(Google·Samsung·Microsoft·Apple·폴백 오디오)의 고유 속도를 지수이동평균(EMA)으로 자동 학습·저장하여 다음 문장부터 지시봉 박자를 자동으로 맞춥니다.',
+          '🔤 [영어 음절·약어·숫자·문장부호 프로소디 정밀 계산]: 단순 글자 수가 아니라 영어 음절(묵음 -e, -ed/-es, 이중모음 분리), 대문자 약어(USA/API), 숫자/한글 음절 및 말줄임표·세미콜론·쉼표 휴지를 반영해 실제 말하기 리듬과 일치시켰습니다.',
+        ],
+      },
+      {
+        category: '⚡ 무드리프트 절대 타임라인 · 무중단 보정 · 40ms 오디오 추적 (speechService.ts · BatonTrackedText.tsx · AudioSettingsModal.tsx)',
+        items: [
+          '⏱️ [performance.now() 절대 마감 스케줄러 & onboundary 멈춤 복구]: 누적 setTimeout 지연을 제거하고 단어 경계 이벤트의 비단어 리셋 방지 및 중간 멈춤 자동 복구 워치독을 탑재했습니다. HTML5 폴백 오디오 역시 40ms 고주파 폴링과 누적 음향 가중치 매핑으로 짧은 단어도 놓치지 않습니다.',
+          '🎛️ [재생 중 무중단 지시봉 속도 재동기화 & 캘리브레이션 상태 UI]: 발음 재생 도중 지시봉 속도 보정(0.7x~1.3x)을 움직여도 음성이 끊기지 않고 지시봉 템포만 즉시 재계산되며, 오디오 설정 모달에서 자동 동기화 배율(N문장 학습됨) 확인과 초기화를 지원합니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.16.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '사전·커리큘럼·일일 퀘스트·전 퀴즈/인지·퍼즐 게임·발음 교정/녹음 기록·미니 플레이어·부모님 잔소리 팝업까지 말하기 속도 연동 지시봉 100% 확장 적용',
+    highlights: [
+      {
+        category: '🔍 사전·커리큘럼·미니 플레이어·퀴즈/퀘스트/알림 전면 확장 (10개 핵심 화면 추가 통합)',
+        items: [
+          '📖 [오픈 사전 · 커리큘럼 · 일일 퀘스트 · 약점 분석 · 단어 카드]: CommercialDictionarySearch(표제어·예문·영영 정의·정의 예문), CurriculumExplorerModal(단어·예문), DailyQuestModal(오늘의 단어·예문), StatsDashboard(약점 단어), VocabCard 표제어, VocabList 랜덤 대표 문장에 속도 연동 지시봉 및 단어 클릭 이어 듣기를 적용했습니다.',
+          '🎛️ [미니 플레이어 가로 자동 스크롤 · 잔소리 팝업]: BatonTrackedText에 단일 행 가로 자동 스크롤을 추가해 AudioPlayerBar 최소화 플로팅 바에서도 단어를 따라가며, SurpriseParentNagPopup 영어/이중언어 응원 멘트에도 지시봉이 동작합니다.',
+        ],
+      },
+      {
+        category: '🎮 전 퀴즈·인지·퍼즐 게임 · 발음 교정 & 녹음 히스토리 통합 (15개 게임/음성 UI)',
+        items: [
+          '🧠 [QuizMode 전 모드 & 16종 인지·퍼즐 게임 확대]: QuizMode(빈칸 Cloze·스피드·객관식·오답 복습·영영풀이 공개), SentenceSpeedRushGame(보기 및 방금 완성한 문장 티커), FlashcardRecallGame, MetacognitiveDuelGame, ScaffoldedContextGame, GameScaffoldingBar(3단계 예문 힌트), RhythmWordGame, SwipeMatchGame, WordMatchGame, StudentWordGame(스펠링·스피드 영영풀이), WordBlockGame, CrosswordGame, PetFoodQuizOverlay에 지시봉을 연동했습니다.',
+          '🎙️ [발음 교정 리포트 · 녹음 기록 비교 재생]: PronunciationModal(히스토리·그룹 단어·구간 듣기), PronunciationCorrectionReport(최소대립쌍 비교 포함), RecordingHistoryModal(대상 문장 원음/내 발음 순차 비교 재생 시 지시봉 이동)까지 통합했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.15.0',
+    date: '2026-12',
+    isLatest: false,
     tagline: '말하기 속도 연동 단어별 지시봉 이동을 단어/문장 카드·하단 플레이어·루틴·발음/파형·쉐도잉·문장게임·펫·오디오 설정 등 앱 전 영역으로 확대 적용',
     highlights: [
       {

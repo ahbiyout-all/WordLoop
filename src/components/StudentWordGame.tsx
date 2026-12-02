@@ -63,6 +63,7 @@ import {
   WordLoopCognitiveStats,
 } from '../services/cognitiveGameEngine';
 import { GameScaffoldingBar } from './GameScaffoldingBar';
+import { BatonTrackedText } from './BatonTrackedText';
 import { rewardPetStudyAction } from '../services/petCompanionService';
 import { playSfx } from '../services/sfxEngine';
 
@@ -1222,7 +1223,7 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
 
       {/* 2. Full-screen Modal View when a game is active */}
       {selectedGame !== null && (
-    <div className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 p-1 sm:p-3 md:p-4 overflow-hidden flex flex-col h-[100dvh] max-h-[100dvh] select-none animate-in fade-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 overflow-hidden flex flex-col wl-fullscreen-safe select-none animate-in fade-in zoom-in-95 duration-200">
       {/* Sleek, Compact Top Header Bar for Fullscreen Game */}
       <div className="flex items-center justify-between pb-1 sm:pb-2 mb-1 sm:mb-2 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-1.5 sm:gap-2 max-w-5xl w-full mx-auto">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
@@ -1421,20 +1422,50 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
                     : '한국어 뜻에 맞는 영단어를 완성하세요'}
                 </span>
                 <h3 className="text-lg sm:text-2xl font-black text-slate-900 dark:text-white max-w-xl mx-auto leading-snug">
-                  {qaMode === 'en_def_to_en'
-                    ? getEnglishDefinition(currentSpellingItem)
-                    : getCleanKoreanMeaning(currentSpellingItem)}
+                  {qaMode === 'en_def_to_en' ? (
+                    <BatonTrackedText
+                      text={getEnglishDefinition(currentSpellingItem)}
+                      sourceIds={[`spell-def-${currentSpellingItem.id}`]}
+                      surface="auto"
+                      onWordClick={(charIdx) =>
+                        speechService.playItemFromChar(
+                          `spell-def-${currentSpellingItem.id}`,
+                          getEnglishDefinition(currentSpellingItem),
+                          charIdx
+                        )
+                      }
+                    />
+                  ) : (
+                    getCleanKoreanMeaning(currentSpellingItem)
+                  )}
                 </h3>
                 <div className="flex items-center justify-center gap-2">
                   <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
                     품사 {currentSpellingItem.partOfSpeech}
                   </span>
+                  {qaMode === 'en_def_to_en' && (
+                    <button
+                      onClick={() => {
+                        speechService.playItem(
+                          `spell-def-${currentSpellingItem.id}`,
+                          getEnglishDefinition(currentSpellingItem),
+                          undefined,
+                          1
+                        );
+                      }}
+                      className="px-2 py-1 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20 text-[10px] font-bold transition-all cursor-pointer inline-flex items-center gap-1"
+                      title="영영 풀이 듣기 (속도 연동 지시봉)"
+                    >
+                      <Volume2 className="w-3 h-3" />
+                      <span>풀이 듣기</span>
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       speechService.playItem(currentSpellingItem.id, currentSpellingItem.word, undefined, 1);
                     }}
                     className="p-1.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500/20 transition-all cursor-pointer"
-                    title="발음 듣기"
+                    title="단어 발음 듣기"
                   >
                     <Volume2 className="w-3.5 h-3.5" />
                   </button>
@@ -1765,19 +1796,58 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
               </div>
 
               {/* Word Question Box */}
-              {currentSpeedItem && (
-                <div className="p-3 sm:p-5 rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-center space-y-1 my-auto">
-                  <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase">
-                    {getSpeedTargetAndOptions(currentSpeedItem).subtext}
-                  </span>
-                  <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-mono leading-snug">
-                    {getSpeedTargetAndOptions(currentSpeedItem).prompt}
-                  </h3>
-                  {qaMode === 'en_to_ko' && currentSpeedItem.ipa && (
-                    <p className="text-[11px] text-slate-400 font-mono">{currentSpeedItem.ipa}</p>
-                  )}
-                </div>
-              )}
+              {currentSpeedItem && (() => {
+                const targetData = getSpeedTargetAndOptions(currentSpeedItem);
+                const isEnglishPrompt = qaMode === 'en_to_ko' || qaMode === 'en_def_to_en';
+                const speedSourceId =
+                  qaMode === 'en_def_to_en'
+                    ? `speed-def-${currentSpeedItem.id}`
+                    : `speed-word-${currentSpeedItem.id}`;
+                const spokenPrompt =
+                  qaMode === 'en_def_to_en'
+                    ? getEnglishDefinition(currentSpeedItem)
+                    : currentSpeedItem.word;
+
+                return (
+                  <div className="p-3 sm:p-5 rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-center space-y-1.5 my-auto">
+                    <span className="text-[9px] sm:text-[10px] font-bold text-slate-400 uppercase">
+                      {targetData.subtext}
+                    </span>
+                    <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white font-mono leading-snug">
+                      {isEnglishPrompt ? (
+                        <BatonTrackedText
+                          text={spokenPrompt}
+                          sourceIds={[speedSourceId]}
+                          fallbackMatchByText
+                          surface="auto"
+                          quoteWrap={qaMode === 'en_def_to_en'}
+                          onWordClick={(charIdx) =>
+                            speechService.playItemFromChar(speedSourceId, spokenPrompt, charIdx)
+                          }
+                        />
+                      ) : (
+                        targetData.prompt
+                      )}
+                    </h3>
+                    <div className="flex items-center justify-center gap-2">
+                      {qaMode === 'en_to_ko' && currentSpeedItem.ipa && (
+                        <p className="text-[11px] text-slate-400 font-mono">{currentSpeedItem.ipa}</p>
+                      )}
+                      {isEnglishPrompt && (
+                        <button
+                          type="button"
+                          onClick={() => speechService.playItem(speedSourceId, spokenPrompt, undefined, 1)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold transition-colors cursor-pointer"
+                          title="음성 듣기 (속도 연동 지시봉)"
+                        >
+                          <Volume2 className="w-3 h-3" />
+                          <span>듣기</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 4 Choices Options */}
               <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
@@ -2023,8 +2093,8 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
       {/* GAME OPTIONS & LEARNING TARGET MODAL */}
       {/* ==================================================== */}
       {showGameOptionsModal && (
-        <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto flex flex-col p-5 sm:p-6 space-y-5 animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl max-w-lg w-full wl-modal-panel overflow-y-auto flex flex-col p-5 sm:p-6 space-y-5 animate-in zoom-in-95 duration-200">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
@@ -2281,8 +2351,8 @@ export const StudentWordGame: React.FC<StudentWordGameProps> = ({
 
       {/* MANDATORY MOM & DAD PHOTO REGISTRATION REQUIREMENT OVERLAY MODAL */}
       {(!hasParentPhotos && selectedGame !== null) || showPhotoReqModal ? (
-        <div className="fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="max-w-md w-full p-6 sm:p-7 rounded-3xl bg-slate-900 border-2 border-rose-500/50 shadow-2xl text-center space-y-5 relative overflow-hidden">
+        <div className="fixed inset-0 z-[100] bg-slate-950/85 backdrop-blur-md flex items-center justify-center wl-modal-backdrop animate-in fade-in duration-200">
+          <div className="max-w-md w-full p-5 sm:p-7 rounded-2xl sm:rounded-3xl bg-slate-900 border-2 border-rose-500/50 shadow-2xl text-center space-y-5 relative overflow-y-auto wl-modal-panel">
             <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-rose-500 via-amber-500 to-indigo-500 text-3xl flex items-center justify-center mx-auto shadow-lg shadow-rose-500/30 animate-bounce">
               📸
             </div>

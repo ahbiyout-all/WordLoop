@@ -25,6 +25,7 @@ import {
   X,
   ChevronDown,
   Heart,
+  HelpCircle,
 } from 'lucide-react';
 import { ActiveTab, UserProfile } from '../types';
 import {
@@ -43,6 +44,7 @@ import {
   getEvolutionStatus,
   loadPetState,
 } from '../services/petCompanionService';
+import { useDeviceViewport } from '../services/deviceViewportService';
 
 interface NavbarProps {
   activeTab: ActiveTab;
@@ -70,6 +72,7 @@ interface NavbarProps {
   onOpenRecordingHistory?: () => void;
   onOpenJsonBackup?: () => void;
   onOpenPetSanctuary?: () => void;
+  onOpenFirstUserGuide?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -97,6 +100,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenRecordingHistory,
   onOpenJsonBackup,
   onOpenPetSanctuary,
+  onOpenFirstUserGuide,
 }) => {
   const [hasCustomKey, setHasCustomKey] = useState<boolean>(() => Boolean(getUserGeminiKey()));
   const [engineMode, setEngineMode] = useState<AiEngineMode>(() => getAiEngineMode());
@@ -104,6 +108,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [isToolsMenuOpen, setIsToolsMenuOpen] = useState<boolean>(false);
   const [isMobileSheetOpen, setIsMobileSheetOpen] = useState<boolean>(false);
   const [petState, setPetState] = useState<PetCompanionState>(() => loadPetState());
+  const { isKeyboardOpen } = useDeviceViewport();
 
   const exploreMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
@@ -205,8 +210,8 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* ========================================================= */}
       {/* 3-Zone Clean Sticky Top Bar (Desktop 56px / Mobile 52px)   */}
       {/* ========================================================= */}
-      <header className="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
-        <div className="max-w-6xl mx-auto px-3 sm:px-5 h-13 md:h-14 flex items-center justify-between gap-2">
+      <header className="sticky top-0 z-30 pt-[var(--wl-safe-top)] pl-[var(--wl-safe-left)] pr-[var(--wl-safe-right)] bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors">
+        <div className="max-w-6xl mx-auto px-3 sm:px-5 h-12 md:h-14 flex items-center justify-between gap-2">
           {/* ZONE 1: Left Brand + Version */}
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -375,6 +380,18 @@ export const Navbar: React.FC<NavbarProps> = ({
               {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
             </button>
 
+            {onOpenFirstUserGuide && (
+              <button
+                type="button"
+                onClick={onOpenFirstUserGuide}
+                aria-label="처음 사용법 안내 열기"
+                title="사용법 안내 (?)"
+                className="min-w-[40px] min-h-[40px] rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+            )}
+
             {onOpenProfileModal && (
               <button
                 type="button"
@@ -540,6 +557,19 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <span>홈 화면 추가 (PWA)</span>
                     </button>
                   )}
+                  {onOpenFirstUserGuide && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenFirstUserGuide();
+                        setIsToolsMenuOpen(false);
+                      }}
+                      className="w-full min-h-[40px] px-3 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <HelpCircle className="w-4 h-4 text-indigo-500" />
+                      <span>처음 사용법 안내</span>
+                    </button>
+                  )}
                   {onOpenNativeDllModal && (
                     <button
                       type="button"
@@ -563,9 +593,10 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* ========================================================= */}
       {/* Mobile Fixed Bottom 4-Tab Bar (Thumb Zone, 56px, <=15% cap)*/}
       {/* ========================================================= */}
+      {!isKeyboardOpen && (
       <nav
         aria-label="모바일 하단 내비게이션"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 pb-[env(safe-area-inset-bottom,0px)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-4 items-center"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[3.5rem] h-[calc(3.5rem+var(--wl-safe-bottom))] pb-[var(--wl-safe-bottom)] pl-[var(--wl-safe-left)] pr-[var(--wl-safe-right)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-4 items-center"
       >
         <button
           type="button"
@@ -628,18 +659,19 @@ export const Navbar: React.FC<NavbarProps> = ({
           <span className="text-[10.5px] leading-none">통계</span>
         </button>
       </nav>
+      )}
 
       {/* ========================================================= */}
       {/* Mobile Progressive Disclosure Bottom Sheet                */}
       {/* ========================================================= */}
       {isMobileSheetOpen && (
         <div
-          className="md:hidden fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end"
+          className="md:hidden fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end wl-bottom-sheet-backdrop"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsMobileSheetOpen(false);
           }}
         >
-          <div className="w-full rounded-t-3xl bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 max-h-[82dvh] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom,12px)]">
+          <div className="w-full rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 wl-bottom-sheet-panel flex flex-col overflow-hidden shadow-2xl">
             <div className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto my-3 shrink-0" />
             <div className="px-5 pb-3 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
               <span className="font-display text-base font-bold text-slate-900 dark:text-white">
@@ -804,6 +836,21 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <span className="flex items-center gap-2.5">
                         <History className="w-4 h-4 text-emerald-500" />
                         <span>패치노트 보기</span>
+                      </span>
+                    </button>
+                  )}
+                  {onOpenFirstUserGuide && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsMobileSheetOpen(false);
+                        onOpenFirstUserGuide();
+                      }}
+                      className="w-full min-h-[48px] px-4 flex items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900"
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <HelpCircle className="w-4 h-4 text-indigo-500" />
+                        <span>처음 사용법 안내</span>
                       </span>
                     </button>
                   )}

@@ -52,6 +52,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
       localStorage.removeItem('wordloop_atomic_safety_ledger');
       localStorage.removeItem('wordloop_pre_import_rollback');
       localStorage.removeItem('wordloop_free_ai_registry_v1');
+      localStorage.removeItem('wordloop_first_run_guide_completed_v1');
       if (apiKey) {
         localStorage.setItem('wordloop_gemini_api_key', apiKey);
       }

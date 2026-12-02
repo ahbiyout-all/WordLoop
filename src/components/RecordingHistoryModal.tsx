@@ -38,6 +38,8 @@ import {
 } from '../services/audioEngine';
 import { generateReferenceWaveform } from '../utils/audioWaveformUtils';
 import { getCleanKoreanMeaning } from '../utils/meaningUtils';
+import { speechService } from '../services/speechService';
+import { BatonTrackedText } from './BatonTrackedText';
 
 interface RecordingHistoryModalProps {
   isOpen: boolean;
@@ -250,9 +252,9 @@ export const RecordingHistoryModal: React.FC<RecordingHistoryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="recording-history-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center wl-modal-backdrop bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-200"
     >
-      <div className="relative w-full max-w-5xl max-h-[92vh] sm:max-h-[88vh] bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col overflow-hidden text-slate-800 dark:text-slate-100">
+      <div className="relative w-full max-w-5xl wl-modal-panel bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col overflow-hidden text-slate-800 dark:text-slate-100">
         
         {/* MODAL HEADER */}
         <div className="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-950/40 shrink-0">
@@ -525,7 +527,19 @@ export const RecordingHistoryModal: React.FC<RecordingHistoryModalProps> = ({
                         표적 원어민 문장 (Target Phrase)
                       </span>
                       <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white mt-0.5 tracking-tight">
-                        "{selectedRecord.targetText}"
+                        <BatonTrackedText
+                          text={selectedRecord.targetText}
+                          sourceIds={[`audio-engine-target-${selectedRecord.targetText}`]}
+                          fallbackMatchByText
+                          quoteWrap
+                          compact
+                          onWordClick={(charIdx) =>
+                            speechService.speakOnce(selectedRecord.targetText, 'en-US', undefined, {
+                              sourceId: `audio-engine-target-${selectedRecord.targetText}`,
+                              startFromChar: charIdx,
+                            })
+                          }
+                        />
                       </h3>
                       <p className="text-xs font-semibold text-slate-600 dark:text-slate-300 mt-1">
                         {getCleanKoreanMeaning({ word: selectedRecord.targetText }) || '실시간 발음 평가 대상'}
