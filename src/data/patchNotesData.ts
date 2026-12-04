@@ -14,9 +14,41 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.19.1',
+    version: '4.21.0',
     date: '2026-12',
     isLatest: true,
+    tagline: '연속 90점↑ 발음 콤보 미터 애니메이션, 학생 경험치(EXP)·펫 코인·간식 보너스 실시간 연동 & FEVER 마일스톤 시스템 구현',
+    highlights: [
+      {
+        category: '🔥 90점↑ 발음 콤보 미터 · FEVER 연출 · 펫/학생 EXP 보너스 연동 (PronunciationModal · petCompanionService · studentGamificationService)',
+        items: [
+          '⚡ [단계별 콤보 미터 & 전용 애니메이션 (`index.css` · `PronunciationModal.tsx`)]: 90점 이상 발음을 연속 기록하면 콤보 미터가 1연속 점화 → 2연속 펫 연동 → 3연속↑ FEVER 모드로 충전되며, 서지(`pron-combo-surge`), 마일스톤 노드 팝(`pron-combo-node-pop`), 보상 토스트(`pron-bonus-toast`), 90점 미만 초기화 시 재도전 쉐이크(`pron-combo-break`) 애니메이션이 재생됩니다(`prefers-reduced-motion` 준수).',
+          '🐾 [실제 학생 EXP · 펫 코인/경험치/간식 실시간 지급]: 1콤보부터 학생 경험치(`+10 / +25 / +50 / +35+ EXP`)가 누적(`wordloop_pron_combo_bonus_exp_v1`)되어 상단 레벨 바와 학습 통계 상세 내역(`발음 콤보 보너스`)에 즉시 반영되며, 2콤보 이상 달성 시 펫 컴패니언 보너스(`pronunciation_combo` — 펫 EXP·코인·일반/특수 간식·기분 로그)가 함께 지급되고 3콤보↑ 달성 시 컨페티 축하 효과가 터집니다.',
+          '🔄 [세션 유지 · 직관적 보상 피드백 & 초기화 연동]: 최고 콤보 기록과 현재 연속 횟수를 로컬 저장(`wordloop_pronunciation_combo_v1`)에 유지하고 펫 상태·획득 보상 배지를 모달 안에서 실시간 확인하며, 전체 데이터 초기화 시 콤보 및 보너스 경험치도 함께 깨끗이 초기화됩니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.20.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '발음 실시간 측정 모달(PronunciationModal) 성공·보완·재도전 시각 애니메이션, 3단계 인터랙티브 가이드 아이콘 & 원터치 교정·재청취 UX 강화',
+    highlights: [
+      {
+        category: '🎙️ 3단계 발음 피드백 애니메이션 · 상태별 효과음 · 가이드 아이콘 (PronunciationModal · index.css)',
+        items: [
+          '🏆 [점수 구간별 애니메이션 & 테마 분리 (80점↑ / 50~79점 / 50점↓)]: 기존 모든 점수대에서 동일하게 초록색으로 표시되던 평가 카드를 통과(에메랄드 팝·반짝임+트로피 버스트), 보완(앰버 넛지+타겟 아이콘), 재도전(로즈 쉐이크+회전 가이드) 3단계로 명확히 분리하고 매 시도마다(`evaluationSeq`) 애니메이션과 전용 효과음이 자연스럽게 재생되도록 개선했습니다.',
+          '🧭 [3스텝 실시간 연습 가이드 바 & 라이브 이퀄라이저]: 표적 문장 상단에 `1. 원어민 듣기 → 2. 따라 말하기 → 3. 점수·교정 확인` 직관적 아이콘 스트립을 배치해 현재 단계와 완료 상태를 즉시 알 수 있으며, 녹음 중에는 4채널 사운드바 이퀄라이저가, 무음 자동 종료 시에는 부드러운 알림 쉐이크와 `다시 발음하기` 바로가기 버튼이 표시됩니다.',
+          '🎯 [80점 합격선 마커 · 클릭 가능한 단어별 아이콘 칩 · 다음 행동 가이드]: 점수 바에 80점 합격 기준선을 시각화하고, 단어별 결과 칩에 체크/X 아이콘과 원어민 발음 즉시 듣기 기능을 탑재했으며, 결과 카드 하단에 `원어민 듣기`·`바로 재도전`·`음절 교정 보기` 원터치 버튼을 배치하고 음절 진단 카드의 상태 표식을 직관적인 벡터 아이콘으로 통일했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.19.1',
+    date: '2026-12',
+    isLatest: false,
     tagline: '5차 자아성찰(Self-Reflection & Deep Audit) 심층 감사: 키보드 리사이즈 모드 감지·Android 태블릿 안전영역 보강, 온보딩 모달 320px 반응형 푸터·초기화 정리 및 전 /docs 문서 현행화',
     highlights: [
       {

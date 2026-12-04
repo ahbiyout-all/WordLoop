@@ -1,8 +1,8 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "4.19.1",
-  "description": "WordLoop English Vocabulary & Sentence Learning App with Auto-Calibrated Mobile Viewport & Safe-Area Protection (Web & Android APK), Interactive First-Time User Guide, Adaptive Voice-Calibrated Syllable-Prosody Speech Baton, Confirm-First Auto-Updater, Retro Arcade SFX, 5-Stage Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Free AI Pool",
+  "version": "4.21.0",
+  "description": "WordLoop English Vocabulary & Sentence Learning App with 90+ Pronunciation Combo Meter & Pet/EXP Bonuses, Animated 3-Tier Pronunciation Feedback & Visual Guide Icons, Auto-Calibrated Mobile Viewport & Safe-Area Protection (Web & Android APK), Interactive First-Time User Guide, Adaptive Voice-Calibrated Syllable-Prosody Speech Baton, Confirm-First Auto-Updater, Retro Arcade SFX, 5-Stage Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Free AI Pool",
   "author": "WordLoop Team",
   "type": "module",
   "main": "electron/main.cjs",

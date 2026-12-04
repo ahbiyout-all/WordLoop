@@ -514,6 +514,103 @@ html {
   animation: petBurstFloat 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Pronunciation Modal Feedback Animations */
+@keyframes pronSuccessPop {
+  0% { transform: scale(0.94) translateY(8px); opacity: 0; box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+  45% { transform: scale(1.02) translateY(-2px); opacity: 1; box-shadow: 0 10px 28px -6px rgba(16, 185, 129, 0.35), 0 0 0 4px rgba(16, 185, 129, 0.18); }
+  100% { transform: scale(1) translateY(0); opacity: 1; box-shadow: 0 4px 16px -4px rgba(16, 185, 129, 0.16); }
+}
+
+@keyframes pronPartialNudge {
+  0% { transform: scale(0.97) translateY(6px); opacity: 0; }
+  55% { transform: scale(1.01) translateY(-1px); opacity: 1; box-shadow: 0 6px 20px -4px rgba(245, 158, 11, 0.25); }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+@keyframes pronRetryShake {
+  0% { transform: translateX(0) scale(0.98); opacity: 0.4; }
+  18% { transform: translateX(-6px) scale(1); opacity: 1; box-shadow: 0 0 0 3px rgba(244, 63, 94, 0.22); }
+  36% { transform: translateX(6px); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(4px); }
+  88% { transform: translateX(-2px); }
+  100% { transform: translateX(0); opacity: 1; box-shadow: 0 4px 14px -4px rgba(244, 63, 94, 0.14); }
+}
+
+@keyframes pronBadgeBurst {
+  0% { transform: scale(0.55) rotate(-14deg); opacity: 0; }
+  55% { transform: scale(1.18) rotate(6deg); opacity: 1; }
+  80% { transform: scale(0.94) rotate(-3deg); }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes pronGuideFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2px); }
+}
+
+@keyframes pronComboSurge {
+  0% { transform: scale(0.97); }
+  40% { transform: scale(1.025); box-shadow: 0 12px 28px -6px rgba(249, 115, 22, 0.35), 0 0 0 3px rgba(251, 146, 60, 0.25); }
+  100% { transform: scale(1); }
+}
+
+@keyframes pronComboBreak {
+  0% { transform: translateX(0); }
+  22% { transform: translateX(-5px); }
+  45% { transform: translateX(5px); }
+  68% { transform: translateX(-3px); }
+  100% { transform: translateX(0); }
+}
+
+@keyframes pronComboNodePop {
+  0% { transform: scale(0.7); opacity: 0.65; }
+  50% { transform: scale(1.26) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+@keyframes pronBonusToastFloat {
+  0% { transform: translateY(8px) scale(0.94); opacity: 0; }
+  55% { transform: translateY(-2px) scale(1.03); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.animate-pron-success-pop {
+  animation: pronSuccessPop 0.58s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-pron-partial-nudge {
+  animation: pronPartialNudge 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-pron-retry-shake {
+  animation: pronRetryShake 0.52s cubic-bezier(0.36, 0.07, 0.19, 0.97) forwards;
+}
+
+.animate-pron-badge-burst {
+  animation: pronBadgeBurst 0.52s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.animate-pron-guide-float {
+  animation: pronGuideFloat 1.6s ease-in-out infinite;
+}
+
+.animate-pron-combo-surge {
+  animation: pronComboSurge 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-pron-combo-break {
+  animation: pronComboBreak 0.45s ease-in-out forwards;
+}
+
+.animate-pron-combo-node-pop {
+  animation: pronComboNodePop 0.48s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.animate-pron-bonus-toast {
+  animation: pronBonusToastFloat 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pet-react-jump,
   .animate-pet-react-sparkle,
@@ -523,7 +620,16 @@ html {
   .animate-pet-weather-rain,
   .animate-pet-weather-snow,
   .animate-pet-weather-wind,
-  .animate-pet-weather-cloud {
+  .animate-pet-weather-cloud,
+  .animate-pron-success-pop,
+  .animate-pron-partial-nudge,
+  .animate-pron-retry-shake,
+  .animate-pron-badge-burst,
+  .animate-pron-guide-float,
+  .animate-pron-combo-surge,
+  .animate-pron-combo-break,
+  .animate-pron-combo-node-pop,
+  .animate-pron-bonus-toast {
     animation: none;
   }
 }

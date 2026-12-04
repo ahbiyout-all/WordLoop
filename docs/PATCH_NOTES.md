@@ -2,7 +2,31 @@
 
 ---
 
-## 🚀 Version 4.19.1 (최신 업데이트)
+## 🚀 Version 4.21.0 (최신 업데이트)
+
+### 🔥 90점↑ 연속 발음 콤보 미터 애니메이션 & 학생 EXP·펫 보너스 실시간 연동 (`PronunciationModal.tsx`, `petCompanionService.ts`, `studentGamificationService.ts`, `StudentLevelProgressBar.tsx`, `StatsDashboard.tsx`, `App.tsx`, `index.css`)
+- **⚡ 단계별 콤보 미터 애니메이션 & FEVER 모드 (`index.css`, `PronunciationModal.tsx`)**:
+  - 90점 이상 발음을 연속 달성하면 콤보가 누적(`wordloop_pronunciation_combo_v1`)되며 `1연속 점화 → 2연속 펫 연동 → 3연속↑ FEVER` 3단계 마일스톤 노드와 3구간 충전 게이지가 서지(`animate-pron-combo-surge`)·노드 팝(`animate-pron-combo-node-pop`) 애니메이션과 함께 채워집니다.
+  - 90점 미만으로 콤보가 끊어질 때는 부드러운 흔들림(`animate-pron-combo-break`)과 재도전 안내 배지를 표시하며, 모든 키프레임은 `@media (prefers-reduced-motion: reduce)`를 준수합니다.
+- **🐾 학생 EXP · 펫 보상 실시간 지급 및 레벨 상세 연동 (`studentGamificationService.ts`, `petCompanionService.ts`, `StudentLevelProgressBar.tsx`)**:
+  - `awardPronunciationComboExp()`를 통해 1콤보부터 학생 경험치(`10 / 25 / 50 / 35+ EXP`)가 누적되어 상단 레벨 진행 바 및 통계 대시보드 5번째 카드(`발음 콤보 보너스`)에 즉시 반영됩니다.
+  - `rewardPronunciationComboBonus()`(`pronunciation_combo` 액션)를 통해 2콤보 이상부터 펫 EXP·코인·일반/특수 간식과 펫 기분 로그가 즉시 지급되며, 3콤보 이상 FEVER 구간에서는 컨페티 및 레벨업/피버 효과음이 재생됩니다.
+
+---
+
+## 🚀 Version 4.20.0
+
+### 🎙️ 발음 실시간 측정 모달(`PronunciationModal`) 성공·보완·재도전 시각 애니메이션 & 직관적 가이드 아이콘 강화 (`PronunciationModal.tsx`, `index.css`)
+- **🏆 3단계 상태별 피드백 애니메이션 · 테마 · 효과음 분리 (`evaluationSeq`)**:
+  - 기존 모든 점수대에서 동일하게 에메랄드 색으로만 표시되던 평가 결과 카드를 **통과(`>=80점`: 에메랄드 팝·반짝임 + `Trophy` 버스트 + `score_high`)**, **보완(`50~79점`: 앰버 넛지 + `Target` 아이콘 + `score_ok`)**, **재도전(`<50점`: 로즈 쉐이크 + `RotateCcw` 경고 + `quiz_wrong`)** 3단계로 명확히 구분하고, `prefers-reduced-motion` 접근성을 준수합니다.
+  - 무음 자동 종료(`initial_silence`) 시에도 경고 쉐이크 애니메이션과 함께 `다시 발음하기` 원터치 재도전 버튼을 즉시 제공합니다.
+- **🧭 3스텝 인터랙티브 가이드 아이콘 · 80점 합격선 · 클릭 가능한 단어 칩**:
+  - 표적 문장 상단에 **`1. 원어민 듣기 → 2. 따라 말하기 → 3. 점수·교정 확인`** 상태 연동 아이콘 가이드를 추가하고, 녹음 중에는 4채널 사운드바 이퀄라이저 애니메이션을 표시합니다.
+  - 점수 진행 바에 **목표 기준 80점 마커**를 표시하고, 단어별 결과 칩에 `CheckCircle2` / `XCircle` 아이콘 및 클릭 시 해당 단어 원어민 발음 즉시 재생을 지원하며, 하단 원터치 액션(`원어민 듣기`·`바로 재도전`·`음절 교정 보기`)과 음절 진단 카드의 벡터 상태 아이콘을 적용했습니다.
+
+---
+
+## 🚀 Version 4.19.1
 
 ### 🛠️ 5차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 및 모바일 뷰포트·온보딩·복구·문서 전면 동기화 (`deviceViewportService.ts`, `FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `server.ts`, `/docs/*`)
 - **⌨️ 리사이즈 모드 가상 키보드 감지 사각지대 · 폰트 점프 해결 & Android 태블릿 안전영역 확장 (`deviceViewportService.ts`)**:

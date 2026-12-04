@@ -43,7 +43,61 @@ export interface StudentExpBreakdown {
   completedGoalsCount: number;
   streakExp: number;
   streakDays: number;
+  pronunciationExp: number;
   totalExp: number;
+}
+
+export const PRONUNCIATION_COMBO_EXP_STORAGE_KEY = 'wordloop_pron_combo_bonus_exp_v1';
+export const PRONUNCIATION_COMBO_EXP_UPDATED_EVENT = 'wordloop_pron_combo_exp_updated';
+
+export function getPronunciationBonusExp(): number {
+  if (typeof window === 'undefined') return 0;
+  try {
+    const raw = localStorage.getItem(PRONUNCIATION_COMBO_EXP_STORAGE_KEY);
+    const val = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function awardPronunciationComboExp(combo: number): { expDelta: number; totalBonusExp: number } {
+  const safeCombo = Math.max(1, Math.floor(combo));
+  let expDelta = 10;
+  if (safeCombo === 2) {
+    expDelta = 25;
+  } else if (safeCombo === 3) {
+    expDelta = 50;
+  } else if (safeCombo >= 4) {
+    const milestoneExtra = safeCombo % 5 === 0 ? 30 : Math.min(25, (safeCombo - 3) * 5);
+    expDelta = 35 + milestoneExtra;
+  }
+
+  const prev = getPronunciationBonusExp();
+  const totalBonusExp = prev + expDelta;
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(PRONUNCIATION_COMBO_EXP_STORAGE_KEY, String(totalBonusExp));
+      window.dispatchEvent(
+        new CustomEvent(PRONUNCIATION_COMBO_EXP_UPDATED_EVENT, {
+          detail: { expDelta, totalBonusExp, combo: safeCombo },
+        })
+      );
+    } catch {}
+  }
+  return { expDelta, totalBonusExp };
+}
+
+export function resetPronunciationBonusExp(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(PRONUNCIATION_COMBO_EXP_STORAGE_KEY);
+    window.dispatchEvent(
+      new CustomEvent(PRONUNCIATION_COMBO_EXP_UPDATED_EVENT, {
+        detail: { expDelta: 0, totalBonusExp: 0, combo: 0 },
+      })
+    );
+  } catch {}
 }
 
 // 50가지 학생용 틴에이저 칭호 및 경험치 부스트 정의
@@ -135,8 +189,16 @@ export function calculateStudentLevel(params: {
   goals?: Goal[];
   history?: DailyGoalHistory[];
   streakDays?: number;
+  pronunciationBonusExp?: number;
 }): StudentLevelInfo {
-  const { totalRepeatsCount, vocabList = [], goals = [], history = [], streakDays = 1 } = params;
+  const {
+    totalRepeatsCount,
+    vocabList = [],
+    goals = [],
+    history = [],
+    streakDays = 1,
+    pronunciationBonusExp,
+  } = params;
 
   // 1. Mastery Word EXP
   const masteredWords = vocabList.filter((v) => (v.masteryLevel || 0) >= 2).length;
@@ -154,8 +216,14 @@ export function calculateStudentLevel(params: {
   // 4. Streak Days Bonus EXP
   const streakExp = Math.min(streakDays * 80, 4000);
 
+  // 5. Pronunciation Combo Bonus EXP
+  const pronunciationExp =
+    typeof pronunciationBonusExp === 'number' && Number.isFinite(pronunciationBonusExp)
+      ? Math.max(0, Math.floor(pronunciationBonusExp))
+      : getPronunciationBonusExp();
+
   // Total Accumulated EXP
-  const totalExp = Math.max(0, vocabExp + repeatsExp + goalExp + streakExp);
+  const totalExp = Math.max(0, vocabExp + repeatsExp + goalExp + streakExp + pronunciationExp);
 
   // Determine Level (1 ~ 50)
   let level = 1;
@@ -198,8 +266,16 @@ export function calculateStudentExpBreakdown(params: {
   goals?: Goal[];
   history?: DailyGoalHistory[];
   streakDays?: number;
+  pronunciationBonusExp?: number;
 }): StudentExpBreakdown {
-  const { totalRepeatsCount, vocabList = [], goals = [], history = [], streakDays = 1 } = params;
+  const {
+    totalRepeatsCount,
+    vocabList = [],
+    goals = [],
+    history = [],
+    streakDays = 1,
+    pronunciationBonusExp,
+  } = params;
 
   const masteredWords = vocabList.filter((v) => (v.masteryLevel || 0) >= 2).length;
   const learningWords = vocabList.filter((v) => (v.masteryLevel || 0) === 1).length;
@@ -213,7 +289,11 @@ export function calculateStudentExpBreakdown(params: {
   const goalExp = totalCompletedGoals * 50;
 
   const streakExp = Math.min(streakDays * 80, 4000);
-  const totalExp = Math.max(0, vocabExp + repeatsExp + goalExp + streakExp);
+  const pronunciationExp =
+    typeof pronunciationBonusExp === 'number' && Number.isFinite(pronunciationBonusExp)
+      ? Math.max(0, Math.floor(pronunciationBonusExp))
+      : getPronunciationBonusExp();
+  const totalExp = Math.max(0, vocabExp + repeatsExp + goalExp + streakExp + pronunciationExp);
 
   return {
     vocabExp,
@@ -225,6 +305,7 @@ export function calculateStudentExpBreakdown(params: {
     completedGoalsCount: totalCompletedGoals,
     streakExp,
     streakDays,
+    pronunciationExp,
     totalExp,
   };
 }

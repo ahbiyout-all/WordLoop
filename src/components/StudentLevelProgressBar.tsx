@@ -16,6 +16,7 @@ import {
   Star,
   PartyPopper,
   GraduationCap,
+  Mic,
 } from 'lucide-react';
 import { StudentLevelInfo, StudentExpBreakdown } from '../services/studentGamificationService';
 
@@ -392,7 +393,7 @@ export const StudentLevelProgressBar: React.FC<StudentLevelProgressBarProps> = (
 
         {/* Collapsible EXP Source Breakdown Cards */}
         {showBreakdownDetails && breakdown && (
-          <div className="mt-4 pt-3 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-2.5 animate-in fade-in duration-200">
+          <div className="mt-4 pt-3 border-t border-slate-800 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 animate-in fade-in duration-200">
             
             {/* 1. Vocab Mastery EXP */}
             <div className="p-3 rounded-2xl bg-slate-800/70 border border-slate-700/60">
@@ -447,6 +448,20 @@ export const StudentLevelProgressBar: React.FC<StudentLevelProgressBarProps> = (
               </p>
               <span className="text-[10px] text-slate-400 block truncate mt-0.5">
                 {breakdown.streakDays}일차 연속 실천 보너스
+              </span>
+            </div>
+
+            {/* 5. Pronunciation 90+ Combo Bonus EXP */}
+            <div className="p-3 rounded-2xl bg-slate-800/70 border border-rose-500/30 col-span-2 sm:col-span-1">
+              <div className="flex items-center gap-1.5 text-rose-400 text-xs font-bold mb-1">
+                <Mic className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">발음 콤보 보너스</span>
+              </div>
+              <p className="text-base font-black text-white font-mono">
+                +{(breakdown.pronunciationExp || 0).toLocaleString()} <span className="text-[10px] text-slate-400 font-sans">EXP</span>
+              </p>
+              <span className="text-[10px] text-slate-400 block truncate mt-0.5">
+                90점+ 연속 발음 콤보 누적
               </span>
             </div>
 

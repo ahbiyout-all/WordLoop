@@ -123,7 +123,7 @@ export const StatsDashboard: React.FC<StatsDashboardProps> = ({
         history,
         streakDays: userProfile?.streakDays ?? 1,
       }),
-    [totalRepeatsCount, vocabList, goals, history, userProfile?.streakDays]
+    [totalRepeatsCount, vocabList, goals, history, userProfile?.streakDays, levelInfo?.currentExp]
   );
 
   const srsSummary = useMemo(() => getDailySrsSummary(vocabList), [vocabList]);

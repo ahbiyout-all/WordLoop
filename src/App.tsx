@@ -23,7 +23,11 @@ import {
   clearFirstUserGuideCompleted,
 } from './components/FirstUserGuideModal';
 import { APP_VERSION } from './constants/version';
-import { calculateStudentLevel } from './services/studentGamificationService';
+import {
+  calculateStudentLevel,
+  PRONUNCIATION_COMBO_EXP_UPDATED_EVENT,
+  resetPronunciationBonusExp,
+} from './services/studentGamificationService';
 import { getLocalDateString } from './utils/dateUtils';
 import { GitHubUpdateService, SelfUpdateProgress, UpdateCheckResult } from './services/githubUpdateService';
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner';
@@ -730,9 +734,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onPetUpdated = () => setPetSyncTick((t) => t + 1);
-    window.addEventListener(PET_UPDATED_EVENT, onPetUpdated);
-    return () => window.removeEventListener(PET_UPDATED_EVENT, onPetUpdated);
+    const onPetOrExpUpdated = () => setPetSyncTick((t) => t + 1);
+    window.addEventListener(PET_UPDATED_EVENT, onPetOrExpUpdated);
+    window.addEventListener(PRONUNCIATION_COMBO_EXP_UPDATED_EVENT, onPetOrExpUpdated);
+    return () => {
+      window.removeEventListener(PET_UPDATED_EVENT, onPetOrExpUpdated);
+      window.removeEventListener(PRONUNCIATION_COMBO_EXP_UPDATED_EVENT, onPetOrExpUpdated);
+    };
   }, []);
 
   // Automatically offload any inline base64 parent photos into IndexedDB Blob storage
@@ -1174,7 +1182,9 @@ export default function App() {
     localStorage.removeItem('wordloop_last_device_sync_time');
     localStorage.removeItem('wordloop_home_view');
     localStorage.removeItem('wordloop_baton_voice_calibration_v1');
+    localStorage.removeItem('wordloop_pronunciation_combo_v1');
     localStorage.removeItem(PET_STORAGE_KEY);
+    resetPronunciationBonusExp();
     resetPetState();
     void clearIndexedDbAppState();
     clearFirstUserGuideCompleted();

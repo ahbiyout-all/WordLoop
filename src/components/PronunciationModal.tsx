@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { X, Mic, MicOff, Volume2, RotateCcw, CheckCircle2, AlertCircle, Award, History, Play, Pause, Trash2, Activity, Sparkles, Zap, BarChart3, TrendingUp, HelpCircle, Laptop, Smartphone, Settings, ShieldAlert, RefreshCw, Check, ChevronRight } from 'lucide-react';
+import { X, Mic, MicOff, Volume2, RotateCcw, CheckCircle2, AlertCircle, Award, History, Play, Pause, Trash2, Activity, Sparkles, Zap, BarChart3, TrendingUp, HelpCircle, Laptop, Smartphone, Settings, ShieldAlert, RefreshCw, Check, ChevronRight, Trophy, Target, XCircle, AlertTriangle, CircleDashed, ArrowRight, Flame, Crown, Coins, Heart, Gift } from 'lucide-react';
 import { speechService } from '../services/speechService';
 import { PronunciationResult, VocabItem, SentenceItem, UserProfile } from '../types';
 import { DEFAULT_VOCAB, DEFAULT_SENTENCES } from '../data/defaultVocab';
@@ -13,6 +13,18 @@ import { recordPronunciationDone } from '../services/habitQuestService';
 import { getPronunciationMasterBadgeStatus } from '../services/badgeService';
 import { playSfx } from '../services/sfxEngine';
 import { BatonTrackedText } from './BatonTrackedText';
+import {
+  loadPetState,
+  rewardPronunciationComboBonus,
+  PET_UPDATED_EVENT,
+  PetCompanionState,
+  getStageInfo,
+} from '../services/petCompanionService';
+import {
+  awardPronunciationComboExp,
+  getPronunciationBonusExp,
+} from '../services/studentGamificationService';
+import { confettiService } from '../services/confettiService';
 import {
   getVoiceHistoryForTarget,
   saveVoiceRecordingForTarget,
@@ -64,6 +76,55 @@ export interface AudioSnippet {
   transcript: string;
   score?: number;
   audioUrl: string;
+}
+
+const PRONUNCIATION_COMBO_STORAGE_KEY = 'wordloop_pronunciation_combo_v1';
+
+interface PronunciationComboState {
+  currentCombo: number;
+  bestCombo: number;
+  totalStudentExpEarned: number;
+  totalPetExpEarned: number;
+  totalPetCoinsEarned: number;
+}
+
+function loadPronunciationComboState(): PronunciationComboState {
+  if (typeof window === 'undefined') {
+    return {
+      currentCombo: 0,
+      bestCombo: 0,
+      totalStudentExpEarned: 0,
+      totalPetExpEarned: 0,
+      totalPetCoinsEarned: 0,
+    };
+  }
+  try {
+    const raw = localStorage.getItem(PRONUNCIATION_COMBO_STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<PronunciationComboState>;
+      return {
+        currentCombo: Math.max(0, Math.floor(Number(p.currentCombo) || 0)),
+        bestCombo: Math.max(0, Math.floor(Number(p.bestCombo) || 0)),
+        totalStudentExpEarned: Math.max(0, Math.floor(Number(p.totalStudentExpEarned) || getPronunciationBonusExp())),
+        totalPetExpEarned: Math.max(0, Math.floor(Number(p.totalPetExpEarned) || 0)),
+        totalPetCoinsEarned: Math.max(0, Math.floor(Number(p.totalPetCoinsEarned) || 0)),
+      };
+    }
+  } catch {}
+  return {
+    currentCombo: 0,
+    bestCombo: 0,
+    totalStudentExpEarned: getPronunciationBonusExp(),
+    totalPetExpEarned: 0,
+    totalPetCoinsEarned: 0,
+  };
+}
+
+function savePronunciationComboState(state: PronunciationComboState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(PRONUNCIATION_COMBO_STORAGE_KEY, JSON.stringify(state));
+  } catch {}
 }
 
 
@@ -197,6 +258,44 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
   const [isPlayingLatestAudio, setIsPlayingLatestAudio] = useState(false);
   const [isPlayingTargetAudio, setIsPlayingTargetAudio] = useState(false);
   const [autoStopReason, setAutoStopReason] = useState<SilenceStopReason | null>(null);
+  const [evaluationSeq, setEvaluationSeq] = useState<number>(0);
+  const [hasListenedTarget, setHasListenedTarget] = useState<boolean>(false);
+  const syllableReportRef = useRef<HTMLDivElement | null>(null);
+
+  // 90+ Accuracy Pronunciation Combo Meter & Pet / Student EXP Bonus States
+  const [comboState, setComboState] = useState<PronunciationComboState>(() => loadPronunciationComboState());
+  const comboStateRef = useRef<PronunciationComboState>(comboState);
+  comboStateRef.current = comboState;
+  const [comboAnimState, setComboAnimState] = useState<'idle' | 'surge' | 'milestone' | 'break'>('idle');
+  const [comboAnimSeq, setComboAnimSeq] = useState<number>(0);
+  const [latestComboReward, setLatestComboReward] = useState<{
+    combo: number;
+    studentExp: number;
+    petExp: number;
+    petCoins: number;
+    petSnacks: number;
+    petSpecialTreats: number;
+    petName: string;
+    petStageTitle: string;
+    isMilestone: boolean;
+    petCapReached?: boolean;
+  } | null>(null);
+  const [petSnapshot, setPetSnapshot] = useState<PetCompanionState>(() => loadPetState());
+
+  useEffect(() => {
+    const syncPet = () => setPetSnapshot(loadPetState());
+    window.addEventListener(PET_UPDATED_EVENT, syncPet);
+    return () => window.removeEventListener(PET_UPDATED_EVENT, syncPet);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      setComboState(loadPronunciationComboState());
+      setPetSnapshot(loadPetState());
+      setComboAnimState('idle');
+      setLatestComboReward(null);
+    }
+  }, [isOpen]);
 
   // Microphone permission & device troubleshooting guide states
   const [micErrorNotice, setMicErrorNotice] = useState<{
@@ -276,13 +375,86 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
     handleStartListening();
   };
 
+  const processPronunciationComboScore = (score: number, allowSfx: boolean = true): { combo: number; is90Plus: boolean } => {
+    const prev = comboStateRef.current;
+    if (score >= 90) {
+      const nextCombo = prev.currentCombo + 1;
+      const isMilestone = nextCombo === 3 || nextCombo % 5 === 0;
+      const studentExpRes = awardPronunciationComboExp(nextCombo);
+      const petRes =
+        nextCombo >= 2
+          ? rewardPronunciationComboBonus({ combo: nextCombo, score })
+          : null;
+
+      const latestPet = petRes?.state || loadPetState();
+      setPetSnapshot(latestPet);
+
+      const nextState: PronunciationComboState = {
+        currentCombo: nextCombo,
+        bestCombo: Math.max(prev.bestCombo, nextCombo),
+        totalStudentExpEarned: studentExpRes.totalBonusExp,
+        totalPetExpEarned: prev.totalPetExpEarned + (petRes?.expDelta ?? 0),
+        totalPetCoinsEarned: prev.totalPetCoinsEarned + (petRes?.coinsDelta ?? 0),
+      };
+      comboStateRef.current = nextState;
+      setComboState(nextState);
+      savePronunciationComboState(nextState);
+
+      setComboAnimSeq((s) => s + 1);
+      setComboAnimState(isMilestone ? 'milestone' : 'surge');
+      setLatestComboReward({
+        combo: nextCombo,
+        studentExp: studentExpRes.expDelta,
+        petExp: petRes?.expDelta ?? 0,
+        petCoins: petRes?.coinsDelta ?? 0,
+        petSnacks: petRes?.snacksDelta ?? 0,
+        petSpecialTreats: petRes?.specialTreatsDelta ?? 0,
+        petName: latestPet.name,
+        petStageTitle: getStageInfo(latestPet.stage).title,
+        isMilestone,
+        petCapReached: Boolean(nextCombo >= 2 && petRes && !petRes.awarded && petRes.reason === 'daily_cap_reached'),
+      });
+
+      if (allowSfx) {
+        if (nextCombo >= 2) {
+          playSfx('quiz_combo', { comboCount: nextCombo });
+        } else {
+          playSfx('score_high');
+        }
+      }
+      if (isMilestone) {
+        confettiService.fire({ particleCount: nextCombo >= 5 ? 60 : 42, spread: 70 });
+      }
+      return { combo: nextCombo, is90Plus: true };
+    }
+
+    if (prev.currentCombo > 0) {
+      const resetState: PronunciationComboState = {
+        ...prev,
+        currentCombo: 0,
+      };
+      comboStateRef.current = resetState;
+      setComboState(resetState);
+      savePronunciationComboState(resetState);
+      setComboAnimSeq((s) => s + 1);
+      setComboAnimState('break');
+      setLatestComboReward(null);
+    }
+
+    if (allowSfx) {
+      playSfx(score >= 80 ? 'score_high' : score >= 50 ? 'score_ok' : 'quiz_wrong');
+    }
+    return { combo: 0, is90Plus: false };
+  };
+
   const handleEvaluationCompleted = (finalTranscript: string) => {
     if (!finalTranscript) return;
     const activeTarget = currentTargetTextRef.current;
     const evalResult = speechService.evaluatePronunciation(activeTarget, finalTranscript);
     setResult(evalResult);
+    setEvaluationSeq((prev) => prev + 1);
     latestScoreRef.current = evalResult.score;
-    playSfx(evalResult.score >= 85 ? 'score_high' : 'score_ok');
+    processPronunciationComboScore(evalResult.score, true);
 
     const updatedHistory = savePronunciationHistoryItem({
       targetText: activeTarget,
@@ -400,6 +572,8 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
     setPreviousVoiceSnapshot(null);
     setTranscript('');
     setResult(null);
+    setEvaluationSeq(0);
+    setHasListenedTarget(false);
     setRecentRecordings([]);
     setShowOnlyInaccurate(false);
 
@@ -973,6 +1147,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
       return;
     }
 
+    setHasListenedTarget(true);
     speechService.speakWithCallbacks(currentTargetText, {
       sourceId: 'pronunciation-modal-target',
       onStart: () => setIsPlayingTargetAudio(true),
@@ -1601,6 +1776,259 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                 </div>
               )}
 
+              {/* 90+ Accuracy Pronunciation Combo Meter & Pet / EXP Bonus Panel */}
+              {(() => {
+                const currentCombo = comboState.currentCombo;
+                const isFever = currentCombo >= 3;
+                const meterStep = currentCombo === 0 ? 0 : currentCombo >= 3 ? 3 : currentCombo;
+                const meterPercent =
+                  currentCombo === 0
+                    ? 0
+                    : currentCombo === 1
+                    ? 34
+                    : currentCombo === 2
+                    ? 67
+                    : 100;
+                const petStageInfo = getStageInfo(petSnapshot.stage);
+
+                const meterContainerClass =
+                  comboAnimState === 'milestone' || comboAnimState === 'surge'
+                    ? 'animate-pron-combo-surge'
+                    : comboAnimState === 'break'
+                    ? 'animate-pron-combo-break'
+                    : '';
+
+                const meterSurfaceClass = isFever
+                  ? 'bg-gradient-to-br from-amber-500/15 via-orange-500/15 to-rose-500/15 dark:from-amber-950/65 dark:via-orange-950/55 dark:to-rose-950/55 border-orange-400/80 dark:border-orange-500/70 shadow-md shadow-orange-500/15'
+                  : currentCombo >= 2
+                  ? 'bg-gradient-to-br from-orange-50 via-amber-50/90 to-yellow-50/80 dark:from-orange-950/45 dark:via-amber-950/35 dark:to-slate-900 border-amber-400/75 dark:border-amber-600/70 shadow-sm'
+                  : currentCombo === 1
+                  ? 'bg-gradient-to-br from-amber-50/80 to-emerald-50/50 dark:from-amber-950/30 dark:to-slate-900 border-amber-300/80 dark:border-amber-700/60'
+                  : 'bg-slate-50/90 dark:bg-slate-800/75 border-slate-200/80 dark:border-slate-700/80';
+
+                const fillGradientClass = isFever
+                  ? 'bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500'
+                  : currentCombo === 2
+                  ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                  : 'bg-gradient-to-r from-emerald-400 to-amber-400';
+
+                const milestones = [
+                  { step: 1, title: '1연속 점화', reward: '+10 EXP', icon: Zap },
+                  { step: 2, title: '2연속 펫 연동', reward: '펫+학생 EXP', icon: Heart },
+                  { step: 3, title: '3연속 FEVER', reward: '대박 EXP+간식', icon: Gift },
+                ];
+
+                return (
+                  <div
+                    key={`combo-meter-${comboAnimSeq}`}
+                    className={`p-3 sm:p-3.5 rounded-2xl border transition-all space-y-2.5 relative overflow-hidden ${meterSurfaceClass} ${meterContainerClass}`}
+                  >
+                    {/* Header Row: Combo Counter + Best Record + Companion Preview */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-xs transition-all ${
+                            isFever
+                              ? 'bg-gradient-to-tr from-orange-500 to-rose-500 text-white'
+                              : currentCombo >= 1
+                              ? 'bg-amber-500 text-slate-950'
+                              : 'bg-slate-200 dark:bg-slate-700 text-slate-500 dark:text-slate-300'
+                          } ${currentCombo > 0 ? 'animate-pron-combo-node-pop' : ''}`}
+                        >
+                          {isFever ? (
+                            <Crown className="w-4 h-4" />
+                          ) : currentCombo >= 1 ? (
+                            <Flame className="w-4 h-4 fill-current" />
+                          ) : (
+                            <Flame className="w-4 h-4" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                              90점+ 발음 콤보 미터
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black font-mono border ${
+                                isFever
+                                  ? 'bg-gradient-to-r from-orange-500 to-rose-500 text-white border-orange-400 shadow-xs'
+                                  : currentCombo >= 1
+                                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                                  : 'bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600'
+                              }`}
+                            >
+                              {currentCombo > 0 ? `${currentCombo} COMBO` : '대기 중'}
+                              {isFever && ' · FEVER'}
+                            </span>
+                            {comboState.bestCombo > 0 && (
+                              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[9px] font-extrabold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-400/30">
+                                <Trophy className="w-2.5 h-2.5 text-amber-500" />
+                                <span>최고 {comboState.bestCombo}</span>
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
+                            {currentCombo === 0
+                              ? '정확도 90점 이상을 연속 기록하면 학생 EXP와 펫 보너스가 누적 지급됩니다.'
+                              : currentCombo === 1
+                              ? '콤보 불씨 점화! 1회 더 90점 이상 달성 시 펫 EXP·코인 보너스가 즉시 발동합니다.'
+                              : currentCombo === 2
+                              ? '2연속 달성! 한 번만 더 90점+ 기록하면 FEVER 피버 보너스(간식+대박 EXP)!'
+                              : `FEVER 가동 중(${currentCombo}연속)! 90점+ 유지 시 매 회차 펫·EXP 보너스가 계속 쏟아집니다.`}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Live Pet Companion Chip */}
+                      <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                        <span
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white/85 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700 text-[10px] font-bold text-slate-700 dark:text-slate-200 shadow-2xs"
+                          title={`파트너 펫 '${petSnapshot.name}' (${petStageInfo.title}) 현재 상태`}
+                        >
+                          <Heart className="w-3 h-3 text-rose-500 fill-rose-500 shrink-0" />
+                          <span className="font-black">{petSnapshot.name}</span>
+                          <span className="text-slate-400">·</span>
+                          <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">
+                            {petSnapshot.exp} EXP
+                          </span>
+                          <span className="text-slate-400">·</span>
+                          <span className="inline-flex items-center gap-0.5 font-mono text-amber-600 dark:text-amber-400 font-black">
+                            <Coins className="w-2.5 h-2.5" />
+                            {petSnapshot.coins}
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Animated 3-Stage Charging Progress Bar */}
+                    <div className="space-y-1.5">
+                      <div className="relative w-full h-2.5 sm:h-3 rounded-full bg-slate-200/90 dark:bg-slate-900/90 border border-slate-300/60 dark:border-slate-700/80 overflow-hidden">
+                        {/* Step Segment Guides */}
+                        <div className="absolute inset-0 flex pointer-events-none z-10">
+                          <div className="w-1/3 border-r border-white/50 dark:border-slate-700/80 h-full" />
+                          <div className="w-1/3 border-r border-white/50 dark:border-slate-700/80 h-full" />
+                          <div className="w-1/3 h-full" />
+                        </div>
+
+                        {/* Animated Energy Fill */}
+                        <div
+                          className={`h-full rounded-full transition-all duration-700 ease-out relative overflow-hidden ${fillGradientClass}`}
+                          style={{ width: `${meterPercent}%` }}
+                        >
+                          {currentCombo > 0 && (
+                            <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/40 to-transparent animate-golden-shimmer pointer-events-none" />
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Milestone Nodes Strip */}
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {milestones.map((m) => {
+                          const IconComp = m.icon;
+                          const isLit = meterStep >= m.step;
+                          const isJustLit =
+                            (comboAnimState === 'surge' || comboAnimState === 'milestone') &&
+                            ((m.step === 1 && currentCombo === 1) ||
+                              (m.step === 2 && currentCombo === 2) ||
+                              (m.step === 3 && currentCombo >= 3));
+
+                          return (
+                            <div
+                              key={m.step}
+                              className={`px-2 py-1 rounded-xl border text-[10px] flex items-center justify-between gap-1 transition-all ${
+                                isLit
+                                  ? m.step === 3
+                                    ? 'bg-gradient-to-r from-orange-500/20 to-rose-500/20 border-orange-400/70 text-orange-800 dark:text-orange-200 font-black'
+                                    : 'bg-amber-500/15 border-amber-400/60 text-amber-900 dark:text-amber-200 font-black'
+                                  : 'bg-white/60 dark:bg-slate-900/40 border-slate-200/70 dark:border-slate-700/60 text-slate-400 dark:text-slate-500 font-semibold'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1 min-w-0">
+                                <IconComp
+                                  className={`w-3 h-3 shrink-0 ${
+                                    isLit
+                                      ? m.step === 3
+                                        ? 'text-rose-500'
+                                        : 'text-amber-500'
+                                      : 'text-slate-400'
+                                  } ${isJustLit ? 'animate-pron-combo-node-pop' : ''}`}
+                                />
+                                <span className="truncate">{m.title}</span>
+                              </div>
+                              <span className="text-[9px] font-mono shrink-0 hidden xs:inline">
+                                {m.reward}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Celebratory Bonus Earned Toast Inside Meter */}
+                    {latestComboReward && (
+                      <div
+                        key={`bonus-toast-${comboAnimSeq}`}
+                        className="p-2 rounded-xl bg-white/90 dark:bg-slate-950/80 border border-amber-400/60 dark:border-amber-500/50 flex flex-wrap items-center justify-between gap-1.5 text-[11px] animate-pron-bonus-toast shadow-xs"
+                      >
+                        <div className="flex items-center gap-1.5 font-black text-orange-600 dark:text-orange-300">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0 animate-sparkle-twinkle" />
+                          <span>
+                            {latestComboReward.isMilestone
+                              ? `🎉 ${latestComboReward.combo}연속 피버 마일스톤 보너스 지급!`
+                              : `${latestComboReward.combo}연속 90점+ 콤보 보너스 획득!`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 font-mono font-black text-[10px]">
+                            <Zap className="w-3 h-3 text-indigo-500 fill-current" />
+                            +{latestComboReward.studentExp} 학생 EXP
+                          </span>
+                          {latestComboReward.petExp > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-mono font-black text-[10px]">
+                              <Heart className="w-3 h-3 text-emerald-500 fill-current" />
+                              +{latestComboReward.petExp} {latestComboReward.petName} EXP
+                            </span>
+                          )}
+                          {latestComboReward.petCoins > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-300 font-mono font-black text-[10px]">
+                              <Coins className="w-3 h-3 text-amber-500" />
+                              +{latestComboReward.petCoins} 코인
+                            </span>
+                          )}
+                          {latestComboReward.petSnacks > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-700 dark:text-rose-300 font-mono font-black text-[10px]">
+                              <Gift className="w-3 h-3 text-rose-500" />
+                              간식 +{latestComboReward.petSnacks}
+                            </span>
+                          )}
+                          {latestComboReward.petSpecialTreats > 0 && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-purple-500/20 text-purple-700 dark:text-purple-300 font-mono font-black text-[10px]">
+                              <Crown className="w-3 h-3 text-purple-500" />
+                              영양식 +{latestComboReward.petSpecialTreats}
+                            </span>
+                          )}
+                          {latestComboReward.petCapReached && (
+                            <span className="text-[10px] font-bold text-slate-400">
+                              (오늘 펫 콤보 한도 도달 · 학생 EXP는 계속 적립)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Gentle Encouraging Cue When Combo Breaks */}
+                    {comboAnimState === 'break' && currentCombo === 0 && (
+                      <div className="p-2 rounded-xl bg-slate-200/70 dark:bg-slate-900/70 border border-slate-300/70 dark:border-slate-700 text-[10px] sm:text-[11px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                        <RotateCcw className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                        <span>90점 미만으로 콤보가 초기화되었어요. 다시 90점 이상 발음해 콤보를 쌓아보세요!</span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {/* Target Text & Unified Primary Controls Card (Always at Top on Mobile) */}
               <div
                 className={`p-3 sm:p-4 rounded-2xl text-center space-y-2.5 transition-all ${
@@ -1609,10 +2037,89 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                     : 'bg-slate-50 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/70'
                 }`}
               >
+                {/* Interactive 3-Step Visual Guide Strip */}
+                <div className="flex items-center justify-center gap-1 sm:gap-1.5 flex-wrap pb-1">
+                  <button
+                    type="button"
+                    onClick={handleListenTargetOnce}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-bold border transition-all cursor-pointer ${
+                      isPlayingTargetAudio
+                        ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs animate-pulse'
+                        : hasListenedTarget || Boolean(result)
+                        ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800/60'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-400'
+                    }`}
+                    title="1단계: 원어민 발음 먼저 듣기"
+                  >
+                    <Volume2 className="w-3 h-3 shrink-0" />
+                    <span>1. 원어민 듣기</span>
+                    {(hasListenedTarget || Boolean(result)) && !isPlayingTargetAudio && (
+                      <CheckCircle2 className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
+                    )}
+                  </button>
+
+                  <ArrowRight className="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
+
+                  <button
+                    type="button"
+                    onClick={isListening ? handleStopListening : handleStartListening}
+                    disabled={!browserSupported}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-bold border transition-all cursor-pointer ${
+                      isListening
+                        ? 'bg-rose-500 text-white border-rose-400 shadow-xs animate-pulse'
+                        : result
+                        ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800/60'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                    }`}
+                    title="2단계: 마이크를 켜고 따라 말하기"
+                  >
+                    <Mic className="w-3 h-3 shrink-0" />
+                    <span>2. 따라 말하기</span>
+                    {Boolean(result) && !isListening && (
+                      <CheckCircle2 className="w-2.5 h-2.5 text-indigo-500 shrink-0" />
+                    )}
+                  </button>
+
+                  <ArrowRight className="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
+
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] sm:text-[11px] font-bold border transition-all ${
+                      result
+                        ? result.score >= 80
+                          ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-xs'
+                          : result.score >= 50
+                          ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-xs'
+                          : 'bg-rose-500 text-white border-rose-400 shadow-xs'
+                        : 'bg-white/70 dark:bg-slate-900/60 text-slate-400 dark:text-slate-500 border-slate-200/70 dark:border-slate-800'
+                    }`}
+                  >
+                    {result ? (
+                      result.score >= 80 ? (
+                        <Trophy className="w-3 h-3 shrink-0" />
+                      ) : result.score >= 50 ? (
+                        <Target className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <RotateCcw className="w-3 h-3 shrink-0" />
+                      )
+                    ) : (
+                      <Activity className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>
+                      {result
+                        ? result.score >= 80
+                          ? '3. 통과 달성!'
+                          : result.score >= 50
+                          ? '3. 보완 피드백'
+                          : '3. 재도전 안내'
+                        : '3. 점수 · 교정 확인'}
+                    </span>
+                  </span>
+                </div>
+
                 <div className="space-y-1">
                   <div className="flex items-center justify-center gap-1.5 text-slate-400">
                     <span className="text-[10px] sm:text-xs font-bold block">
-                      {isFlipping ? '🎲 무작위 퀴즈 카드 뒤집는 중...' : '연습 대상 표적 문장 / 단어'}
+                      {isFlipping ? '무작위 퀴즈 카드 뒤집는 중...' : '연습 대상 표적 문장 / 단어 (단어 터치 시 구간 발음)'}
                     </span>
                     {isFlipping && <Sparkles className="w-3.5 h-3.5 text-amber-500 animate-spin" />}
                   </div>
@@ -1704,73 +2211,256 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
 
                 {/* Live Recording Status / Transcript Banner */}
                 {isListening && (
-                  <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-[11px] font-bold flex items-center justify-center gap-2 animate-pulse">
-                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
-                    <span>🎙️ 지금 발음하세요 (말씀 후 무음 시 자동 채점)</span>
+                  <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-600 dark:text-rose-300 text-[11px] font-bold flex items-center justify-center gap-2.5">
+                    <div className="flex items-end gap-0.5 h-4 shrink-0" aria-hidden="true">
+                      <span className="w-1 rounded-full bg-rose-500 animate-sound-bar-1" />
+                      <span className="w-1 rounded-full bg-rose-500 animate-sound-bar-2" />
+                      <span className="w-1 rounded-full bg-rose-500 animate-sound-bar-3" />
+                      <span className="w-1 rounded-full bg-rose-500 animate-sound-bar-4" />
+                    </div>
+                    <Mic className="w-3.5 h-3.5 text-rose-500 shrink-0 animate-pulse" />
+                    <span>지금 영어로 발음하세요 (말씀 후 무음 시 자동 채점)</span>
                   </div>
                 )}
 
                 {autoStopReason === 'initial_silence' && !isListening && !result && (
-                  <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-300 flex items-center justify-center gap-1.5">
-                    <AlertCircle className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                    <span>음성이 감지되지 않아 자동 종료되었습니다. 다시 마이크를 눌러 말씀해 보세요.</span>
+                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/45 border border-amber-300 dark:border-amber-700 text-[11px] text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-center gap-2 animate-pron-retry-shake">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                      <span>음성이 감지되지 않아 자동 종료되었습니다. 마이크에 가까이 대고 다시 말씀해 보세요.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleStartListening}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black shadow-2xs active:scale-95 transition-all"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>다시 발음하기</span>
+                    </button>
                   </div>
                 )}
 
                 {transcript && (
-                  <div className="p-2 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 text-xs">
-                    <span className="text-[11px] text-indigo-500 font-bold mr-1.5">인식된 발음:</span>
-                    <span className="font-extrabold text-slate-900 dark:text-white">"{transcript}"</span>
+                  <div className="p-2 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/60 text-xs flex items-center justify-center gap-1.5 flex-wrap">
+                    <Mic className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                    <span className="text-[11px] text-indigo-500 font-bold">인식된 발음:</span>
+                    <span className="font-extrabold text-slate-900 dark:text-white">&ldquo;{transcript}&rdquo;</span>
                   </div>
                 )}
               </div>
 
               {/* Evaluation Results Card (Shown Immediately Above Waveform When Evaluated) */}
-              {result && (
-                <div className="p-3 sm:p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 animate-in slide-in-from-top-1 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Award className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-500" />
-                      <span className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white">
-                        발음 일치도 점수
-                      </span>
+              {result && (() => {
+                const isPass = result.score >= 80;
+                const isPartial = result.score >= 50 && result.score < 80;
+                const matchedWordsCount = result.wordMatches.filter((wm) => wm.matched).length;
+                const totalWordsCount = result.wordMatches.length;
+
+                const cardThemeClass = isPass
+                  ? 'bg-gradient-to-br from-emerald-50 via-teal-50/75 to-emerald-100/60 dark:from-emerald-950/55 dark:via-teal-950/35 dark:to-emerald-900/30 border-emerald-400/80 dark:border-emerald-600/80 animate-pron-success-pop'
+                  : isPartial
+                  ? 'bg-gradient-to-br from-amber-50 via-orange-50/60 to-amber-100/50 dark:from-amber-950/45 dark:via-orange-950/30 dark:to-amber-900/25 border-amber-400/80 dark:border-amber-600/80 animate-pron-partial-nudge'
+                  : 'bg-gradient-to-br from-rose-50 via-red-50/70 to-rose-100/50 dark:from-rose-950/55 dark:via-red-950/35 dark:to-rose-900/30 border-rose-400/80 dark:border-rose-600/80 animate-pron-retry-shake';
+
+                const badgeBgClass = isPass
+                  ? 'bg-emerald-500 text-slate-950 shadow-emerald-500/30'
+                  : isPartial
+                  ? 'bg-amber-500 text-slate-950 shadow-amber-500/30'
+                  : 'bg-rose-600 text-white shadow-rose-500/30';
+
+                const statusPillClass = isPass
+                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-400/50'
+                  : isPartial
+                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-400/50'
+                  : 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-400/50';
+
+                const scoreTextClass = isPass
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : isPartial
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-rose-600 dark:text-rose-400';
+
+                const progressGradientClass = isPass
+                  ? 'bg-gradient-to-r from-emerald-400 to-teal-500'
+                  : isPartial
+                  ? 'bg-gradient-to-r from-amber-400 to-orange-500'
+                  : 'bg-gradient-to-r from-rose-500 to-red-500';
+
+                return (
+                  <div
+                    key={`eval-result-${evaluationSeq}`}
+                    className={`p-3.5 sm:p-4 rounded-2xl border-2 space-y-2.5 ${cardThemeClass}`}
+                  >
+                    {/* Header Row: Animated Tier Icon + Status Badge + Score */}
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center shadow-md shrink-0 animate-pron-badge-burst ${badgeBgClass}`}>
+                          {isPass ? (
+                            <Trophy className="w-5 h-5" />
+                          ) : isPartial ? (
+                            <Target className="w-5 h-5" />
+                          ) : (
+                            <RotateCcw className="w-5 h-5" />
+                          )}
+                          {isPass && (
+                            <Sparkles className="w-3.5 h-3.5 text-amber-300 fill-amber-300 absolute -top-1 -right-1 animate-sparkle-twinkle" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-black text-xs sm:text-sm text-slate-900 dark:text-white">
+                              발음 일치도 평가
+                            </span>
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${statusPillClass}`}>
+                              {isPass ? (
+                                <>
+                                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                                  <span>목표 달성 · 통과</span>
+                                </>
+                              ) : isPartial ? (
+                                <>
+                                  <TrendingUp className="w-3 h-3 shrink-0" />
+                                  <span>조금만 더! (80점 목표)</span>
+                                </>
+                              ) : (
+                                <>
+                                  <AlertTriangle className="w-3 h-3 shrink-0" />
+                                  <span>천천히 재도전 추천</span>
+                                </>
+                              )}
+                            </span>
+                          </div>
+                          <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 font-semibold mt-0.5">
+                            단어 일치 {matchedWordsCount} / {totalWordsCount}개
+                            {!isPass && ' · 아래 빨간 단어를 눌러 원어민 발음을 바로 들어보세요'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-right ml-auto">
+                        <div className="flex items-baseline gap-0.5 justify-end">
+                          <span className={`text-xl sm:text-2xl font-black font-mono leading-none ${scoreTextClass}`}>
+                            {result.score}
+                          </span>
+                          <span className="text-xs font-extrabold text-slate-400 dark:text-slate-500">
+                            /100점
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <span className={`text-base sm:text-lg font-black ${result.score >= 80 ? 'text-emerald-500' : 'text-amber-500'}`}>
-                      {result.score}점
-                    </span>
-                  </div>
 
-                  {/* Score Bar */}
-                  <div className="w-full h-1.5 sm:h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-500 ${
-                        result.score >= 80 ? 'bg-emerald-500' : result.score >= 50 ? 'bg-amber-500' : 'bg-rose-500'
-                      }`}
-                      style={{ width: `${result.score}%` }}
-                    />
-                  </div>
+                    {/* Score Progress Bar with 80% Pass Threshold Marker */}
+                    <div className="space-y-1">
+                      <div className="relative w-full h-2 sm:h-2.5 rounded-full bg-slate-200/90 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-700 ease-out ${progressGradientClass}`}
+                          style={{ width: `${Math.max(4, result.score)}%` }}
+                        />
+                        {isPass && (
+                          <div
+                            className="absolute inset-0 bg-gradient-to-r from-transparent via-white/35 to-transparent animate-golden-shimmer pointer-events-none"
+                            style={{ width: `${result.score}%` }}
+                          />
+                        )}
+                        {/* 80-point Pass Threshold Tick */}
+                        <div
+                          className="absolute top-0 bottom-0 w-0.5 bg-slate-700/70 dark:bg-white/80 z-10"
+                          style={{ left: '80%' }}
+                          title="합격 기준 80점"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[9px] font-bold text-slate-400 dark:text-slate-500">
+                        <span>0점</span>
+                        <span className="text-slate-600 dark:text-slate-300">목표 기준 80점</span>
+                        <span>100점</span>
+                      </div>
+                    </div>
 
-                  {/* Word-by-word Breakdown */}
-                  <div className="flex flex-wrap gap-1">
-                    {result.wordMatches.map((wm, idx) => (
-                      <span
-                        key={idx}
-                        className={`text-[11px] px-2 py-0.5 rounded-lg font-mono font-bold border ${
-                          wm.matched
-                            ? 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
-                            : 'bg-rose-100 dark:bg-rose-900/60 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-700 line-through'
-                        }`}
-                      >
-                        {wm.word}
-                      </span>
-                    ))}
-                  </div>
+                    {/* Word-by-word Breakdown with Clear Match / Retry Icons */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {result.wordMatches.map((wm, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() =>
+                            speechService.speakOnce(wm.word, 'en-US', undefined, {
+                              sourceId: `pron-word-${idx}-${wm.word}`,
+                            })
+                          }
+                          title={`'${wm.word}' 원어민 발음 듣기`}
+                          className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-lg font-mono font-bold border transition-all active:scale-95 cursor-pointer ${
+                            wm.matched
+                              ? 'bg-emerald-100/90 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-700 hover:bg-emerald-200/80'
+                              : 'bg-rose-100/90 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border-rose-300 dark:border-rose-700 hover:bg-rose-200/80'
+                          }`}
+                        >
+                          {wm.matched ? (
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          ) : (
+                            <XCircle className="w-3 h-3 text-rose-600 dark:text-rose-400 shrink-0" />
+                          )}
+                          <span className={wm.matched ? '' : 'underline decoration-rose-500/70 decoration-wavy underline-offset-2'}>
+                            {wm.word}
+                          </span>
+                          {!wm.matched && (
+                            <Volume2 className="w-2.5 h-2.5 text-rose-500/80 shrink-0" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
 
-                  <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 font-medium leading-snug">
-                    {result.feedback}
-                  </p>
-                </div>
-              )}
+                    {/* Coach Feedback & Intuitive Next-Step Guide Actions */}
+                    <div className="pt-1.5 border-t border-black/5 dark:border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-start gap-1.5 text-[11px] sm:text-xs text-slate-700 dark:text-slate-200 font-semibold leading-snug">
+                        {isPass ? (
+                          <Sparkles className="w-3.5 h-3.5 text-emerald-500 shrink-0 mt-0.5 animate-pron-guide-float" />
+                        ) : isPartial ? (
+                          <Target className="w-3.5 h-3.5 text-amber-500 shrink-0 mt-0.5 animate-pron-guide-float" />
+                        ) : (
+                          <HelpCircle className="w-3.5 h-3.5 text-rose-500 shrink-0 mt-0.5 animate-pron-guide-float" />
+                        )}
+                        <span>{result.feedback}</span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                        {!isPass && (
+                          <button
+                            type="button"
+                            onClick={handleListenTargetOnce}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 text-[11px] font-extrabold text-slate-700 dark:text-slate-200 shadow-2xs active:scale-95 transition-all cursor-pointer"
+                          >
+                            <Volume2 className="w-3 h-3 text-emerald-500" />
+                            <span>원어민 듣기</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleStartListening}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black shadow-2xs active:scale-95 transition-all cursor-pointer ${
+                            isPass
+                              ? 'bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50'
+                              : 'bg-rose-600 hover:bg-rose-500 text-white'
+                          }`}
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{isPass ? '한 번 더 연습' : '바로 재도전'}</span>
+                        </button>
+                        {syllableDiagnostics.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => syllableReportRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/40 text-[11px] font-extrabold text-indigo-700 dark:text-indigo-300 active:scale-95 transition-all cursor-pointer"
+                          >
+                            <BarChart3 className="w-3 h-3" />
+                            <span>음절 교정 보기</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 음소(Phoneme) 단위 발음 교정 리포트 (모든 점수대에서 표시) */}
               {hasEvaluatedReport && phonemeCorrectionReport && (
@@ -1810,7 +2500,10 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
 
               {/* 상세 진단 리포트 (Detailed Syllable-by-Syllable Diagnostic Report + Red Inaccurate Highlight + Instant Segment Replay) */}
               {syllableDiagnostics.length > 0 && (
-                <div className="p-3 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/85 border border-indigo-200/80 dark:border-indigo-800/60 space-y-3.5 shadow-sm">
+                <div
+                  ref={syllableReportRef}
+                  className="p-3 sm:p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/85 border border-indigo-200/80 dark:border-indigo-800/60 space-y-3.5 shadow-sm"
+                >
                   {/* Report Header + Full Audio Segment Replay Button */}
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80 dark:border-slate-700/80">
                     <div className="flex items-center gap-2 min-w-0">
@@ -1943,8 +2636,9 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                       </div>
                     </div>
                   ) : (
-                    <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-800/50 text-[11px] text-indigo-700 dark:text-indigo-300 flex items-center justify-between gap-2">
-                      <span>🎙️ 마이크를 켜고 발음하면 단어·음절별 정확도 시각화와 부정확 구간(붉은색) 즉시 재청취가 활성화됩니다.</span>
+                    <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-800/50 text-[11px] text-indigo-700 dark:text-indigo-300 flex items-center gap-2">
+                      <Mic className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                      <span>마이크를 켜고 발음하면 단어·음절별 정확도 시각화와 부정확 구간(붉은색) 즉시 재청취가 활성화됩니다.</span>
                     </div>
                   )}
 
@@ -2056,8 +2750,8 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                                         {syl.syllable}
                                       </span>
                                       {syl.isPrimaryStress && (
-                                        <span className="text-[9px] text-purple-500 font-bold" title="제1강세">
-                                          ⚡
+                                        <span className="inline-flex items-center text-[9px] text-purple-500 font-bold" title="제1강세">
+                                          <Zap className="w-2.5 h-2.5 fill-current" />
                                         </span>
                                       )}
                                       {hasAudio && (
@@ -2255,7 +2949,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                                 </span>
                               )}
                               <span
-                                className={`text-[10px] px-1.5 py-0.5 rounded-md font-extrabold ${
+                                className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md font-extrabold ${
                                   !hasScore
                                     ? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
                                     : isInaccurate
@@ -2265,7 +2959,16 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                                     : 'bg-purple-100 dark:bg-purple-950/80 text-purple-700 dark:text-purple-300'
                                 }`}
                               >
-                                {isInaccurate ? `🚨 ${syl.statusLabel}` : syl.statusLabel}
+                                {!hasScore ? (
+                                  <CircleDashed className="w-2.5 h-2.5 shrink-0" />
+                                ) : isInaccurate ? (
+                                  <AlertTriangle className="w-2.5 h-2.5 shrink-0 animate-pulse" />
+                                ) : syl.status === 'matched' ? (
+                                  <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
+                                ) : (
+                                  <Target className="w-2.5 h-2.5 shrink-0" />
+                                )}
+                                <span>{syl.statusLabel}</span>
                               </span>
                             </div>
 
@@ -2393,6 +3096,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                 targetText={currentTargetText}
                 baseAudioSnippetUrl={undefined}
                 onScoreEvaluated={(score) => {
+                  processPronunciationComboScore(score, false);
                   if (score >= 80 && onSuccessEvaluation) {
                     onSuccessEvaluation();
                   }

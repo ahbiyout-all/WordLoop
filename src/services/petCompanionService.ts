@@ -34,6 +34,7 @@ export type PetStudyActionType =
   | 'vocab_learning'
   | 'focus_routine'
   | 'pronunciation'
+  | 'pronunciation_combo'
   | 'daily_quest'
   | 'game_round'
   | 'audio_milestone';
@@ -165,6 +166,7 @@ export interface PetDailyLedger {
   vocabIds: string[];
   gameCount: number;
   pronCount: number;
+  pronComboCount?: number;
   focusCount: number;
   questClaimed: boolean;
   lastGameRewardAtMs: number;
@@ -382,6 +384,7 @@ function createFreshDailyLedger(dateStr: string): PetDailyLedger {
     vocabIds: [],
     gameCount: 0,
     pronCount: 0,
+    pronComboCount: 0,
     focusCount: 0,
     questClaimed: false,
     lastGameRewardAtMs: 0,
@@ -712,6 +715,7 @@ export function sanitizePetState(raw: unknown): PetCompanionState {
           vocabIds: Array.isArray(ledgerRaw.vocabIds) ? ledgerRaw.vocabIds.slice(0, 500).map(String) : [],
           gameCount: Math.max(0, Math.floor(Number(ledgerRaw.gameCount) || 0)),
           pronCount: Math.max(0, Math.floor(Number(ledgerRaw.pronCount) || 0)),
+          pronComboCount: Math.max(0, Math.floor(Number(ledgerRaw.pronComboCount) || 0)),
           focusCount: Math.max(0, Math.floor(Number(ledgerRaw.focusCount) || 0)),
           questClaimed: Boolean(ledgerRaw.questClaimed),
           lastGameRewardAtMs: Math.max(0, Number(ledgerRaw.lastGameRewardAtMs) || 0),
@@ -1744,7 +1748,7 @@ export function playPetSound(kind: PetSoundEffectId): void {
  */
 export function rewardPetStudyAction(
   action: PetStudyActionType,
-  meta?: { vocabId?: string; score?: number }
+  meta?: { vocabId?: string; score?: number; combo?: number }
 ): PetRewardResult {
   const todayStr = getLocalDateString();
   const current = applyDailyFullnessDecay(loadPetState(), todayStr);
@@ -1809,6 +1813,47 @@ export function rewardPetStudyAction(
     baseCoins = 25;
     baseExp = 20;
     snacksDelta = 1;
+  } else if (action === 'pronunciation_combo') {
+    const combo = Math.max(0, Math.floor(meta?.combo ?? 0));
+    const comboCount = ledger.pronComboCount ?? 0;
+    if (combo < 2) {
+      return {
+        awarded: false,
+        coinsDelta: 0,
+        expDelta: 0,
+        snacksDelta: 0,
+        specialTreatsDelta: 0,
+        readyToEvolve: getEvolutionStatus(current).isReadyToEvolve,
+        state: current,
+        reason: 'combo_threshold_not_met',
+      };
+    }
+    if (comboCount >= 20) {
+      return {
+        awarded: false,
+        coinsDelta: 0,
+        expDelta: 0,
+        snacksDelta: 0,
+        specialTreatsDelta: 0,
+        readyToEvolve: getEvolutionStatus(current).isReadyToEvolve,
+        state: current,
+        reason: 'daily_cap_reached',
+      };
+    }
+    ledger.pronComboCount = comboCount + 1;
+    if (combo === 2) {
+      baseCoins = 20;
+      baseExp = 15;
+    } else if (combo === 3) {
+      baseCoins = 45;
+      baseExp = 35;
+      snacksDelta = 1;
+    } else {
+      baseCoins = 25 + Math.min(35, combo * 5);
+      baseExp = 20 + Math.min(30, combo * 4);
+      snacksDelta = combo % 2 === 0 ? 1 : 0;
+      specialTreatsDelta = combo % 5 === 0 ? 1 : 0;
+    }
   } else if (action === 'focus_routine') {
     if (ledger.focusCount >= 3) {
       return {
@@ -1962,6 +2007,17 @@ export function rewardPetStudyAction(
         detail: `오늘 발음 연습 ${n}회 성공`,
       }),
     },
+    pronunciation_combo: {
+      groupKey: 'pronunciation_combo',
+      sentiment: (meta?.combo ?? 0) >= 3 ? 'ecstatic' : 'happy',
+      emoji: '🔥',
+      triggerTitle: `${meta?.combo ?? 2}x Pronunciation 90+ Combo!`,
+      detail: `90점 이상 연속 발음 콤보 보너스 (+${expDelta} 펫 EXP · +${coinsDelta} 코인${snacksDelta > 0 ? ` · 간식 +${snacksDelta}` : ''}${specialTreatsDelta > 0 ? ` · 영양식 +${specialTreatsDelta}` : ''})`,
+      buildGroupedTitle: (n) => ({
+        triggerTitle: `${n}x Pronunciation Combo Rewards`,
+        detail: `오늘 90점+ 연속 발음 콤보 보너스 ${n}회 달성!`,
+      }),
+    },
     focus_routine: {
       sentiment: 'happy',
       emoji: '🌟',
@@ -2025,6 +2081,13 @@ export function rewardPetStudyAction(
     readyToEvolve: getEvolutionStatus(nextState).isReadyToEvolve,
     state: nextState,
   };
+}
+
+export function rewardPronunciationComboBonus(params: { combo: number; score: number }): PetRewardResult {
+  return rewardPetStudyAction('pronunciation_combo', {
+    combo: params.combo,
+    score: params.score,
+  });
 }
 
 /**

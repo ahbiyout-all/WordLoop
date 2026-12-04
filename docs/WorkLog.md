@@ -1,8 +1,28 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
-**최종 작업 일시:** 2026-12-02  
-**현재 버전:** WordLoop v4.19.1 (`41901`)  
+**최종 작업 일시:** 2026-12-04  
+**현재 버전:** WordLoop v4.21.0 (`42100`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.21.0 — 90점↑ 연속 발음 콤보 미터 애니메이션 & 펫·학생 경험치 보너스 연동
+- **학생 EXP & 펫 컴패니언 보너스 서비스 확장 (`src/services/studentGamificationService.ts`, `src/services/petCompanionService.ts`)**:
+  - `awardPronunciationComboExp()`, `getPronunciationBonusExp()`, `resetPronunciationBonusExp()` 및 `PRONUNCIATION_COMBO_EXP_UPDATED_EVENT`를 추가해 `StudentExpBreakdown.pronunciationExp` 및 총 레벨 EXP에 90점↑ 콤보 보너스를 실시간 반영.
+  - `PetStudyActionType`에 `'pronunciation_combo'`(일일 상한 20회, `pronComboCount`)와 `rewardPronunciationComboBonus()`를 추가해 2콤보 이상 달성 시 펫 코인·경험치·간식·특수 간식 및 기분 로그 지급.
+- **콤보 미터 애니메이션 · UI 및 앱 동기화 (`src/index.css`, `src/components/PronunciationModal.tsx`, `StudentLevelProgressBar.tsx`, `StatsDashboard.tsx`, `App.tsx`)**:
+  - `pronComboSurge`, `pronComboBreak`, `pronComboNodePop`, `pronBonusToast` 키프레임 및 `prefers-reduced-motion` 대응 추가.
+  - `PronunciationModal` 연습 탭에 90점↑ 콤보 미터 카드(3단계 마일스톤 노드, 3구간 충전 게이지, FEVER 연출, 라이브 펫 상태 배지, 보상 토스트, `<90` 재도전 안내) 및 `ShadowAudioRecorder`/표준 녹음 양방향 연동 구현.
+  - `StudentLevelProgressBar` 5열 상세 내역(`발음 콤보 보너스`) 추가 및 `App.tsx` 실시간 동기화·전체 초기화 연동 완료.
+
+---
+
+## 📌 Milestone: v4.20.0 — 발음 피드백 성공·실패 시각 애니메이션 & 직관적 가이드 아이콘 고도화
+- **발음 피드백 애니메이션 키프레임 및 접근성 지원 (`src/index.css`)**:
+  - `pronSuccessPop`, `pronPartialNudge`, `pronRetryShake`, `pronBadgeBurst`, `pronGuideFloat` 키프레임 및 클래스를 추가하고 `@media (prefers-reduced-motion: reduce)` 예외 목록에 등록.
+- **발음 측정 모달 3단계 피드백·가이드 UI 개편 (`src/components/PronunciationModal.tsx`)**:
+  - 상단 `1. 원어민 듣기 → 2. 따라 말하기 → 3. 점수·교정 확인` 인터랙티브 가이드 바, 녹음 중 4채널 이퀄라이저, 무음 종료 재도전 쉐이크 배너 구현.
+  - `evaluationSeq` 기반 3단계 평가 카드(80↑ 통과 팝·트로피, 50~79 보완 넛지·타겟, 50↓ 재도전 쉐이크·경고), 80점 합격선 마커, 클릭 가능한 `CheckCircle2`/`XCircle` 단어 칩, 원터치 다음 행동 버튼 및 음절 진단 카드 아이콘 통일 완료.
 
 ---
 

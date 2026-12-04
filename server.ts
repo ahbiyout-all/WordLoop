@@ -47,7 +47,7 @@ app.use((_req, res, next) => {
   // Allow secure embedding in Google Cloud / AI Studio preview while defending against rogue clickjacking
   res.setHeader(
     "Content-Security-Policy",
-    "frame-ancestors 'self' https://*.google.com https://*.run.app https://*.aistudio.google.com;"
+    "frame-ancestors 'self' https://*.google.com https://*.run.app https://*.aistudio.google.com https://*.googleusercontent.com;"
   );
   next();
 });
@@ -1255,12 +1255,12 @@ function mapGeminiErrorStatus(error: any): { statusCode: number; message: string
 
 // 📦 Android APK Download & Metadata Endpoints
 const APK_PUBLIC_DIR = path.join(process.cwd(), "public", "downloads");
-let SERVER_APP_VERSION = "4.19.1";
+let SERVER_APP_VERSION = "4.21.0";
 try {
   const pkgData = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
   if (pkgData.version) SERVER_APP_VERSION = pkgData.version;
 } catch {}
-const [vMaj = 4, vMin = 19, vPat = 1] = SERVER_APP_VERSION.split(".").map((n) => parseInt(n, 10) || 0);
+const [vMaj = 4, vMin = 21, vPat = 0] = SERVER_APP_VERSION.split(".").map((n) => parseInt(n, 10) || 0);
 const SERVER_VERSION_CODE = vMaj * 10000 + vMin * 100 + vPat;
 const APK_FILENAME = `WordLoop-v${SERVER_APP_VERSION}.apk`;
 
@@ -3194,16 +3194,23 @@ async function startServer() {
     ? candidateDistCwd
     : candidateDistDir;
   const hasDistBuild = fs.existsSync(path.join(distPath, "index.html"));
-  const isCloudRun = Boolean(
-    process.env.K_SERVICE || process.env.K_REVISION || process.env.CLOUD_RUN_JOB
+  const isProduction = process.env.NODE_ENV === "production";
+  const isAiStudioDevPreview = Boolean(
+    process.env.K_SERVICE?.startsWith("ais-dev-") ||
+    process.env.K_REVISION?.startsWith("ais-dev-") ||
+    process.env.DISABLE_HMR === "true" ||
+    process.env.npm_lifecycle_event === "dev"
+  );
+  const isDeployedCloudRun = Boolean(
+    (process.env.K_SERVICE || process.env.K_REVISION || process.env.CLOUD_RUN_JOB) &&
+    !isAiStudioDevPreview
   );
   const isExplicitDev =
     process.env.NODE_ENV === "development" ||
-    process.env.npm_lifecycle_event === "dev" ||
-    process.env.DISABLE_HMR === "true";
+    isAiStudioDevPreview;
   const shouldUseViteDev =
-    process.env.NODE_ENV !== "production" &&
-    !isCloudRun &&
+    !isProduction &&
+    !isDeployedCloudRun &&
     (isExplicitDev || !hasDistBuild);
 
   if (shouldUseViteDev) {
@@ -3214,10 +3221,24 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distPath));
-    app.get("*", (_req, res) => {
+    app.use(express.static(distPath, {
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith(".html")) {
+          res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        }
+      },
+    }));
+    app.get("*", (req, res) => {
+      // Never mask missing static assets (JS/CSS/maps/media) with HTML fallback
+      if (
+        req.path.startsWith("/assets/") ||
+        /\.(?:js|mjs|css|map|json|svg|png|jpg|jpeg|webp|ico|woff2?|apk|wasm)$/i.test(req.path)
+      ) {
+        return res.status(404).send("Not Found");
+      }
       const indexFile = path.join(distPath, "index.html");
       if (fs.existsSync(indexFile)) {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
         return res.sendFile(indexFile);
       }
       return res.status(404).send("Not Found");
@@ -3225,7 +3246,7 @@ async function startServer() {
   }
 
   const httpServer = app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
+    console.log(`Server running on http://0.0.0.0:${PORT} (mode=${shouldUseViteDev ? "vite-dev" : "static"})`);
   });
   httpServer.on("error", (err) => {
     console.error("HTTP server error:", err);
@@ -3245,6 +3266,14 @@ async function startServer() {
   setTimeout(checkIfDailySweepDue, 6000);
   setInterval(checkIfDailySweepDue, 60 * 60 * 1000);
 }
+
+process.on("unhandledRejection", (reason) => {
+  console.warn("Unhandled promise rejection caught:", reason);
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught server exception:", err);
+});
 
 startServer().catch((err) => {
   console.error("Fatal server startup error:", err);
