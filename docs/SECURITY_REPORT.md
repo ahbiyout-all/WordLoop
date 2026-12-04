@@ -1,8 +1,8 @@
 # WordLoop 보안 점검 및 보안 강화 보고서 (Security Report)
 
-**문서 버전:** v4.17.1  
+**문서 버전:** v4.19.1  
 **최종 점검일:** 2026-12-02  
-**대상 시스템:** WordLoop Web SPA (Vite/React 19), Express API 프록시(`server.ts`), PC 데스크톱(Electron) 및 모바일 패키징
+**대상 시스템:** WordLoop Web SPA (Vite/React 19), Express API 프록시(`server.ts`), PC 데스크톱(Electron) 및 Android 모바일 패키징
 
 ---
 
@@ -59,8 +59,13 @@ WordLoop는 사용자의 학습 기록, 녹음 오디오, 프로필 사진 및 G
 - `sfxEngine.ts`는 외부 오디오 자산 로딩 없이 싱글톤 `getSharedAudioContext()`와 `DynamicsCompressorNode` 리미터, `WeakRef` 참조로만 28종 아케이드 효과음을 합성해 XSS/원격 미디어 주입 및 모바일 `AudioContext` 고갈을 방지합니다.
 - `speechService.ts`는 `speakCallbacksSeq` 시퀀스 가드로 취소된 이전 발화의 지연 `onend`/`onerror` 콜백 레이스를 차단하고, `audioEngine.ts`는 추정 타이머 대신 실제 `speakOnce` 완료/오류 콜백 기반으로 순차 비교 재생을 제어합니다.
 
+### 2.6 온보딩 상태 · 뷰포트 캘리브레이션 · 로컬 메타데이터 정화 (v4.18.0 ~ v4.19.1)
+- `FirstUserGuideModal.tsx`는 외부 네트워크 호출 없이 사용자 입력(이름/목표/아바타)을 기존 `UserProfile` 정화 경로로만 저장하며, 단계 전환 및 닫기 시 활성 입력 포커스와 TTS 스트림을 즉시 정리합니다.
+- `deviceViewportService.ts`는 브라우저 `visualViewport` 및 `env(safe-area-inset-*)` API만 읽기 전용으로 측정하고, `server.ts`의 `/api/apk/info`는 로컬 `apk-release.json` 파싱 시에도 `sanitizeObjectDeep()` 정화를 통과시킵니다.
+- 전역 정적 점검 결과 `dangerouslySetInnerHTML`, `innerHTML`, `eval`, `new Function`, `window.open`, `window.alert` 실행 싱크는 `src/`와 `server.ts` 모두 0건입니다.
+
 ---
 
-## 3. 🎯 점검 결론 (v4.17.1)
+## 3. 🎯 점검 결론 (v4.19.1)
 
-WordLoop v4.17.1은 고정 HTTPS 화이트리스트 기반 12종 무료 AI 소프트 가중치 로테이션(3티어 상태 분리·0% 실패율 우대)·일일 생존 점검·예비 풀 자동 교체(개인 키 미전송, `VALID_FREE_PROVIDER_IDS` 검증, `.data/` 경로 격리, 읽기/쓰기 Rate Limit 버킷 분리), 확인 후 자동 셀프 교체 업데이터(URL allowlist·MZ/PK 매직바이트 검증·`no-store` 헬스체크), 싱글톤 Web Audio 효과음 및 레이스 차단된 TTS 지시봉 파이프라인, Cloud Run 프로덕션 무중단 헬스체크(`/healthz`), 날씨 프록시 사설 IP/좌표 경계 검증, APK 스트림 안전 종료 가드, 학습 연동 5단계 진화 펫 생츄어리, 3계층 온디바이스 격리 저장 및 경로 격리된 로컬 파일 동기화, BYOK 엄격 격리, 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화 및 ESM 청크 무결성을 준수합니다.
+WordLoop v4.19.1은 고정 HTTPS 화이트리스트 기반 12종 무료 AI 소프트 가중치 로테이션(3티어 상태 분리·0% 실패율 우대)·일일 생존 점검·예비 풀 자동 교체(개인 키 미전송, `VALID_FREE_PROVIDER_IDS` 검증, `.data/` 경로 격리, 읽기/쓰기 Rate Limit 버킷 분리), 모바일 뷰포트·안전영역 보호 및 4단계 온보딩 격리 저장, 확인 후 자동 셀프 교체 업데이터(URL allowlist·MZ/PK 매직바이트 검증·`no-store` 헬스체크), 싱글톤 Web Audio 효과음 및 레이스 차단된 TTS 지시봉 파이프라인, Cloud Run 프로덕션 무중단 헬스체크(`/healthz`), 날씨 프록시 사설 IP/좌표 경계 검증, APK 스트림 안전 종료 가드, 학습 연동 5단계 진화 펫 생츄어리, 3계층 온디바이스 격리 저장 및 경로 격리된 로컬 파일 동기화, BYOK 엄격 격리, 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화 및 ESM 청크 무결성을 준수합니다.

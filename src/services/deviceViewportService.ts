@@ -53,7 +53,26 @@ let probeEl: HTMLDivElement | null = null;
 let currentMetrics: DeviceViewportMetrics = { ...DEFAULT_METRICS };
 let isInitialized = false;
 let rafId: number | null = null;
+const baselineHeightByOrientation: Record<'portrait' | 'landscape', number> = {
+  portrait: 0,
+  landscape: 0,
+};
 const listeners = new Set<(m: DeviceViewportMetrics) => void>();
+
+function isEditableElementFocused(): boolean {
+  if (typeof document === 'undefined') return false;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  if (active.isContentEditable) return true;
+  if (active.tagName === 'TEXTAREA' || active.tagName === 'SELECT') return true;
+  if (active.tagName === 'INPUT') {
+    const inputType = (active as HTMLInputElement).type?.toLowerCase() || 'text';
+    return !['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit'].includes(
+      inputType
+    );
+  }
+  return false;
+}
 
 function ensureProbeElement(): HTMLDivElement | null {
   if (typeof document === 'undefined' || !document.documentElement) return null;
@@ -123,7 +142,23 @@ export function measureAndApplyViewportMetrics(): DeviceViewportMetrics {
 
   const deviceTier = detectDeviceTier(width);
   const isMobile = width < 768;
-  const orientation: 'portrait' | 'landscape' = visualHeight >= width ? 'portrait' : 'landscape';
+  const isEditableFocused = isEditableElementFocused();
+  // Use current screen orientation or stored baseline so shrinking visualHeight doesn't falsely flip portrait->landscape
+  const orientation: 'portrait' | 'landscape' =
+    typeof window.matchMedia === 'function' && window.matchMedia('(orientation: landscape)').matches
+      ? 'landscape'
+      : visualHeight >= width
+        ? 'portrait'
+        : 'landscape';
+
+  const maxObservedHeight = Math.max(layoutHeight, visualHeight);
+  if (!isEditableFocused || maxObservedHeight > baselineHeightByOrientation[orientation]) {
+    baselineHeightByOrientation[orientation] = Math.max(
+      baselineHeightByOrientation[orientation],
+      maxObservedHeight
+    );
+  }
+  const orientationBaseline = baselineHeightByOrientation[orientation] || maxObservedHeight;
 
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
   const isAndroid = /Android/i.test(ua);
@@ -137,9 +172,11 @@ export function measureAndApplyViewportMetrics(): DeviceViewportMetrics {
       Boolean((navigator as unknown as { standalone?: boolean }).standalone));
   const isStandaloneApp = isCapacitorNative || isAndroidWebView || isStandaloneDisplay;
 
-  // Detect virtual software keyboard open on mobile
+  // Detect virtual software keyboard open on mobile (supports both resize-visual-only AND resizes-content/Keyboard.resize=body)
   const heightDelta = layoutHeight - visualHeight;
-  const isKeyboardOpen = isMobile && heightDelta > 135;
+  const baselineDrop = orientationBaseline - visualHeight;
+  const isKeyboardOpen =
+    isMobile && (heightDelta > 135 || (isEditableFocused && baselineDrop > 135));
 
   // Probe real OS/browser CSS env(safe-area-inset-*)
   let safeTop = 0;
@@ -163,8 +200,8 @@ export function measureAndApplyViewportMetrics(): DeviceViewportMetrics {
     safeTop = Math.max(safeTop, Math.min(64, vv.offsetTop));
   }
 
-  // Android WebView / APK / Standalone PWA edge-to-edge fallback when env() reports 0px
-  if (isMobile && isStandaloneApp && isAndroid) {
+  // Android WebView / APK / Standalone PWA edge-to-edge fallback (covers both phones & Android tablets)
+  if (isStandaloneApp && isAndroid) {
     if (safeTop === 0) {
       safeTop = orientation === 'portrait' ? 28 : 20;
     }
@@ -176,7 +213,10 @@ export function measureAndApplyViewportMetrics(): DeviceViewportMetrics {
   // Hide mobile bottom tab clearance when virtual keyboard is open so inputs remain unobstructed
   const bottomNavHeight = isMobile && !isKeyboardOpen ? 56 : 0;
   const effectiveSafeBottom = isKeyboardOpen ? 0 : Math.round(safeBottom);
-  const fontScale = computeFluidFontScale(width, visualHeight);
+  const effectiveHeightForTypography = isKeyboardOpen
+    ? Math.max(visualHeight, orientationBaseline)
+    : visualHeight;
+  const fontScale = computeFluidFontScale(width, effectiveHeightForTypography);
 
   const next: DeviceViewportMetrics = {
     width: Math.round(width),
@@ -245,6 +285,8 @@ export function initDeviceViewportCalibration(): () => void {
 
   window.addEventListener('resize', scheduleMeasure, { passive: true });
   window.addEventListener('orientationchange', scheduleMeasure, { passive: true });
+  window.addEventListener('focusin', scheduleMeasure, { passive: true });
+  window.addEventListener('focusout', scheduleMeasure, { passive: true });
   window.visualViewport?.addEventListener('resize', scheduleMeasure, { passive: true });
   window.visualViewport?.addEventListener('scroll', scheduleMeasure, { passive: true });
 
@@ -256,12 +298,16 @@ export function initDeviceViewportCalibration(): () => void {
   return () => {
     window.removeEventListener('resize', scheduleMeasure);
     window.removeEventListener('orientationchange', scheduleMeasure);
+    window.removeEventListener('focusin', scheduleMeasure);
+    window.removeEventListener('focusout', scheduleMeasure);
     window.visualViewport?.removeEventListener('resize', scheduleMeasure);
     window.visualViewport?.removeEventListener('scroll', scheduleMeasure);
     if (rafId !== null) {
       window.cancelAnimationFrame(rafId);
       rafId = null;
     }
+    baselineHeightByOrientation.portrait = 0;
+    baselineHeightByOrientation.landscape = 0;
     isInitialized = false;
   };
 }

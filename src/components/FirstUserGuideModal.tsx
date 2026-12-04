@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   X,
   ArrowRight,
@@ -181,7 +181,10 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
   const [selectedModeIdx, setSelectedModeIdx] = useState<number>(0);
   const scrollBodyRef = useRef<HTMLDivElement>(null);
 
-  const petState = loadPetState();
+  const petState = useMemo(() => (isOpen ? loadPetState() : null), [isOpen]);
+  const petName = petState?.name || '루미';
+  const petStage = petState?.stage || 1;
+  const petCoins = petState?.coins || 0;
 
   useEffect(() => {
     if (!isOpen) {
@@ -202,6 +205,12 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
     if (step !== 1 && isDemoSpeaking) {
       speechService.stop();
       setIsDemoSpeaking(false);
+    }
+    if (step !== 0 && typeof document !== 'undefined') {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
+        active.blur();
+      }
     }
     if (scrollBodyRef.current) {
       scrollBodyRef.current.scrollTo({ top: 0, behavior: 'smooth' });
@@ -852,10 +861,10 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
                       </div>
                       <div>
                         <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                          Stage {petState.stage} · {petState.coins}코인 보유 중
+                          Stage {petStage} · {petCoins}코인 보유 중
                         </div>
                         <h3 className="font-display text-base font-extrabold text-slate-900 dark:text-white">
-                          학습 펫 &apos;{petState.name}&apos;와 함께 성장해요
+                          학습 펫 &apos;{petName}&apos;와 함께 성장해요
                         </h3>
                       </div>
                     </div>
@@ -875,7 +884,7 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
                     className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-2 transition-colors cursor-pointer"
                   >
                     <Heart className="w-4 h-4 text-rose-500" />
-                    <span>{petState.name} 키우기 방 열어보기</span>
+                    <span>{petName} 키우기 방 열어보기</span>
                   </button>
                 </div>
 
@@ -959,16 +968,16 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
         </div>
 
         {/* Fixed Compact Footer */}
-        <div className="px-5 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 sm:px-6 py-3 sm:py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <button
             type="button"
             onClick={handleDismiss}
-            className="min-h-[44px] px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="min-h-[44px] px-2.5 sm:px-3 py-2 rounded-xl text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap"
           >
-            나중에 보기 (건너뛰기)
+            나중에 보기<span className="hidden sm:inline"> (건너뛰기)</span>
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
             {step > 0 && (
               <button
                 type="button"
@@ -976,7 +985,7 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
                   playSfx('ui_tab');
                   setStep((prev) => Math.max(0, prev - 1));
                 }}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>이전</span>
@@ -990,7 +999,7 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
                   playSfx('ui_tab');
                   setStep((prev) => Math.min(GUIDE_STEPS.length - 1, prev + 1));
                 }}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 text-white dark:text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-slate-900 dark:bg-white hover:bg-slate-800 dark:hover:bg-slate-100 text-white dark:text-slate-950 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <span>다음 단계</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1004,7 +1013,7 @@ export const FirstUserGuideModal: React.FC<FirstUserGuideModalProps> = ({
                     nextAction: onStartFocusRoutine,
                   })
                 }
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="min-h-[44px] px-3.5 sm:px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Check className="w-3.5 h-3.5" />
                 <span>설정 저장하고 시작하기</span>

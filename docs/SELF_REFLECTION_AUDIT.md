@@ -1,18 +1,31 @@
 # WordLoop 자아성찰 및 심층 시스템 감사 보고서 (Self-Reflection & Deep Audit)
 
 **문서 작성일:** 2026-12-02  
-**대상 버전:** WordLoop v4.17.1 (`41701`)  
-**감사 범위:** 4차 전수 자아성찰 감사 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `speechService.ts`, `audioEngine.ts`, `QuizMode.tsx`, `PronunciationModal.tsx`, `sfxEngine.ts`, `githubUpdateService.ts`), v4.17.0 음성별 자동 속도 학습·무드리프트 지시봉, v4.15.0~v4.16.0 전 화면 지시봉 확장, v4.14.0 확인 후 자동 셀프 교체 업데이터, v4.13.0 레트로 아케이드 SFX 엔진 및 3차 감사(v4.12.1)
+**대상 버전:** WordLoop v4.19.1 (`41901`)  
+**감사 범위:** 5차 전수 자아성찰 감사 (`deviceViewportService.ts`, `FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `Navbar.tsx`, `AudioPlayerBar.tsx`, `server.ts`, `/docs/*`), v4.19.0 모바일 화면 자동 인식·안전 영역(웹·APK), v4.18.0 첫 사용자 단계별 사용법 안내, v4.17.1 4차 지시봉·오디오 감사 및 3차 감사(v4.12.1)
 
 ---
 
 ## Executive Summary (총괄 요약)
 
-v4.17.1 **4차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.13.0(레트로 아케이드 28종 SFX)~v4.17.0(음성별 자동 속도 학습·음절 프로소디·무드리프트 지시봉 및 전 화면 통합)에 이르는 대규모 오디오·UI·업데이트 파이프라인을 전수 점검했습니다. 그 결과 **(1) `BatonTrackedText`의 `singleLine` 모드에서 `inline-flex flex-wrap`이 공백 토큰을 0px로 붕괴시키고 줄바꿈·지시봉 클리핑을 유발하던 레이아웃 결함**, **(2) `AudioPlayerBar` 최소화/확장 바의 가로 자동 스크롤 `autoScrollContainerRef` 미연결 및 `QuizMode` 영어 숙어의 `singleLine` 오버플로 문제**, **(3) 지시봉 보정 슬라이더 연속 드래그 시 현재 단어 경과 시간이 매 프레임 초기화되던 마감 타이머 기아(Starvation) 현상**, **(4) `speakWithCallbacks()`의 배속 전환/재시작 직후 구버전 `utterance.onend`/`onerror`가 지연 도착하며 발생하던 레이스 컨디션 및 `maybeResyncActiveBatonSpeed()`의 콜백 유실**, **(5) `audioEngine.ts`의 5초 고정 추측 타이머 조기 절단 및 `PronunciationModal` 음절 카드 원어민 듣기 `sourceId` 누락**, **(6) `/docs` 문서군의 버전 드리프트**를 발견해 모두 수정하고 `v4.17.1 (41701)` 기준으로 전체 문서를 현행화했습니다.
+v4.19.1 **5차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.18.0(첫 사용자 4단계 인터랙티브 가이드) 및 v4.19.0(모바일 화면 비율 자동 인식·폰트 스케일링·상단 핀홀/하단 바 안전 영역 보호) 신규 모듈과 `server.ts`·`ErrorBoundary.tsx`·`/docs` 전수 문서를 심층 점검했습니다. 그 결과 **(1) `index.html`(`interactive-widget=resizes-content`) 및 Capacitor `Keyboard.resize="body"` 환경에서 가상 키보드가 열릴 때 `layoutHeight`와 `visualHeight`가 함께 줄어 키보드 감지가 빗나가던 결함**, **(2) 가상 키보드 표시 중 `--wl-font-scale` 축소 점프 및 Android 독립 태블릿(`>=768px`) 상단 핀홀 폴백 누락**, **(3) `FirstUserGuideModal` 닫힘 상태 불필요 스토리지 읽기·단계 이동 시 키보드 미닫힘·`320px` 푸터 가로 넘침**, **(4) `ErrorBoundary` 오류 화면 안전 영역 미적용 및 전체 초기화 시 일부 설정 키(`wordloop_home_view`, `wordloop_baton_voice_calibration_v1`) 잔존**, **(5) `server.ts` 구버전 폴백 표기(`4.8.0`) 및 `apk-release.json` 정화 누락**, **(6) `/docs` 및 루트 `README.md` 버전 드리프트**를 발견해 모두 수정하고 `v4.19.1 (41901)` 기준으로 전체 문서를 현행화했습니다.
 
 ---
 
-## 0. 금번 v4.9.0 ~ v4.17.1 자아성찰 감사 및 수정 내역
+## 0. 금번 v4.9.0 ~ v4.19.1 자아성찰 감사 및 수정 내역
+
+### -0.7 5차 심층 감사 — 리사이즈 모드 가상 키보드 감지 · 태블릿 안전영역 · 온보딩 320px/스토리지 · 초기화 완결성 & 전 문서 현행화 (`deviceViewportService.ts`, `FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `server.ts`, `/docs/*`)
+- **발견한 결함:**
+  1. **리사이즈 모드 가상 키보드 감지 사각지대 및 폰트 점프 (`deviceViewportService.ts`):** `index.html`의 `interactive-widget=resizes-content` 및 Android Capacitor의 `Keyboard.resize: "body"` 활성화 시 가상 키보드가 올라오면 `window.innerHeight`와 `visualViewport.height`가 동시에 축소되므로 기존 `layoutHeight - visualHeight > 135` 조건만으로는 키보드 열림을 감지하지 못해 하단 4탭 바가 키보드 위에 남아 있었습니다. 또한 키보드 열림으로 `visualHeight`가 줄어든 상태에서 `computeFluidFontScale()`를 호출해 입력 도중 전체 UI 글자 크기가 축소 점프했고, Android 독립 앱 안전 여백 폴백이 `isMobile(<768px)`에만 제한되어 Android 태블릿 APK의 상단 핀홀/제스처 바 보호가 빠져 있었습니다.
+  2. **첫 사용자 가이드 닫힘 상태 동기 읽기·포커스 잔존·320px 푸터 넘침 (`FirstUserGuideModal.tsx`):** 모달이 닫혀 있는 동안에도 렌더마다 `loadPetState()`가 동기 `localStorage` 읽기를 수행했고, 1단계 이름 입력 후 다음 단계로 이동 시 입력 포커스(`activeElement`)가 남아 모바일 키보드가 다음 단계 화면을 가릴 수 있었으며, `320px` 초소형 기기에서는 하단 푸터 버튼이 한 줄에서 가로로 넘칠 수 있었습니다.
+  3. **복구 화면 안전 영역 누락 & 전체 초기화 키 잔존 (`ErrorBoundary.tsx`, `App.tsx`):** 치명적 렌더 오류 복구 화면에 `--wl-vvh` 및 `--wl-safe-*` 안전 여백이 적용되지 않았고, `handleClearCacheAndReload`와 `handleResetAllData`에서 `wordloop_baton_voice_calibration_v1` 및 `wordloop_home_view` 초기화가 누락되어 있었습니다.
+  4. **서버 폴백 버전 드리프트 & 로컬 메타데이터 정화 누락 (`server.ts`):** `SERVER_APP_VERSION` 폴백 초기값이 구버전(`4.8.0`)에 머물러 있었으며 `/api/apk/info`의 `apk-release.json` 파싱에 `sanitizeObjectDeep()`가 빠져 있었습니다.
+  5. **문서 드리프트 (`/docs/*`, `README.md`):** `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `DLL_SPECS.md`가 `v4.17.1`에, 루트 `README.md`가 `v4.12.1`에 머물러 있었습니다.
+- **적용한 해결책:**
+  - `deviceViewportService.ts`에 방향별 기준 높이(`baselineHeightByOrientation`), `isEditableElementFocused()`, `focusin`/`focusout` 리스너를 도입해 리사이즈 모드에서도 키보드를 정확히 감지하고, 키보드 열림 시 고정 기준 높이로 `--wl-font-scale` 점프를 차단했으며, `isStandaloneApp && isAndroid` 전체 기기에 안전 여백 폴백을 확장했습니다.
+  - `FirstUserGuideModal.tsx`에서 `useMemo(() => (isOpen ? loadPetState() : null), [isOpen])` 지연 조회, 단계 이동 시 `activeElement.blur()`, `flex-wrap` 기반 `320px` 호환 반응형 푸터를 적용했습니다.
+  - `ErrorBoundary.tsx` 복구 화면에 `--wl-vvh`/`--wl-safe-*`를 반영하고 `App.tsx`와 함께 전체 초기화 스토리지 키를 완결시켰으며, `server.ts` 폴백 버전을 `4.19.1 (41901)`로 갱신하고 `sanitizeObjectDeep()`를 적용했습니다.
+  - 루트 `README.md` 및 `/docs/*` 전 문서를 `v4.19.1 (41901)` 기준으로 일괄 동기화했습니다.
 
 ### -0.6 4차 심층 감사 — 지시봉 단일 행 레이아웃 · 슬라이더 드래그 타이머 기아 · 발화 콜백 레이스 · 순차 발음 대기 & 문서 드리프트 해소 (`BatonTrackedText.tsx`, `AudioPlayerBar.tsx`, `speechService.ts`, `audioEngine.ts`, `QuizMode.tsx`, `PronunciationModal.tsx`)
 - **발견한 결함:**
@@ -163,13 +176,13 @@ v4.17.1 **4차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.13.0(레
 
 ---
 
-## 3. 종합 품질 검증 지표 (v4.17.1 Verification)
+## 3. 종합 품질 검증 지표 (v4.19.1 Verification)
 
 | 검증 항목 | 상태 | 검증 근거 |
 | :--- | :---: | :--- |
+| **모바일 뷰포트·키보드·안전영역** | **Verified** | `deviceViewportService.ts` 방향별 기준 높이·`focusin/out` 키보드 감지, `--wl-font-scale` 안정화 및 Android 태블릿 폴백 적용 |
+| **온보딩 가이드·오류 복구·초기화** | **Verified** | `FirstUserGuideModal` 지연 조회·입력 블러·320px 푸터, `ErrorBoundary` 안전 여백 및 `App.tsx` 전체 초기화 키 완결 |
 | **지시봉 레이아웃·슬라이더 보정·콜백 경합** | **Verified** | `BatonTrackedText` singleLine 공백/스크롤, `speechService` 경과시간 보존·`speakCallbacksSeq` 가드·콜백 복구, `audioEngine` 실제 완료 대기 반영 |
-| **레트로 SFX·확인 후 업데이터 정적 감사** | **Verified** | `sfxEngine.ts` 싱글톤 컨텍스트/`WeakRef` 보호, `githubUpdateService.ts` `AbortController`/URL revoke·매직바이트 검증 확인 |
-| **소프트 로테이션 3티어·복구 동기화** | **Verified** | `freeAiRegistryCore.ts` 0% 실패율 우대(+16점) vs 실패(40%, -35점) 및 3티어 추첨·복구 시뮬레이션 통과 |
-| **실시간 폴링·타이머 누수·레이트 리밋** | **Verified** | `ApiKeyModal` `savedTimerRef`/백그라운드 정지/이중 렌더 차단 및 `server.ts` `/free-ai/status|logs` 버킷 분리 적용 |
-| **TypeScript & Vite 프로덕션 빌드 (`compile_applet` + `lint_applet`)** | **Verified** | `tsc --noEmit` 0 에러 및 `vite build` + `dist/server.cjs`(`4.17.1` / `41701`) 빌드 검증 완료 |
-| **블로킹 다이얼로그(`alert`) 제거** | **Verified** | `src/` 전역 `grep` 기준 실행 코드 0건 확인 |
+| **서버 프록시 · 입력 정화 · 레이트 리밋** | **Verified** | `server.ts` 고정 HTTPS 화이트리스트, 사설 IP 차단, `sanitizeObjectDeep()` 정화, 삼중 Rate Limit 및 `4.19.1` 동적 버전 응답 |
+| **TypeScript & Vite 프로덕션 빌드 (`compile_applet` + `lint_applet`)** | **Verified** | `tsc --noEmit` 0 에러 및 `vite build` + `dist/server.cjs`(`4.19.1` / `41901`) 빌드 검증 완료 |
+| **블로킹 다이얼로그(`alert`) & 위험 DOM 싱크 점검** | **Verified** | `src/` 및 `server.ts` 전역 `grep` 기준 실행 코드 0건 확인 |

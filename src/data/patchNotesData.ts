@@ -14,9 +14,31 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.19.0',
+    version: '4.19.1',
     date: '2026-12',
     isLatest: true,
+    tagline: '5차 자아성찰(Self-Reflection & Deep Audit) 심층 감사: 키보드 리사이즈 모드 감지·Android 태블릿 안전영역 보강, 온보딩 모달 320px 반응형 푸터·초기화 정리 및 전 /docs 문서 현행화',
+    highlights: [
+      {
+        category: '🛠️ 5차 심층 감사(Deep Audit) 모바일 뷰포트 · 온보딩 · 복구 안정화 (deviceViewportService · FirstUserGuideModal · ErrorBoundary · App · server)',
+        items: [
+          '⌨️ [리사이즈 모드 가상 키보드 감지 사각지대 & 폰트 점프 해결 (deviceViewportService.ts)]: interactive-widget=resizes-content 및 Android Keyboard.resize=body 환경에서는 키보드 열림 시 layoutHeight와 visualHeight가 동시에 축소되어 기존 높이차(heightDelta) 검사가 작동하지 않던 결함을 방향별 기준 높이(baselineHeightByOrientation) + focusin/focusout 추적으로 해결했습니다. 또한 키보드 표시 중에도 루트 글꼴 배율(--wl-font-scale)이 급격히 축소되지 않도록 고정 기준 높이를 유지하고, Android 독립 태블릿(>=768px)까지 상단 핀홀·제스처 바 폴백을 확장했습니다.',
+          '🧭 [첫 사용자 가이드 모달 성능·키보드·320px 푸터 교정 (FirstUserGuideModal.tsx)]: 모달이 닫혀 있을 때 불필요하게 실행되던 동기 localStorage 읽기를 useMemo(isOpen)로 지연하고, 1단계 이름 입력 후 다음 단계 전환 시 가상 키보드가 남지 않도록 activeElement.blur()를 추가했으며, 320px 초소형 모바일에서도 푸터 버튼이 가로로 넘치지 않도록 반응형 줄바꿈을 적용했습니다.',
+          '🛡️ [복구 화면 안전 영역 · 전체 초기화 완결성 & 서버 메타데이터 현행화 (ErrorBoundary · App · server.ts)]: ErrorBoundary 오류 복구 화면에 --wl-vvh 및 --wl-safe-* 안전 여백을 적용하고, 전체 초기화·캐시 정리에 지시봉 음성 캘리브레이션 및 홈 뷰 키를 포함했으며, server.ts의 구버전 폴백 문자열(4.8.0)을 4.19.1(41901)로 갱신했습니다.',
+        ],
+      },
+      {
+        category: '📚 전 /docs 기술·보안·자아성찰·출시가이드·DLL·사용자 문서 v4.19.1 전면 동기화',
+        items: [
+          '📝 [전수 문서 현행화]: v4.17.1에 머물러 있던 SELF_REFLECTION_AUDIT.md, SECURITY_REPORT.md, PLAYSTORE_LAUNCH_GUIDE.md, DLL_SPECS.md와 v4.12.1에 머물던 루트 README.md 및 ARCHITECTURE.md, PATCH_NOTES.md, WorkLog.md, USER_GUIDE.md, docs/README.md 전체를 v4.19.1(41901) 기준으로 일괄 동기화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.19.0',
+    date: '2026-12',
+    isLatest: false,
     tagline: '모바일 기기 화면 비율 자동 인식·전체 UI/폰트 스케일링 & 상단 핀홀(노치)·하단 내비게이션/바 겹침 방지 안전 영역(모바일 웹 & Android APK)',
     highlights: [
       {

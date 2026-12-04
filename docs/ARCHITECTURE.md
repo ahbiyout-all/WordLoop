@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.19.0)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.19.1)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -65,8 +65,8 @@
 
 ### 1. 프론트엔드 UI & 모바일 안전 영역/뷰포트 적응 (`/src/components`, `/src/services/deviceViewportService.ts`, `/src/index.css`)
 - **`deviceViewportService.ts` & 통합 Safe-Area/Fluid CSS 계약**:
-  - `initDeviceViewportCalibration()`이 `visualViewport`·`orientationchange`·`env(safe-area-inset-*)` 프로브와 Android WebView/Standalone APK 폴백을 결합해 `--wl-vvh`, `--wl-font-scale`, `--wl-safe-top/bottom/left/right`, `--wl-bottom-clearance`, `--wl-audio-bar-h`를 실시간 동기화합니다.
-  - 전 팝업 모달·바텀 시트·전체화면 뷰에 `.wl-modal-backdrop`/`.wl-modal-panel`, `.wl-bottom-sheet-backdrop`/`.wl-bottom-sheet-panel`, `.wl-fullscreen-safe` 규격을 적용해 상단 카메라 핀홀(노치)과 모바일 하단 4탭 바·오디오 바와의 겹침을 원천 차단하며, 소프트 키보드 열림 시 하단 내비게이션을 자동 숨깁니다.
+  - `initDeviceViewportCalibration()`이 `visualViewport`·`orientationchange`·`focusin/focusout`·`env(safe-area-inset-*)` 프로브와 Android WebView/Standalone APK(폰·태블릿) 폴백을 결합해 `--wl-vvh`, `--wl-font-scale`, `--wl-safe-top/bottom/left/right`, `--wl-bottom-clearance`, `--wl-audio-bar-h`를 실시간 동기화합니다.
+  - 방향별 기준 높이(`baselineHeightByOrientation`)로 `interactive-widget=resizes-content` 및 `Keyboard.resize="body"` 환경의 가상 키보드를 정확히 감지해 하단 4탭 바를 자동 숨기고 키보드 입력 중 폰트 스케일 점프를 방지하며, 전 팝업 모달·바텀 시트·전체화면 뷰에 `.wl-modal-backdrop`/`.wl-modal-panel`, `.wl-bottom-sheet-backdrop`/`.wl-bottom-sheet-panel`, `.wl-fullscreen-safe` 규격을 적용합니다.
 - **`FirstUserGuideModal.tsx`**:
   - 첫 방문 시 자동 실행되며 상단 `Navbar`의 `?` 도움말 버튼으로 언제든 재열기 가능한 4단계 인터랙티브 온보딩 모달(이름/일일 목표 빠른 설정 · 라이브 속도 연동 지시봉 체험 · 핵심 모드 즉시 이동 · 펫/3계층 저장 안내).
 - **`TodayHub.tsx` & `FocusRoutinePlayer.tsx`**:
@@ -108,7 +108,7 @@
 - **선택적 개인 Gemini SDK (`@google/genai`) 및 엄격 BYOK 격리**:
   - `generateGeminiContent()`가 `["gemini-4-hydrogen", "gemini-3.1-flash-lite"]` 폴백 체인으로 호출하며, `gemini_byok` 모드에서는 개인 키 누락·인증 실패(`401`/`429`) 시 서버 키나 가짜 성공으로 우회하지 않습니다.
 - **동적 버전/APK 메타데이터 & 스키마 정규화**:
-  - `package.json`에서 버전(`4.19.0`)과 `SERVER_VERSION_CODE`(`41900`)를 동적 파싱해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `package.json`에서 버전(`4.19.1`)과 `SERVER_VERSION_CODE`(`41901`)를 동적 파싱해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`(`sanitizeObjectDeep` 정화 포함)에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
   - 정적 웹 배포(GitHub Pages) 시 `vendor-react` 청크(`react`, `react-dom`, `scheduler`) 통합으로 ESM 순환 참조 부팅 오류를 차단하며, `/api/*` HTML 404 응답 시 `safeParseApiJson()`으로 안전 폴백합니다.
 
 ### 4. 레트로 아케이드 Web Audio 효과음(SFX) 아키텍처 (`sfxEngine.ts`)

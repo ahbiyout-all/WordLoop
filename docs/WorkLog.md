@@ -1,8 +1,17 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
 **최종 작업 일시:** 2026-12-02  
-**현재 버전:** WordLoop v4.19.0 (`41900`)  
+**현재 버전:** WordLoop v4.19.1 (`41901`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.19.1 — 5차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 모바일/온보딩/복구 버그 5건 수정 & 전 문서 현행화
+- **리사이즈 모드 가상 키보드 감지 · 폰트 안정화 · Android 태블릿 안전영역 확장 (`src/services/deviceViewportService.ts`)**:
+  - 방향별 기준 높이(`baselineHeightByOrientation`), `isEditableElementFocused()`, `focusin`/`focusout` 리스너를 추가해 `resizes-content`/`Keyboard.resize="body"` 환경의 키보드 감지를 보강하고 키보드 표시 중 고정 기준 높이로 폰트 점프를 제거하며 Android 독립 태블릿 안전영역을 포함.
+- **첫 사용자 가이드·오류 복구·전체 초기화·서버 정화 및 `/docs` 동기화 (`FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `server.ts`, `/docs/*`, `README.md`)**:
+  - `FirstUserGuideModal` 닫힘 상태 `useMemo(isOpen)` 최적화, 단계 이동 입력 blur 및 `320px` 푸터 `flex-wrap` 적용.
+  - `ErrorBoundary` 안전 여백 적용, `handleClearCacheAndReload`/`handleResetAllData` 키 보완, `server.ts` 폴백 버전 `4.19.1` 및 `sanitizeObjectDeep` 보강, 루트 `README.md` 및 `/docs` 전 문서 `v4.19.1` 동기화 완료.
 
 ---
 

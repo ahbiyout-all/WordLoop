@@ -2,7 +2,20 @@
 
 ---
 
-## 🚀 Version 4.19.0 (최신 업데이트)
+## 🚀 Version 4.19.1 (최신 업데이트)
+
+### 🛠️ 5차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 및 모바일 뷰포트·온보딩·복구·문서 전면 동기화 (`deviceViewportService.ts`, `FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `server.ts`, `/docs/*`)
+- **⌨️ 리사이즈 모드 가상 키보드 감지 사각지대 · 폰트 점프 해결 & Android 태블릿 안전영역 확장 (`deviceViewportService.ts`)**:
+  - `interactive-widget=resizes-content` 및 Capacitor `Keyboard.resize: "body"` 환경에서도 방향별 기준 높이(`baselineHeightByOrientation`)와 `focusin`/`focusout` 추적으로 키보드 열림 시 하단 4탭 바가 확실히 숨겨지도록 보강하고, 키보드 표시 중 `--wl-font-scale` 축소 점프를 차단했습니다.
+  - Android 독립 앱(WebView/APK) 상단 핀홀·제스처 바 폴백 조건을 태블릿(`>=768px`)까지 확대했습니다.
+- **🧭 첫 사용자 가이드 성능·키보드·`320px` 푸터 & 복구/초기화 완결성 (`FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `server.ts`)**:
+  - 닫힌 상태에서 `loadPetState()` 동기 읽기를 `useMemo(isOpen)`로 지연하고, 1단계 입력 후 단계 전환 시 `activeElement.blur()` 및 `320px` 호환 반응형 `flex-wrap` 푸터를 적용했습니다.
+  - `ErrorBoundary` 오류 화면에 `--wl-vvh` 및 `--wl-safe-*` 안전 여백을 적용하고, 전체 초기화/캐시 정리에 `wordloop_home_view`와 `wordloop_baton_voice_calibration_v1`을 포함했습니다.
+  - `server.ts` 폴백 버전을 `4.19.1 (41901)`로 갱신하고 `apk-release.json` 파싱에 `sanitizeObjectDeep()`를 적용했으며, `/docs/*` 및 루트 `README.md` 전 문서를 `v4.19.1` 기준으로 일괄 현행화했습니다.
+
+---
+
+## 🚀 Version 4.19.0
 
 ### 📱 모바일 기기 화면 자동 인식·전체 비율 스케일링 & 상단 핀홀·하단 바 겹침 방지 안전 영역 (`deviceViewportService.ts`, `index.css`, `index.html`, `capacitor.config.json`, `Navbar.tsx`, `AudioPlayerBar.tsx`, 전 모달/전체화면)
 - **📐 실시간 기기 해상도·방향·가상 키보드 자동 인식 및 폰트/레이아웃 스케일링**:

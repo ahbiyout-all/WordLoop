@@ -1,4 +1,4 @@
-# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.19.0)
+# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.19.1)
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -9,9 +9,9 @@
 
 ---
 
-## 🔥 핵심 기능 (v4.19.0 기준)
+## 🔥 핵심 기능 (v4.19.1 기준)
 1. **모바일 화면 자동 인식 스케일링 & 상단 핀홀·하단 바 안전 영역 (`deviceViewportService.ts`, `index.css`, `Navbar.tsx`, `AudioPlayerBar.tsx`)**
-   - `visualViewport`·`env(safe-area-inset-*)` 프로브로 스마트폰·태블릿·PC 해상도와 소프트 키보드·Android APK WebView까지 자동 인식해 전체 화면·모달·글자 크기(`--wl-font-scale`)를 맞춤 조정합니다.
+   - `visualViewport`·`env(safe-area-inset-*)` 프로브와 방향별 기준 높이 추적으로 스마트폰·태블릿·PC 해상도와 소프트 키보드(`resizes-content`/`Keyboard.resize="body"` 포함)·Android APK WebView까지 자동 인식해 전체 화면·모달·글자 크기(`--wl-font-scale`)를 안정적으로 조정합니다.
    - 상단 카메라 핀홀(노치)과 모바일 하단 4탭 바·오디오 플레이어 바 위로 모든 모달·시트·전체화면 퀴즈/게임이 겹치지 않도록 안전 여백을 자동 보장합니다.
 
 2. **첫 사용자 4단계 인터랙티브 가이드 & TodayHub 3분 집중 루틴 (`FirstUserGuideModal.tsx`, `TodayHub.tsx`, `FocusRoutinePlayer.tsx`)**

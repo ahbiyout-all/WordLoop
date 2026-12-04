@@ -1,6 +1,6 @@
-# 🔤 WordLoop (v4.12.1)
+# 🔤 WordLoop (v4.19.1)
 
-**WordLoop**는 초·중·고·수능 3,210개 필수 어휘(학년별 맞춤형 실전 예문 포함)와 **API 키 없는 12종(활성 6대 + 예비 6대) 무료 AI 소프트 가중치 자동 로테이션(0% 실패율 우대 · 3티어 분리) · 예비 풀 자동 교체 · 최근 30건 시스템 로그 탭**, **학습 연동 5단계 진화 펫 생츄어리**, **3계층 로컬 파일 시스템·IndexedDB 자동 저장 및 Gzip 동기화**, **TodayHub 3분 집중 루틴**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **학습과학 16종 인지게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 1인 전용 온디바이스 영어 학습 플랫폼입니다.
+**WordLoop**는 초·중·고·수능 3,210개 필수 어휘(학년별 맞춤형 실전 예문 포함)와 **모바일 화면 비율 자동 인식·안전 영역(웹 & Android APK)**, **첫 사용자 4단계 인터랙티브 가이드**, **음성별 자동 속도 학습·무드리프트 단어 지시봉**, **레트로 아케이드 28종 SFX**, **확인 후 자동 셀프 교체 업데이터**, **API 키 없는 12종(활성 6대 + 예비 6대) 무료 AI 소프트 가중치 자동 로테이션 · 예비 풀 자동 교체 · 최근 30건 시스템 로그 탭**, **학습 연동 5단계 진화 펫 생츄어리**, **3계층 로컬 파일 시스템·IndexedDB 자동 저장 및 Gzip 동기화**, **TodayHub 3분 집중 루틴**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **학습과학 16종 인지게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 1인 전용 온디바이스 영어 학습 플랫폼입니다.
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -20,6 +20,10 @@
 - **🎙️ AI 음소(Phoneme) 단위 발음 교정 리포트 & 구강 SVG 시각화 (v4.3.0+)**:
   - 단순 0~100점 숫자 대신 각 음소의 IPA 변화(`/θ/→/s/`, `/r/→/l/`, 어말 자음 탈락 등), 구강 단면도 SVG 조음 위치(혀/치아/입술), 내 녹음 구간 슬라이스 재생, 최소대립쌍(`think ↔ sink`) 비교 드릴을 제공합니다.
   - API 키 없이 무료 AI 음소 교정을 기본 지원하며, 개인 Gemini 키 등록 시 녹음 오디오 직접 청취 멀티모달 분석(`/api/ai/pronunciation-report`)까지 지원합니다.
+- **📱 모바일 화면 비율 자동 인식 & 상단 핀홀·하단 바 겹침 방지 (v4.19.0 ~ v4.19.1)**:
+  - `deviceViewportService.ts`가 `visualViewport`·`env(safe-area-inset-*)` 프로브·방향별 기준 높이를 결합해 모바일 웹과 Android WebView/Standalone APK의 상단 카메라 핀홀(노치)·하단 제스처/내비게이션 바·가상 키보드를 자동 감지하고 `--wl-font-scale` 및 25종 모달·시트·전체화면 안전 여백을 보장합니다.
+- **🧭 첫 사용자 4단계 인터랙티브 가이드 & 라이브 지시봉 체험 (v4.18.0+)**:
+  - 첫 방문 시 이름·아바타·일일 목표 빠른 설정, 속도 연동 지시봉 실시간 체험, 핵심 모드 바로가기, 펫·온디바이스 저장 안내를 단계별로 제공하며 상단 `?` 도움말 버튼으로 언제든 다시 열 수 있습니다.
 - **🌐 API 키 없는 12종 무료 AI 소프트 가중치 자동 로테이션 · 장애 자동 교체 & 시스템 로그 30건 (v4.4.0 ~ v4.12.1)**:
   - 회원가입·API 키 없이 **활성 6대 풀**(OVHcloud Gemma 4/Mistral/DeepSeek · Kilo Auto Free · Pollinations · Cloudflare Workers AI · LLM7 · MLVoca DeepSeek R1)과 **예비 6대 풀**(OVH Qwen 3.6 · Kilo Nemotron 550B · OVH GPT-OSS 120B · MLVoca TinyLlama · OpenCode Zen · Chrome Gemini Nano)을 운영합니다.
   - `healthy → degraded → cooldown` 3티어 분리 후 잔여 한도(48%)·응답 속도(27%)·신뢰도(25%)에 더해 **호출 실패율이 0%에 가까운 엔진에 소프트 가산점(최대 +16점)**을 부여하는 확률적 가중치 로테이션(`weight^1.4`)으로 트래픽을 분산하고, **3회 연속 실패 또는 24시간 불통** 시 예비 엔진을 자동 승격 교체하며, **`[시스템 로그 (30건)]`** 탭에서 이력을 즉시 확인할 수 있습니다.
@@ -56,7 +60,7 @@ npm run build
 
 ## 💻 기기별 빌드 및 GitHub 자동 배포 파이프라인
 
-WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.12.1`)으로 동기화합니다.
+WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.19.1`)으로 동기화합니다.
 
 - **Windows PC 데스크톱 앱 (`.exe`)**: `npm run build:pc` 또는 `build-pc.bat`
 - **안드로이드 모바일 앱 (`.apk`)**: `npm run build:android` 또는 `build-android.bat`
@@ -72,23 +76,23 @@ WordLoop/
 ├── .github/workflows/          # GitHub Actions CI/CD (Web/PC/Android/iOS 자동 빌드)
 ├── docs/                       # 프로젝트 표준 문서
 │   ├── README.md               # 프로젝트 핵심 기능 및 스택 요약
-│   ├── ARCHITECTURE.md         # v4.12.1 소프트 가중치 무료 AI 풀 · 3계층 저장소 · 시스템 아키텍처
-│   ├── USER_GUIDE.md           # 오늘 학습 · 무료 AI 상태판 · 펫 생츄어리 · 저장소 가이드
-│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서 (v4.12.1)
-│   ├── SELF_REFLECTION_AUDIT.md# 3차 자아성찰 및 심층 감사 보고서 (v4.12.1)
+│   ├── ARCHITECTURE.md         # v4.19.1 모바일 뷰포트·안전영역 · 무료 AI 풀 · 3계층 저장소 · 시스템 아키텍처
+│   ├── USER_GUIDE.md           # 첫 사용자 가이드 · 오늘 학습 · 무료 AI 상태판 · 펫 · 저장소 가이드
+│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서 (v4.19.1)
+│   ├── SELF_REFLECTION_AUDIT.md# 5차 자아성찰 및 심층 감사 보고서 (v4.19.1)
 │   ├── PATCH_NOTES.md          # 버전별 패치 노트
 │   └── WorkLog.md              # 마일스톤 작업 이력
 ├── electron/                   # PC 데스크톱 Electron 래퍼 및 샌드박스 FS IPC (main.cjs, preload.cjs)
 ├── scripts/                    # 멀티플랫폼 빌드 및 GitHub 동기화 스크립트
 ├── src/
-│   ├── components/             # TodayHub, FreeAiStatusDashboard, PetSanctuaryModal, JsonBackupModal 등
+│   ├── components/             # TodayHub, FirstUserGuideModal, FreeAiStatusDashboard, PetSanctuaryModal 등
 │   ├── constants/              # version.ts (Single Source of Truth)
 │   ├── data/                   # 3,210개 교육과정 어휘, 시나리오, 패치노트 데이터
-│   ├── services/               # freeAiRegistryCore, freeAiService, petCompanionService, persistentStorageEngine 등
-│   ├── utils/                  # phonemeAnalysisUtils, audioWaveformUtils, meaningUtils 등
+│   ├── services/               # deviceViewportService, freeAiRegistryCore, petCompanionService, persistentStorageEngine 등
+│   ├── utils/                  # phonemeAnalysisUtils, audioWaveformUtils, speechBatonUtils 등
 │   └── App.tsx                 # 메인 라우트 및 전역 상태/영속성 조율
 ├── server.ts                   # Express 프록시 (/api/free-ai/*, /api/ai/*, 일일 점검·자동 교체 + Origin/Rate-Limit 보안)
-└── package.json                # 의존성 및 버전 정보 (v4.12.1)
+└── package.json                # 의존성 및 버전 정보 (v4.19.1)
 ```
 
 ---

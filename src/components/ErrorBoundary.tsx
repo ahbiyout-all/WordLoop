@@ -53,6 +53,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
       localStorage.removeItem('wordloop_pre_import_rollback');
       localStorage.removeItem('wordloop_free_ai_registry_v1');
       localStorage.removeItem('wordloop_first_run_guide_completed_v1');
+      localStorage.removeItem('wordloop_baton_voice_calibration_v1');
       if (apiKey) {
         localStorage.setItem('wordloop_gemini_api_key', apiKey);
       }
@@ -68,7 +69,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col items-center justify-center p-6 text-center select-none font-sans">
+        <div className="min-h-[var(--wl-vvh,100dvh)] bg-slate-900 text-slate-100 flex flex-col items-center justify-center pt-[calc(1.5rem+var(--wl-safe-top))] pb-[calc(1.5rem+var(--wl-safe-bottom))] pl-[calc(1.5rem+var(--wl-safe-left))] pr-[calc(1.5rem+var(--wl-safe-right))] text-center select-none font-sans">
           <div className="max-w-lg w-full bg-slate-800/90 border border-rose-500/30 rounded-3xl p-8 shadow-2xl backdrop-blur-xl">
             <div className="w-16 h-16 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center mx-auto mb-6 text-rose-400">
               <AlertCircle className="w-8 h-8" />

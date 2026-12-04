@@ -1172,6 +1172,8 @@ export default function App() {
     localStorage.removeItem('wordloop_atomic_safety_ledger');
     localStorage.removeItem('wordloop_pre_import_rollback');
     localStorage.removeItem('wordloop_last_device_sync_time');
+    localStorage.removeItem('wordloop_home_view');
+    localStorage.removeItem('wordloop_baton_voice_calibration_v1');
     localStorage.removeItem(PET_STORAGE_KEY);
     resetPetState();
     void clearIndexedDbAppState();

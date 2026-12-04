@@ -1,6 +1,6 @@
 # WordLoop 모듈 및 네이티브 패키지 명세서 (DLL & Module Specs)
 
-**문서 버전:** v4.17.1  
+**문서 버전:** v4.19.1  
 **프로젝트:** WordLoop AI Multi-Platform Suite  
 **레포지토리:** https://github.com/ahbiyout-all/WordLoop  
 **순수 창작 DLL 상세 기술 문서:** [/docs/NATIVE_DLL_ARCHITECTURE.md](./NATIVE_DLL_ARCHITECTURE.md)
@@ -65,7 +65,8 @@ WordLoop는 크로스 플랫폼 호환성과 독립적인 실행을 보장하기
   - `appId`: `com.wordloop.app`
   - `appName`: `WordLoop`
 - **안드로이드:**
-  - 빌드 타겟: Android SDK 34 (Android 14+ 호환)
+  - 빌드 타겟: Android SDK 34 (Android 14+ 호환 · `Keyboard.resize: "body"` 및 `resizeOnFullScreen` 적용)
+  - 화면/안전영역 어댑터: `deviceViewportService.ts`가 Android WebView/Standalone APK(`env()` 0px 보고 단말 및 태블릿 포함)의 상단 핀홀·하단 제스처 바 여백을 자동 보정
   - 빌드 스크립트: `scripts/sync-android.js`
   - 산출물: `WordLoop-v{version}.apk` (Debug/Release APK)
 - **아이폰 / iOS:**

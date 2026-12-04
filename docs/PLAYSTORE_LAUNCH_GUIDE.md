@@ -1,6 +1,6 @@
 # WordLoop 구글 플레이스토어 유료 출시(1,000원) 및 깃허브 페이지 연동 전략 보고서
 
-**문서 버전:** v4.17.1 (최신 반영)  
+**문서 버전:** v4.19.1 (최신 반영)  
 **작성일자:** 2026년 10월 18일 (최신 개정: 2026년 12월)  
 **앱 명칭:** WordLoop AI (워드루프)  
 **패키지 ID:** `com.wordloop.app` (Capacitor Android)
@@ -77,7 +77,7 @@ WordLoop 프로젝트는 GitHub Actions를 통한 **'무중단 자동 배포(Con
 
 ## 🛠️ 4. 안드로이드 APK / AAB 빌드 및 출시 절차 (Capacitor)
 
-현재 프로젝트에는 `@capacitor/android`가 이미 구성되어 있습니다.
+현재 프로젝트에는 `@capacitor/android`와 함께 Android 펀치홀(노치)·시스템 제스처 바·가상 키보드(`Keyboard.resize: "body"`)에 자동 대응하는 `deviceViewportService.ts` 안전 영역 엔진이 탑재되어 있습니다.
 
 ```bash
 # 1. 최신 웹 소스 빌드
