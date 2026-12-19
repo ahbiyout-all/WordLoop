@@ -23,6 +23,8 @@ import {
   Zap,
   Cookie,
   BookOpen,
+  CloudSun,
+  Headphones,
 } from 'lucide-react';
 import { DailyGoalHistory, UserProfile, VocabItem } from '../types';
 import { speechService } from '../services/speechService';
@@ -87,6 +89,15 @@ import { PetFoodQuizOverlay, PetFoodQuizResult } from './PetFoodQuizOverlay';
 import { PetEvolutionPokedex } from './PetEvolutionPokedex';
 import { PetRecentMoodLogs } from './PetRecentMoodLogs';
 import { PetWeatherSyncCard } from './PetWeatherSyncCard';
+import { roomAmbienceService } from '../services/roomAmbienceService';
+import {
+  FeedRewardBurst,
+  ROOM_AMBIENCE_PRESETS,
+  RoomAmbienceId,
+  buildFeedRewardSummary,
+  cycleUnlockedRoom,
+  getAmbiencePreset,
+} from '../utils/roomAtmosphereUtils';
 
 interface PetSanctuaryModalProps {
   isOpen: boolean;
@@ -126,8 +137,12 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
   const speakTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const reactionTimerRef = useRef<number | null>(null);
+  const feedKeyRef = useRef<number>(0);
+  const feedTimerRef = useRef<number | null>(null);
+  const specialChimeTimerRef = useRef<number | null>(null);
   const petStateRef = useRef<PetCompanionState>(petState);
   petStateRef.current = petState;
+  const [feedEvent, setFeedEvent] = useState<FeedRewardBurst | null>(null);
   const [tappedSpeech, setTappedSpeech] = useState<PetSpokenPhrase | null>(null);
   const [evolutionOverlay, setEvolutionOverlay] = useState<{
     isOpen: boolean;
@@ -143,6 +158,14 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
   const [weather, setWeather] = useState<PetWeatherData | null>(() => loadCachedWeather(true));
   const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
   const [weatherError, setWeatherError] = useState<string | null>(null);
+  const [showWeatherDrawer, setShowWeatherDrawer] = useState<boolean>(false);
+  const [showAmbienceMenu, setShowAmbienceMenu] = useState<boolean>(false);
+  const [ambiencePreset, setAmbiencePreset] = useState<RoomAmbienceId>(() =>
+    roomAmbienceService.getPreset()
+  );
+  const [ambienceVolume, setAmbienceVolume] = useState<number>(() =>
+    roomAmbienceService.getVolume()
+  );
 
   useEffect(() => {
     return () => {
@@ -161,8 +184,33 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
       if (reactionTimerRef.current !== null) {
         window.clearTimeout(reactionTimerRef.current);
       }
+      if (feedTimerRef.current !== null) {
+        window.clearTimeout(feedTimerRef.current);
+      }
+      if (specialChimeTimerRef.current !== null) {
+        window.clearTimeout(specialChimeTimerRef.current);
+      }
+      roomAmbienceService.stop();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      if (feedTimerRef.current !== null) {
+        window.clearTimeout(feedTimerRef.current);
+        feedTimerRef.current = null;
+      }
+      if (specialChimeTimerRef.current !== null) {
+        window.clearTimeout(specialChimeTimerRef.current);
+        specialChimeTimerRef.current = null;
+      }
+      setFeedEvent(null);
+      roomAmbienceService.stop();
+      setAmbiencePreset('off');
+      setShowAmbienceMenu(false);
+      setShowWeatherDrawer(false);
+    }
+  }, [isOpen]);
 
   const maybeOpenPendingEvolution = (state: PetCompanionState) => {
     const evo = getEvolutionStatus(state);
@@ -469,23 +517,88 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
     }
   };
 
+  const triggerFeedReward = (params: {
+    kind: 'snack' | 'special';
+    prevFullness: number;
+    nextFullness: number;
+    rawFullnessGain: number;
+    bondGain: number;
+    expGain: number;
+  }): FeedRewardBurst => {
+    feedKeyRef.current += 1;
+    const burst = buildFeedRewardSummary({
+      key: feedKeyRef.current,
+      ...params,
+    });
+    setFeedEvent(burst);
+    if (feedTimerRef.current !== null) {
+      window.clearTimeout(feedTimerRef.current);
+    }
+    feedTimerRef.current = window.setTimeout(() => {
+      setFeedEvent((prev) => (prev?.key === burst.key ? null : prev));
+    }, 1950);
+    if (burst.hitFull) {
+      try {
+        confettiService.fireGoldenStars();
+      } catch {}
+    }
+    return burst;
+  };
+
   const handleFeed = (kind: 'snack' | 'special') => {
+    const prevFullness = petStateRef.current.fullness;
     const res = feedPet(kind);
     setPetState(res.state);
     if (res.success) {
       triggerReaction();
+      triggerSentimentReaction();
       setDialogueSeed((s) => s + 1);
+      const burst = triggerFeedReward({
+        kind,
+        prevFullness,
+        nextFullness: res.state.fullness,
+        rawFullnessGain: res.fullnessGain,
+        bondGain: res.bondGain,
+        expGain: res.expGain,
+      });
+      if (kind === 'special' && res.state.soundEnabled) {
+        if (specialChimeTimerRef.current !== null) {
+          window.clearTimeout(specialChimeTimerRef.current);
+        }
+        specialChimeTimerRef.current = window.setTimeout(() => {
+          playPetSound('happy');
+        }, 240);
+      }
+      if (burst.hitFull) {
+        showToast(`${res.message} 포만감이 100% 가득 찼어요!`);
+        return;
+      }
     }
     showToast(res.message);
   };
 
   const handleFinishFoodQuiz = (result: PetFoodQuizResult) => {
+    const prevFullness = petStateRef.current.fullness;
     const res = rewardQuickFoodQuiz(result);
     setPetState(res.state);
     setShowFoodQuiz(false);
     triggerReaction();
     triggerSentimentReaction();
     setDialogueSeed((s) => s + 1);
+    if (res.fedNow || res.hungerRestored > 0) {
+      const burst = triggerFeedReward({
+        kind: 'snack',
+        prevFullness,
+        nextFullness: res.state.fullness,
+        rawFullnessGain: res.hungerRestored,
+        bondGain: res.fedNow ? 6 : 3,
+        expGain: res.expEarned,
+      });
+      if (burst.hitFull) {
+        showToast(`${res.message} 포만감이 100% 가득 찼어요!`);
+        return;
+      }
+    }
     showToast(res.message);
   };
 
@@ -630,7 +743,76 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
     }
   };
 
+  const handleSelectAmbience = (preset: RoomAmbienceId) => {
+    setAmbiencePreset(preset);
+    roomAmbienceService.setPreset(preset);
+    const meta = getAmbiencePreset(preset);
+    if (preset === 'off') {
+      showToast('배경 환경음을 껐어요.');
+    } else {
+      showToast(`${meta.labelKo} 환경음을 켰어요 · ${meta.shortDescKo}`);
+    }
+  };
+
+  const handleChangeAmbienceVolume = (val: number) => {
+    const clamped = Math.max(0, Math.min(1, Math.round(val * 100) / 100));
+    setAmbienceVolume(clamped);
+    roomAmbienceService.setVolume(clamped);
+  };
+
+  const handleCycleRoom = (direction: -1 | 1) => {
+    const nextRoomId = cycleUnlockedRoom(
+      petState.unlockedRooms,
+      petState.equippedRoom,
+      direction
+    );
+    if (nextRoomId !== petState.equippedRoom) {
+      const res = unlockOrEquipRoom(nextRoomId);
+      setPetState(res.state);
+      const nextRoomInfo = PET_ROOMS.find((r) => r.id === nextRoomId);
+      if (nextRoomInfo) {
+        showToast(`${nextRoomInfo.name}으로 이동했어요.`);
+      }
+    }
+  };
+
+  const handleTapDeskHotspot = () => {
+    if (boostStatus.isActive) {
+      if (onNavigateToStudy) {
+        onClose();
+        onNavigateToStudy();
+      } else {
+        showToast('5분 집중 학습이 진행 중이에요!');
+      }
+      return;
+    }
+    handleStartStudyBoost();
+  };
+
+  const handleTapSnackHotspot = () => {
+    if (petState.snacks > 0) {
+      handleFeed('snack');
+    } else {
+      setShowFoodQuiz(true);
+    }
+  };
+
   const currentRoom = PET_ROOMS.find((r) => r.id === petState.equippedRoom) || PET_ROOMS[0];
+  const currentAmbience = getAmbiencePreset(ambiencePreset);
+  const activeDialogueText = tappedSpeech ? tappedSpeech.englishText : dialogue.en;
+  const activeDialogueKo = tappedSpeech ? tappedSpeech.koreanHint : dialogue.ko;
+  const fullnessTextColor =
+    petState.fullness >= 70
+      ? 'text-emerald-600 dark:text-emerald-400'
+      : petState.fullness >= 35
+      ? 'text-amber-600 dark:text-amber-400'
+      : 'text-rose-600 dark:text-rose-400';
+  const fullnessBarColor =
+    petState.fullness >= 70
+      ? 'bg-emerald-500'
+      : petState.fullness >= 35
+      ? 'bg-amber-500'
+      : 'bg-rose-500';
 
   return (
     <div
@@ -771,452 +953,566 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
           </div>
         )}
 
-        {/* Main 2-Column Content */}
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* LEFT: Sanctuary Stage, Bilingual Interaction & Quick Care */}
-            <div className="lg:col-span-5 space-y-4">
-              <PetCompanionVisual
-                stage={petState.stage}
-                roomId={petState.equippedRoom}
-                costume={petState.equippedCostume}
-                petName={petState.name}
-                mode="sanctuary"
-                isReadyToEvolve={evoStatus.isReadyToEvolve}
-                reactionBurst={reactionBurst}
-                sentiment={sentiment}
-                isSentimentReacting={isSentimentReacting}
-                sentimentBurstKey={sentimentBurstKey}
-                weather={activeWeather}
-                onTapPet={handleTapPet}
-                onTapSentiment={handleTapSentiment}
-              />
-
-              {/* Room + Mood Metadata Line */}
-              <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 px-1">
-                <span>
-                  {currentRoom.name} · {moodInfo.label}
-                </span>
-                <span className="font-mono-tabular">터치해 소리·단어 말하기</span>
-              </div>
-
-              {/* Contextual Bilingual English Dialogue Box */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-mono-tabular font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center gap-1">
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    {tappedSpeech
-                      ? tappedSpeech.isFromLearnedList
-                        ? '학습 단어 말하기'
-                        : '영어 한마디'
-                      : dialogue.tag}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setShowKorean((v) => !v)}
-                      className="min-h-[32px] px-2 rounded-lg text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/60 cursor-pointer"
-                    >
-                      {showKorean ? '해석 숨기기' : '한글 보기'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTappedSpeech(null);
-                        setDialogueSeed((s) => s + 1);
-                      }}
-                      aria-label="다른 영어 한마디 보기"
-                      className="min-h-[32px] min-w-[32px] rounded-lg text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700/60 flex items-center justify-center cursor-pointer"
-                    >
-                      <RefreshCw className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        speechService.speakOnce(
-                          tappedSpeech ? tappedSpeech.englishText : dialogue.en,
-                          'en-US',
-                          undefined,
-                          { sourceId: 'pet-sanctuary-dialogue' }
-                        )
-                      }
-                      aria-label="영어 한마디 발음 듣기"
-                      className="min-h-[32px] px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Volume2 className="w-3.5 h-3.5" />
-                      <span>듣기</span>
-                    </button>
-                  </div>
-                </div>
-
-                <p className="text-sm font-semibold text-slate-900 dark:text-white leading-relaxed">
-                  <BatonTrackedText
-                    text={tappedSpeech ? tappedSpeech.englishText : dialogue.en}
-                    sourceIds={['pet-sanctuary-dialogue']}
-                    quoteWrap
-                    compact
-                    onWordClick={(charIdx) =>
-                      speechService.speakOnce(
-                        tappedSpeech ? tappedSpeech.englishText : dialogue.en,
-                        'en-US',
-                        undefined,
-                        {
-                          sourceId: 'pet-sanctuary-dialogue',
-                          startFromChar: charIdx,
-                        }
-                      )
-                    }
-                  />
-                </p>
-                {showKorean && (
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {tappedSpeech ? tappedSpeech.koreanHint : dialogue.ko}
-                  </p>
-                )}
-              </div>
-
-              {/* Real-World Weather Sync Card */}
-              <PetWeatherSyncCard
-                weather={weather}
-                prefs={weatherPrefs}
-                isLoading={weatherLoading}
-                errorMsg={weatherError}
-                onSyncAutoLocation={handleSyncAutoLocation}
-                onSelectManualLocation={handleSelectManualLocation}
-                onToggleEnabled={handleToggleWeatherSync}
-              />
-
-              {/* Evolution CTA (When EXP Threshold Reached) */}
-              {evoStatus.isReadyToEvolve && evoStatus.nextStage && (
+        {/* Main Scrollable Content: Full-Width Living Study Room Diorama + Streamlined Workspace */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {/* 1. Expansive Interactive Room Stage */}
+          <PetCompanionVisual
+            stage={petState.stage}
+            roomId={petState.equippedRoom}
+            costume={petState.equippedCostume}
+            petName={petState.name}
+            mode="sanctuary"
+            roomLabel={`${currentRoom.name} · ${moodInfo.label}`}
+            isReadyToEvolve={evoStatus.isReadyToEvolve}
+            reactionBurst={reactionBurst}
+            sentiment={sentiment}
+            isSentimentReacting={isSentimentReacting}
+            sentimentBurstKey={sentimentBurstKey}
+            weather={activeWeather}
+            feedEvent={feedEvent}
+            canCycleRooms={petState.unlockedRooms.length > 1}
+            onCycleRoom={handleCycleRoom}
+            onTapPet={handleTapPet}
+            onTapSentiment={handleTapSentiment}
+            onTapDeskHotspot={handleTapDeskHotspot}
+            onTapWeatherHotspot={() => setShowWeatherDrawer((v) => !v)}
+            onTapSnackHotspot={handleTapSnackHotspot}
+            topRightSlot={
+              <div className="relative flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={handleEvolve}
-                  className="w-full min-h-[52px] px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-colors cursor-pointer"
+                  onClick={() => setShowWeatherDrawer((v) => !v)}
+                  aria-expanded={showWeatherDrawer}
+                  aria-label="날씨 설정 열기"
+                  className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors cursor-pointer ${
+                    showWeatherDrawer
+                      ? 'bg-sky-600/90 border-sky-300/60 text-white'
+                      : 'bg-slate-950/55 hover:bg-slate-950/75 border-white/15 text-white/95'
+                  }`}
                 >
-                  <ArrowUpCircle className="w-5 h-5" />
-                  <span>
-                    Stage {evoStatus.nextStage.stage} · {evoStatus.nextStage.title} 진화하기 (+
-                    {evoStatus.nextStage.stage * 40} 코인)
+                  <CloudSun className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline whitespace-nowrap">날씨</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowAmbienceMenu((v) => !v)}
+                  aria-expanded={showAmbienceMenu}
+                  aria-label="방 배경 환경음 설정"
+                  className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1.5 backdrop-blur-sm transition-colors cursor-pointer ${
+                    ambiencePreset !== 'off'
+                      ? 'bg-emerald-600/90 border-emerald-300/60 text-white'
+                      : 'bg-slate-950/55 hover:bg-slate-950/75 border-white/15 text-white/95'
+                  }`}
+                >
+                  <Headphones className="w-3.5 h-3.5 shrink-0" />
+                  <span className="whitespace-nowrap">
+                    {ambiencePreset === 'off' ? '환경음' : currentAmbience.labelKo}
                   </span>
                 </button>
-              )}
 
-              {/* Hunger Meter + Earn Food Quick Quiz CTA */}
-              <div
-                data-testid="pet-hunger-card"
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                    <Utensils
-                      className={`w-4 h-4 ${
-                        petState.fullness >= 70
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : petState.fullness >= 35
-                          ? 'text-amber-600 dark:text-amber-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    />
-                    <span>Hunger · 포만감</span>
-                  </div>
-                  <span
-                    className={`text-xs font-mono-tabular tabular-nums font-bold ${
-                      petState.fullness >= 70
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : petState.fullness >= 35
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
+                {showAmbienceMenu && (
+                  <div
+                    role="menu"
+                    aria-label="배경 환경음 선택"
+                    className="absolute right-0 top-10 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl p-3 space-y-2.5 z-40"
                   >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-900 dark:text-white">
+                        공부방 환경음
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowAmbienceMenu(false)}
+                        aria-label="환경음 메뉴 닫기"
+                        className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {ROOM_AMBIENCE_PRESETS.filter((p) => p.id !== 'off').map((preset) => {
+                        const selected = ambiencePreset === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleSelectAmbience(preset.id)}
+                            title={preset.shortDescKo}
+                            className={`min-h-[38px] px-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                              selected
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            {preset.labelKo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectAmbience('off')}
+                      className={`w-full min-h-[34px] px-2.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                        ambiencePreset === 'off'
+                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-950'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      무음 (배경 소리 끄기)
+                    </button>
+                    <div className="space-y-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/70">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                          {ambienceVolume === 0 || ambiencePreset === 'off' ? (
+                            <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          )}
+                          <span>환경음 볼륨</span>
+                        </span>
+                        <span className="font-mono-tabular tabular-nums font-bold text-slate-700 dark:text-slate-200">
+                          {Math.round(ambienceVolume * 100)}%
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleChangeAmbienceVolume(ambienceVolume - 0.1)}
+                          aria-label="환경음 볼륨 줄이기"
+                          className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <input
+                          type="range"
+                          aria-label="환경음 볼륨 조절"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={ambienceVolume}
+                          onChange={(e) => handleChangeAmbienceVolume(Number(e.target.value))}
+                          className="w-full accent-emerald-600 cursor-pointer"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleChangeAmbienceVolume(ambienceVolume + 0.1)}
+                          aria-label="환경음 볼륨 높이기"
+                          className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            }
+            dialogueSlot={
+              <div className="rounded-2xl bg-slate-950/70 backdrop-blur-md border border-white/15 px-3.5 py-2.5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-[11px] text-amber-200/95 font-semibold">
+                    <MessageCircle className="w-3 h-3 shrink-0" />
+                    <span className="truncate">
+                      {tappedSpeech
+                        ? tappedSpeech.isFromLearnedList
+                          ? '학습 단어 말하기'
+                          : '영어 한마디'
+                        : dialogue.tag}
+                    </span>
+                    <span aria-hidden="true" className="text-white/35">·</span>
+                    <span className="text-white/65 font-normal hidden sm:inline">
+                      {petState.name}를 눌러 응원 듣기
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm font-semibold text-white leading-snug">
+                    <BatonTrackedText
+                      text={activeDialogueText}
+                      sourceIds={['pet-sanctuary-dialogue']}
+                      quoteWrap
+                      compact
+                      onWordClick={(charIdx) =>
+                        speechService.speakOnce(activeDialogueText, 'en-US', undefined, {
+                          sourceId: 'pet-sanctuary-dialogue',
+                          startFromChar: charIdx,
+                        })
+                      }
+                    />
+                  </p>
+                  {showKorean && (
+                    <p className="text-[11px] text-white/80 leading-snug">{activeDialogueKo}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0 self-end sm:self-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowKorean((v) => !v)}
+                    className="min-h-[34px] px-2 rounded-lg text-[11px] font-semibold text-white/80 hover:bg-white/10 cursor-pointer whitespace-nowrap"
+                  >
+                    {showKorean ? '해석 숨김' : '해석 보기'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTappedSpeech(null);
+                      setDialogueSeed((s) => s + 1);
+                    }}
+                    aria-label="다른 영어 한마디 보기"
+                    className="min-h-[34px] min-w-[34px] rounded-lg text-white/80 hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      speechService.speakOnce(activeDialogueText, 'en-US', undefined, {
+                        sourceId: 'pet-sanctuary-dialogue',
+                      })
+                    }
+                    aria-label="영어 한마디 발음 듣기"
+                    className="min-h-[34px] px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>듣기</span>
+                  </button>
+                </div>
+              </div>
+            }
+          />
+
+          {/* Expandable Inline Weather Sync Drawer (Triggered from Window/Weather Button) */}
+          {showWeatherDrawer && (
+            <PetWeatherSyncCard
+              weather={weather}
+              prefs={weatherPrefs}
+              isLoading={weatherLoading}
+              errorMsg={weatherError}
+              onSyncAutoLocation={handleSyncAutoLocation}
+              onSelectManualLocation={handleSelectManualLocation}
+              onToggleEnabled={handleToggleWeatherSync}
+            />
+          )}
+
+          {/* Evolution Ready Highlight CTA */}
+          {evoStatus.isReadyToEvolve && evoStatus.nextStage && (
+            <button
+              type="button"
+              onClick={handleEvolve}
+              className="w-full min-h-[50px] px-4 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
+            >
+              <ArrowUpCircle className="w-5 h-5" />
+              <span>
+                Stage {evoStatus.nextStage.stage} · {evoStatus.nextStage.title} 진화하기 (+
+                {evoStatus.nextStage.stage * 40} 코인)
+              </span>
+            </button>
+          )}
+
+          {/* 2. Quick Care Action Bar (>= 44px touch targets) */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTapPet}
+              className="min-h-[44px] px-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Heart className="w-4 h-4 text-rose-500" />
+              <span>쓰다듬기</span>
+            </button>
+
+            <button
+              key={`snack-btn-${feedEvent?.kind === 'snack' ? feedEvent.key : 'idle'}`}
+              type="button"
+              onClick={() => handleFeed('snack')}
+              className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                feedEvent?.kind === 'snack'
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 ring-2 ring-emerald-400/70 animate-pet-care-pop'
+                  : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100'
+              }`}
+            >
+              <Utensils className="w-4 h-4 text-amber-500" />
+              <span>간식 ({petState.snacks})</span>
+            </button>
+
+            <button
+              key={`special-btn-${feedEvent?.kind === 'special' ? feedEvent.key : 'idle'}`}
+              type="button"
+              onClick={() => handleFeed('special')}
+              className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                feedEvent?.kind === 'special'
+                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 ring-2 ring-amber-400/80 animate-pet-care-pop'
+                  : 'bg-slate-100 dark:bg-slate-800 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 text-indigo-500" />
+              <span>영양식 ({petState.specialTreats})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFoodQuiz(true)}
+              className="min-h-[44px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Cookie className="w-4 h-4" />
+              <span>간식 퀴즈</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClaimSupply}
+              disabled={!canClaimDailySupply}
+              className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                canClaimDailySupply
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer'
+                  : 'bg-slate-100 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <Gift className="w-4 h-4" />
+              <span>{canClaimDailySupply ? '오늘 보급 받기' : '보급 완료'}</span>
+            </button>
+
+            {!boostStatus.isActive ? (
+              <button
+                type="button"
+                onClick={handleStartStudyBoost}
+                className="sm:ml-auto min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 hover:opacity-90 text-xs font-bold inline-flex items-center gap-1.5 transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>5분 집중 시작 (코인 2배)</span>
+              </button>
+            ) : (
+              <div className="sm:ml-auto flex items-center gap-1.5">
+                {onNavigateToStudy && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onNavigateToStudy();
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Timer className="w-4 h-4" />
+                    <span className="font-mono-tabular tabular-nums">
+                      {String(Math.floor(boostStatus.remainingSec / 60)).padStart(2, '0')}:
+                      {String(boostStatus.remainingSec % 60).padStart(2, '0')} · 학습하기
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCancelStudyBoost}
+                  className="min-h-[44px] px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Square className="w-3 h-3" />
+                  <span>중단</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 3. Single Unified Room Status Strip (Zero Duplicate Hunger Meter) */}
+          <div
+            data-testid="pet-hunger-card"
+            className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-3.5 px-4 rounded-2xl bg-slate-50/90 dark:bg-slate-800/40 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80 dark:divide-slate-700/70"
+          >
+            <div className="space-y-1.5 pb-3 sm:pb-0 sm:pr-4">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
+                  진화 EXP {evoStatus.nextStage ? `→ ${evoStatus.nextStage.title}` : '(MAX)'}
+                </span>
+                <span className="font-mono-tabular tabular-nums text-indigo-600 dark:text-indigo-400 font-bold shrink-0 inline-flex items-center gap-1">
+                  {feedEvent && feedEvent.expGain > 0 && (
+                    <span
+                      key={`delta-exp-${feedEvent.key}`}
+                      className="text-[11px] font-extrabold text-indigo-500 dark:text-indigo-300 animate-pet-delta-pop"
+                    >
+                      +{feedEvent.expGain}
+                    </span>
+                  )}
+                  <span>
+                    {evoStatus.nextStage
+                      ? `${petState.exp}/${evoStatus.nextStage.minExp}`
+                      : `${petState.exp}`}
+                  </span>
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-700/70 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-300"
+                  style={{ width: `${evoStatus.progressPercent}%` }}
+                />
+              </div>
+            </div>
+
+            <div
+              className={`space-y-1.5 py-3 sm:py-0 sm:px-4 rounded-xl transition-colors duration-300 ${
+                feedEvent?.hitFull
+                  ? 'bg-amber-50/80 dark:bg-amber-950/25 ring-1 ring-amber-300/70 dark:ring-amber-500/50'
+                  : ''
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">
+                  포만감 (10분마다 -1%)
+                </span>
+                <span
+                  className={`font-mono-tabular tabular-nums font-bold inline-flex items-center gap-1 ${fullnessTextColor}`}
+                >
+                  {feedEvent && (feedEvent.actualFullnessDelta > 0 || feedEvent.hitFull) && (
+                    <span
+                      key={`delta-full-${feedEvent.key}`}
+                      data-testid="pet-fullness-delta"
+                      className={`text-[11px] font-extrabold animate-pet-delta-pop ${
+                        feedEvent.hitFull
+                          ? 'text-amber-600 dark:text-amber-300'
+                          : 'text-emerald-600 dark:text-emerald-300'
+                      }`}
+                    >
+                      {feedEvent.hitFull
+                        ? feedEvent.actualFullnessDelta > 0
+                          ? `+${feedEvent.actualFullnessDelta}% MAX`
+                          : 'MAX'
+                        : `+${feedEvent.actualFullnessDelta}%`}
+                    </span>
+                  )}
+                  <span>
                     {petState.fullness}% ·{' '}
                     {petState.fullness >= 70 ? '배부름' : petState.fullness >= 35 ? '출출함' : '배고픔'}
                   </span>
-                </div>
-
-                <div className="h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                </span>
+              </div>
+              <div className="relative h-2 rounded-full bg-slate-200/80 dark:bg-slate-700/70 overflow-hidden">
+                <div
+                  role="progressbar"
+                  aria-label="포만감"
+                  aria-valuenow={petState.fullness}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className={`h-full rounded-full transition-all duration-500 ${fullnessBarColor}`}
+                  style={{ width: `${petState.fullness}%` }}
+                />
+                {feedEvent && feedEvent.actualFullnessDelta > 0 && (
                   <div
-                    role="progressbar"
-                    aria-label="Hunger 포만감"
-                    aria-valuenow={petState.fullness}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      petState.fullness >= 70
-                        ? 'bg-emerald-500'
-                        : petState.fullness >= 35
-                        ? 'bg-amber-500'
-                        : 'bg-rose-500'
+                    key={`bar-gain-${feedEvent.key}`}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute top-0 bottom-0 rounded-full animate-pet-meter-gain-shimmer ${
+                      feedEvent.intensity === 'deluxe'
+                        ? 'bg-gradient-to-r from-amber-200 via-white to-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.9)]'
+                        : 'bg-gradient-to-r from-emerald-200 via-white to-emerald-300 shadow-[0_0_8px_rgba(52,211,153,0.8)]'
                     }`}
-                    style={{ width: `${petState.fullness}%` }}
+                    style={{
+                      left: `${feedEvent.prevFullness}%`,
+                      width: `${feedEvent.actualFullnessDelta}%`,
+                    }}
                   />
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                    10분마다 1% 감소 · 보유 간식 {petState.snacks}개
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setShowFoodQuiz(true)}
-                    className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer shrink-0"
-                  >
-                    <Cookie className="w-3.5 h-3.5" />
-                    <span>Earn Food</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Care Actions Grid (>= 44px touch targets) */}
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleTapPet}
-                  className="min-h-[48px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Heart className="w-4 h-4 text-rose-500" />
-                  <span>쓰다듬기</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleFeed('snack')}
-                  className="min-h-[48px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Utensils className="w-4 h-4 text-amber-500" />
-                  <span>단어 간식 ({petState.snacks})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleFeed('special')}
-                  className="min-h-[48px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-indigo-500" />
-                  <span>특별 영양식 ({petState.specialTreats})</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleClaimSupply}
-                  disabled={!canClaimDailySupply}
-                  className={`min-h-[48px] px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                    canClaimDailySupply
-                      ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 cursor-pointer'
-                      : 'border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                  }`}
-                >
-                  <Gift className="w-4 h-4" />
-                  <span>{canClaimDailySupply ? '오늘 보급 받기' : '보급 수령 완료'}</span>
-                </button>
-              </div>
-
-              {/* Study Boost: 5-Minute Deep Focus Session (Focused State + Double Study Coins) */}
-              <div
-                data-testid="pet-study-boost-card"
-                className={`rounded-2xl border p-4 space-y-3 transition-colors ${
-                  boostStatus.isActive
-                    ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/35'
-                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/35'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <Zap className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                      <span>Study Boost · 5분 딥포커스</span>
-                    </h3>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
-                      {boostStatus.isActive
-                        ? `${petState.name}이(가) 초집중 상태예요! 완주 시 2배 스터디 코인 보상을 받습니다.`
-                        : `5분 집중 세션을 시작하면 ${petState.name}이(가) 즉시 집중 모드가 되고 완료 시 스터디 코인 2배를 획득해요.`}
-                    </p>
-                  </div>
-                  {boostStatus.isActive && (
-                    <span className="font-mono-tabular tabular-nums text-base font-extrabold text-indigo-600 dark:text-indigo-300 shrink-0">
-                      {String(Math.floor(boostStatus.remainingSec / 60)).padStart(2, '0')}:
-                      {String(boostStatus.remainingSec % 60).padStart(2, '0')}
-                    </span>
-                  )}
-                </div>
-
-                {boostStatus.isActive ? (
-                  <div className="space-y-2.5">
-                    <div className="h-2 rounded-full bg-indigo-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-500"
-                        style={{ width: `${boostStatus.progressPct}%` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] font-mono-tabular text-indigo-700 dark:text-indigo-300">
-                      <span>상태: 초집중 (Focused) · 코인 2배 적용 중</span>
-                      <span>{boostStatus.progressPct}%</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {onNavigateToStudy && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose();
-                            onNavigateToStudy();
-                          }}
-                          className="flex-1 min-h-[44px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <Timer className="w-4 h-4" />
-                          <span>집중 학습하러 가기</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={handleCancelStudyBoost}
-                        className="min-h-[44px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Square className="w-3.5 h-3.5" />
-                        <span>중단</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleStartStudyBoost}
-                    className="w-full min-h-[48px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
-                  >
-                    <Play className="w-4 h-4" />
-                    <span>5분 Study Boost 시작 (스터디 코인 2배)</span>
-                  </button>
                 )}
               </div>
             </div>
 
-            {/* RIGHT: 3 Management Tabs */}
-            <div className="lg:col-span-7 flex flex-col space-y-4">
-              {/* Tab Bar */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('care')}
-                  className={`min-h-[44px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'care'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                  <span>돌보기 · 진화</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('pokedex')}
-                  className={`min-h-[44px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'pokedex'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                  <span>진화 Pokedex</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('decorate')}
-                  className={`min-h-[44px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'decorate'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Shirt className="w-3.5 h-3.5 shrink-0" />
-                  <span>방 · 코스튬</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('shield')}
-                  className={`min-h-[44px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeTab === 'shield'
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Shield className="w-3.5 h-3.5 shrink-0" />
-                  <span>보호막 · 버프</span>
-                </button>
+            <div className="space-y-1.5 pt-3 sm:pt-0 sm:pl-4">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-200">친밀도</span>
+                <span className="font-mono-tabular tabular-nums font-bold text-rose-600 dark:text-rose-400 inline-flex items-center gap-1">
+                  {feedEvent && feedEvent.bondGain > 0 && (
+                    <span
+                      key={`delta-bond-${feedEvent.key}`}
+                      className="text-[11px] font-extrabold text-rose-500 dark:text-rose-300 animate-pet-delta-pop"
+                    >
+                      +{feedEvent.bondGain}
+                    </span>
+                  )}
+                  <span>{petState.bond}%</span>
+                </span>
               </div>
+              <div className="h-2 rounded-full bg-slate-200/80 dark:bg-slate-700/70 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-rose-500 transition-all duration-300"
+                  style={{ width: `${petState.bond}%` }}
+                />
+              </div>
+            </div>
+          </div>
 
-              {/* TAB 1: CARE & 5-STAGE EVOLUTION */}
-              {activeTab === 'care' && (
-                <div className="space-y-4">
-                  {/* Meters */}
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3.5">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-700 dark:text-slate-200">
-                          다음 진화 EXP {evoStatus.nextStage ? `→ ${evoStatus.nextStage.title}` : '(최고 단계 달성)'}
-                        </span>
-                        <span className="font-mono-tabular tabular-nums text-indigo-600 dark:text-indigo-400 font-semibold">
-                          {evoStatus.nextStage
-                            ? `${petState.exp} / ${evoStatus.nextStage.minExp} EXP (${evoStatus.progressPercent}%)`
-                            : `${petState.exp} EXP · MAX`}
-                        </span>
-                      </div>
-                      <div className="h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-300"
-                          style={{ width: `${evoStatus.progressPercent}%` }}
-                        />
-                      </div>
-                    </div>
+          {/* Active Study Boost Progress Bar (Visible only while focusing) */}
+          {boostStatus.isActive && (
+            <div
+              data-testid="pet-study-boost-card"
+              className="px-4 py-3 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/35 space-y-1.5"
+            >
+              <div className="flex items-center justify-between text-xs font-semibold text-indigo-800 dark:text-indigo-200">
+                <span className="inline-flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5" />
+                  5분 집중 진행 중 · 완료 시 스터디 코인 2배 보상
+                </span>
+                <span className="font-mono-tabular tabular-nums">{boostStatus.progressPct}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-indigo-200/70 dark:bg-indigo-900 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-indigo-600 dark:bg-indigo-400 transition-all duration-500"
+                  style={{ width: `${boostStatus.progressPct}%` }}
+                />
+              </div>
+            </div>
+          )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-600 dark:text-slate-300">
-                            Hunger · 포만감
-                          </span>
-                          <span
-                            className={`font-mono-tabular font-semibold ${
-                              petState.fullness >= 70
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : petState.fullness >= 35
-                                ? 'text-amber-600 dark:text-amber-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {petState.fullness}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              petState.fullness >= 70
-                                ? 'bg-emerald-500'
-                                : petState.fullness >= 35
-                                ? 'bg-amber-500'
-                                : 'bg-rose-500'
-                            }`}
-                            style={{ width: `${petState.fullness}%` }}
-                          />
-                        </div>
-                      </div>
+          {/* 4. Clean Tab Bar */}
+          <div className="pt-1 space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/70">
+              <button
+                type="button"
+                onClick={() => setActiveTab('care')}
+                className={`min-h-[42px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeTab === 'care'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>성장 · 기분</span>
+              </button>
 
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-600 dark:text-slate-300">친밀도</span>
-                          <span className="font-mono-tabular font-semibold text-rose-600 dark:text-rose-400">
-                            {petState.bond}%
-                          </span>
-                        </div>
-                        <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-rose-500 transition-all duration-300"
-                            style={{ width: `${petState.bond}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('pokedex')}
+                className={`min-h-[42px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeTab === 'pokedex'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span>진화 도감</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('decorate')}
+                className={`min-h-[42px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeTab === 'decorate'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Shirt className="w-3.5 h-3.5 shrink-0" />
+                <span>방 · 옷장</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('shield')}
+                className={`min-h-[42px] px-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  activeTab === 'shield'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <Shield className="w-3.5 h-3.5 shrink-0" />
+                <span>보호막 · 버프</span>
+              </button>
+            </div>
+
+            {/* TAB 1: GROWTH & MOOD */}
+            {activeTab === 'care' && (
+              <div className="space-y-4">
 
                   {/* 7-Day Mood Trend Chart (Recharts) */}
                   <PetMoodTrendChart trend={moodTrend} petName={petState.name} />
@@ -1621,7 +1917,6 @@ export const PetSanctuaryModal: React.FC<PetSanctuaryModalProps> = ({
                   </div>
                 </div>
               )}
-            </div>
           </div>
         </div>
       </div>

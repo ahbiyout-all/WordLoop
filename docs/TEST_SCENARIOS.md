@@ -1,8 +1,8 @@
 # WordLoop 단위 테스트 시나리오 (Unit Test Scenarios)
 
-**문서 버전:** `v4.25.0` (`42500` — Phase 1 ~ Phase 5 전수 통과)  
+**문서 버전:** `v4.26.2` (`42602` — Phase 1 ~ Phase 6 전수 통과)  
 **테스트 러너:** Node.js 내장 `node:test` + `node:assert/strict` (`npx tsx --test`)  
-**테스트 구성:** Phase 1 핵심 엔진 검증 (`TS-01` ~ `TS-06`) -> Phase 2 확장·보안·회귀 검증 (`TS-07` ~ `TS-14`) -> Phase 3 취약 단어 덱 & 가상 스크롤 검증 (`TS-15`) -> Phase 4 단어 수첩 3D 넘김 물리 검증 (`TS-16`) -> Phase 5 읽기 영어 발음 정제·청킹·`WordBoundary` 검증 (`TS-17`)
+**테스트 구성:** Phase 1 핵심 엔진 검증 (`TS-01` ~ `TS-06`) -> Phase 2 확장·보안·회귀 검증 (`TS-07` ~ `TS-14`) -> Phase 3 취약 단어 덱 & 가상 스크롤 검증 (`TS-15`) -> Phase 4 단어 수첩 3D 넘김 물리 검증 (`TS-16`) -> Phase 5 읽기 영어 발음 정제·청킹·`WordBoundary` 검증 (`TS-17`) -> Phase 6 루미의 학습 방 조명·배치·환경음·볼륨·간식 보상 검증 (`TS-18`)
 
 ---
 
@@ -58,11 +58,19 @@
 
 ---
 
-## 6. 실행 이력 요약 (Execution Summary)
+## 6. Phase 6: 루미의 학습 방 조명 · 배치 · 방 순환 · 환경음 · 볼륨 · 간식 보상 검증 (`TS-18`)
 
-- **최종 실행 버전:** WordLoop `v4.25.0` (`42500`)
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-18** | `roomAtmosphereUtils.ts` | 시간대별 조명 래핑·4개 방 좌표/무드·해금 방 순환·환경음 5종·볼륨/게인 정규화·오라 폴백·간식 포만감 보상/파티클 | 0~23시·음수/초과/`NaN`, 4개 테마 방 ID, 중복/단일/빈 해금 방 목록, `off`/`rain`/`fireplace`/`crickets`/`breeze` 및 범위 이탈 볼륨, 모든 감정 상태 및 `null`, 간식/영양식/100% 클램핑 | 5단계 조명 분류/래핑, 4개 방 고유 `ambientKind`·유효 핫스팟 좌표, 순환/중복 제거/폴백 정확성, 오프라인 환경음 5종 및 볼륨·게인 정규화(`0~0.72`), 유효 `rgba(` 오라, 실제 포만감 회복 델타·`hitFull` 전이·결정론적 파티클 버스트 정합성 검증 |
+
+---
+
+## 7. 실행 이력 요약 (Execution Summary)
+
+- **최종 실행 버전:** WordLoop `v4.26.2` (`42602`)
 - **실행 명령:** `npm test` (`tsx --test tests/*.test.ts`)
-- **최종 결과:** **17 suites / 56 tests / 56 pass / 0 fail** (소요 시간: `5,792.82ms`)
+- **최종 결과:** **18 suites / 62 tests / 62 pass / 0 fail** (소요 시간: `6,854.95ms`)
 
 | 단계 | 파일 | 포함 시나리오 | 테스트 수 | 결과 |
 | :--- | :--- | :--- | :---: | :---: |
@@ -73,4 +81,5 @@
 | Phase 3 (취약 단어 덱·가상 스크롤) | `tests/phase3-weak-deck-virtual.test.ts` | `TS-15` | 4 | **4/4 PASS** |
 | Phase 4 (단어 수첩 스프링 물리·광원) | `tests/phase4-notebook-flashcard.test.ts` | `TS-16` | 6 | **6/6 PASS** |
 | Phase 5 (읽기 영어 발음 정제·청킹·경계) | `tests/phase5-english-pronunciation.test.ts` | `TS-17` | 5 | **5/5 PASS** |
-| **합계** | **7개 파일** | **`TS-01` ~ `TS-17`** | **56** | **56/56 PASS** |
+| Phase 6 (루미의 학습 방 조명·배치·환경음·간식 보상) | `tests/phase6-lumi-study-room.test.ts` | `TS-18` | 6 | **6/6 PASS** |
+| **합계** | **8개 파일** | **`TS-01` ~ `TS-18`** | **62** | **62/62 PASS** |

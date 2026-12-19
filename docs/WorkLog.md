@@ -1,8 +1,38 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
 **최종 작업 일시:** 2026-12-18  
-**현재 버전:** WordLoop v4.25.1 (`42501`)  
+**현재 버전:** WordLoop v4.26.2 (`42602`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.26.2 — 밤하늘 풀벌레 환경음 추가 · 모닥불 개선 · 상시 0~100% 볼륨 조절
+- **사운드스케이프 확장 및 정교화 (`src/utils/roomAtmosphereUtils.ts`, `src/services/roomAmbienceService.ts`)**:
+  - `'crickets'`(`풀벌레`) 프리셋과 `normalizeAmbienceVolume()` / `ambienceVolumeToGain()` 순수 유틸리티 추가, `'fireplace'` 라벨 `모닥불` 명확화 완료.
+  - Web Audio 기반 밤공기 + 이중 음색 3~4음절 풀벌레 울음 스케줄러 및 모닥불 장작 크래클 버스트 구현, 타이머·보조 노드 완전 정리 및 `localStorage` 볼륨 저장 적용 완료.
+- **환경음 UI 개선 & 검증 (`src/components/PetSanctuaryModal.tsx`, `tests/phase6-lumi-study-room.test.ts`)**:
+  - 2×2 환경음 그리드(`빗소리 · 모닥불 · 풀벌레 · 산들바람`) + 전용 `무음` 버튼 + 상시 `0~100%` 볼륨 슬라이더·`-`/`+` 미세 조절 버튼 구현 및 `TS-18` 단위테스트·전 문서 `v4.26.2 (42602)` 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.26.1 — 루미의 학습 방 간식 인터랙션 애니메이션 & 포만감 보상 연출 강화
+- **순수 보상 계산기 & 컴포지터 전용 키프레임 (`src/utils/roomAtmosphereUtils.ts`, `src/index.css`)**:
+  - `buildFeedRewardSummary()`로 실제 회복 델타 클램핑, `hitFull` 전이, `normal`/`deluxe` 강도 분류를 순수 함수로 분리하고 결정론적 `FEED_BURST_PARTICLES`를 정의 완료.
+  - `petTreatToss`, `petFeedMunch`, `petFeedParticle`, `petFeedRing`, `petRewardFloat`, `petMeterGainShimmer`, `petDeltaPop`, `petCarePop` 키프레임 및 `prefers-reduced-motion` 가드 추가 완료.
+- **방 디오라마 & 상태 스트립 보상 연동 (`src/components/PetCompanionVisual.tsx`, `src/components/PetSanctuaryModal.tsx`)**:
+  - 호흡 애니메이션과 충돌 없는 바깥쪽 `munch` 래퍼, 확장 링, 포물선 간식 비행, 파티클 버스트, 실제 수치 팝업, 포만감 바 증가 슬라이스 쉬머, 인라인 `+N` 델타, 버튼 탄성 팝, 100% 황금 별 콘페티, 영양식 `happy` 2단 차임 및 `handleFinishFoodQuiz` 연동 완료.
+- **Phase 6 단위테스트(`TS-18`) 6건으로 확장 & 전 문서 `v4.26.1 (42601)` 동기화 완료**.
+
+---
+
+## 📌 Milestone: v4.26.0 — 루미의 학습 방 전면 개선 (투명 컷아웃 디오라마 · 시간대별 조명 · 오프라인 환경음 · 핫스팟)
+- **방 디오라마 & 투명 컷아웃 (`src/components/PetCompanionVisual.tsx`, `src/assets/images/pet_stage*_cutout.png`, `src/utils/roomAtmosphereUtils.ts`, `src/index.css`)**:
+  - 2~5단계 루미 투명 PNG 컷아웃(최대 512px) 분리 및 방별 러그 접지 좌표·그림자·오라·미세 호흡 애니메이션 적용 완료.
+  - 5단계 현지 시간대 조명, 4개 방 고유 공기 입자·빛줄기·별빛·램프 광원, 책상/창밖/간식 핫스팟, 해금 방 좌우 순환 버튼 구현 완료.
+- **오프라인 Web Audio 환경음 & 풀와이드 모달 정리 (`src/services/roomAmbienceService.ts`, `src/components/PetSanctuaryModal.tsx`)**:
+  - `빗소리`·`밤공기`·`산들바람` 환경음 합성 및 볼륨 제어(모달 종료 시 자동 정지) 구현 완료.
+  - 방 하단 대사창 통합, 인라인 날씨 드로어, 빠른 돌봄 액션 바, 단일 상태 스트립(중복 포만감 게이지 제거) 개편 완료.
+- **Phase 6 단위테스트(`TS-18`) 추가 & 전 문서 `v4.26.0 (42600)` 동기화 완료**.
 
 ---
 
