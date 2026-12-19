@@ -1,6 +1,6 @@
 # WordLoop 모듈 및 네이티브 패키지 명세서 (DLL & Module Specs)
 
-**문서 버전:** v4.19.1  
+**문서 버전:** v4.22.1  
 **프로젝트:** WordLoop AI Multi-Platform Suite  
 **레포지토리:** https://github.com/ahbiyout-all/WordLoop  
 **순수 창작 DLL 상세 기술 문서:** [/docs/NATIVE_DLL_ARCHITECTURE.md](./NATIVE_DLL_ARCHITECTURE.md)
@@ -79,7 +79,10 @@ WordLoop는 크로스 플랫폼 호환성과 독립적인 실행을 보장하기
   - `Voice Activity Detection (Smart VAD)`: 단어/문장 길이에 따른 묵음 감지 및 녹음 자동 정지
   - `PCM Waveform Superimposition`: 원어민 오디오와 사용자 녹음 오디오 파형 정규화 및 1:1 오버레이 (`audioEngine.ts`는 `speechService.speakOnce` 완료 콜백 기반 순차 비교 재생 지원)
   - `Syllable Alignment & Speech Baton`: 영어 음절/휴지 프로소디 및 음성 URI별 EMA 자동 속도 캘리브레이션, `performance.now()` 무드리프트 지시봉 추적
+  - `Visual Pronunciation Feedback & 90+ Combo Pipeline`: 3단계 시각 피드백(80↑/50~79/50↓), 3스텝 가이드 아이콘, 그리고 90점↑ 연속 발음 시 학생 EXP(`studentGamificationService.ts`)·펫 코인/경험치/간식(`petCompanionService.ts`)·3계층 영속성(`persistentStorageEngine.ts`) 실시간 연동 및 녹음/ObjectURL 자원 회수
+  - `Studio Neural TTS & Voice Ranking (neuralVoices.ts · speechService.ts · /api/tts/neural)`: 영어 여성 5·남성 5 총 10종 + 한국어 남/여 2종 성별 연동, 단일비행·`24MB` 바이트 예산 LRU 캐시, 선점 `onCancel` 해제, `onvoiceschanged` 리스너 통지 및 단어 경계 정규식 기반 OS 성별 추론·Natural/Online 우선 랭킹
   - `Retro Arcade Web Audio Synth (sfxEngine.ts)`: 싱글톤 `AudioContext` 기반 100% 오프라인 28종 레트로 효과음 합성 및 5개 영역 개별 제어
+  - `Shared Pure Utilities & Regression Suite (serverHelpers.ts · vocabSearchUtils.ts · tests/*.test.ts)`: 공용 보안/TTS/키/날씨/JSON 헬퍼 15종, 혼합 언어 검색 유틸 및 `node:test` 기반 14개 스위트(41건) 자동 검증
 
 ### 2.4 🎯 취약 어휘 타겟 복습 퀴즈 엔진 (`QuizMode.tsx`)
 - **마스터 등급:**

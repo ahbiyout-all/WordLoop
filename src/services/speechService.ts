@@ -9,6 +9,23 @@ import {
   findWordIndexAtChar,
   tokenizeTextForBaton,
 } from '../utils/speechBatonUtils';
+import {
+  DEFAULT_ENGLISH_NEURAL_VOICE_URI,
+  ENGLISH_NEURAL_VOICES,
+  KOREAN_NEURAL_VOICES,
+  NeuralVoiceOption,
+  VoiceGender,
+  findNeuralVoiceOption,
+  inferOsVoiceGender,
+  isNeuralVoiceURI,
+  scoreOsEnglishVoiceNaturalness,
+} from '../constants/neuralVoices';
+
+export interface RankedOsVoice {
+  voice: SpeechSynthesisVoice;
+  gender: VoiceGender | 'unknown';
+  score: number;
+}
 
 export interface VoiceTempoCalibrationEntry {
   tempoFactor: number;
@@ -39,12 +56,13 @@ export type SpeechStateListener = (state: {
 const AUDIO_SETTINGS_STORAGE_KEY = 'wordloop_audio_settings';
 const LEGACY_BATON_PACE_KEY = 'wordloop_roleplay_baton_pace';
 const VOICE_CALIBRATION_STORAGE_KEY = 'wordloop_baton_voice_calibration_v1';
+const NEURAL_VOICE_MIGRATED_KEY = 'wordloop_neural_voice_migrated_v1';
 
 const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   speed: 0.9,       // Default comfortable speed for learners (0.9x)
   batonPace: 1.0,   // Fine-tuning multiplier for reading baton movement speed (0.7x - 1.3x)
   pitch: 1.0,
-  voiceURI: null,
+  voiceURI: DEFAULT_ENGLISH_NEURAL_VOICE_URI,
   repeatDelay: 1.5, // 1.5s delay between repetitions
   loopMode: true,   // Continuous repeat enabled
   maxRepeatCount: 0, // Default 0 = Infinite repetition (무한 반복)
@@ -243,11 +261,17 @@ class SpeechService {
 
   private onItemRepeatCallback: ((itemId: string, text: string, count: number) => void) | null = null;
   private fallbackAudio: HTMLAudioElement | null = null;
+  private activeNeuralAudio: HTMLAudioElement | null = null;
+  private activeNeuralBaseRate: number = 1.0;
+  private neuralFetchAbort: AbortController | null = null;
+  private neuralBlobUrlCache: Map<string, string> = new Map();
+  private static readonly NEURAL_CACHE_MAX = 45;
   private activeWordTrackerCleanup: (() => void) | null = null;
   private activeTrackerPaceResync: ((nextPace: number) => void) | null = null;
   private activeRateChangedDuringUtterance: boolean = false;
   private voiceCalibrations: Record<string, VoiceTempoCalibrationEntry> = {};
   private speakCallbacksSeq: number = 0;
+  private activeSpeakCancelCallback: (() => void) | null = null;
   private activeBaton: SpeechBatonState = {
     ...IDLE_BATON_STATE,
     rate: this.settings.speed,
@@ -264,17 +288,60 @@ class SpeechService {
     onStart?: () => void;
     onEnd?: () => void;
     onError?: () => void;
+    onCancel?: () => void;
     onWordBoundary?: (charIndex: number, charLength?: number) => void;
   } | null = null;
 
   constructor() {
     this.loadVoiceCalibrations();
+    this.migrateRoboticDefaultVoice();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      this.loadVoices();
+      this.loadVoices(false);
       if (window.speechSynthesis.onvoiceschanged !== undefined) {
-        window.speechSynthesis.onvoiceschanged = () => this.loadVoices();
+        window.speechSynthesis.onvoiceschanged = () => this.loadVoices(true);
       }
     }
+  }
+
+  private flushCancelledSpeakCallback() {
+    const cancelCb = this.activeSpeakCancelCallback;
+    this.activeSpeakCancelCallback = null;
+    if (cancelCb) {
+      try {
+        cancelCb();
+      } catch {}
+    }
+  }
+
+  private migrateRoboticDefaultVoice() {
+    if (typeof window === 'undefined') return;
+    try {
+      const migrated = localStorage.getItem(NEURAL_VOICE_MIGRATED_KEY);
+      if (migrated) {
+        if (!this.settings.voiceURI) {
+          this.settings.voiceURI = DEFAULT_ENGLISH_NEURAL_VOICE_URI;
+          saveStoredAudioSettings(this.settings);
+        }
+        return;
+      }
+      const curUri = (this.settings.voiceURI || '').toLowerCase();
+      const isAlreadyNeural = isNeuralVoiceURI(this.settings.voiceURI);
+      const looksRoboticOrDefault =
+        !curUri ||
+        curUri.includes('david') ||
+        curUri.includes('zira') ||
+        curUri.includes('mark') ||
+        curUri.includes('espeak') ||
+        curUri.includes('festival') ||
+        curUri.includes('pico') ||
+        curUri.includes('android') ||
+        !curUri.includes('natural');
+      if (!isAlreadyNeural && looksRoboticOrDefault) {
+        this.settings.voiceURI = DEFAULT_ENGLISH_NEURAL_VOICE_URI;
+        saveStoredAudioSettings(this.settings);
+      }
+      localStorage.setItem(NEURAL_VOICE_MIGRATED_KEY, '1');
+    } catch {}
   }
 
   private loadVoiceCalibrations() {
@@ -321,8 +388,8 @@ class SpeechService {
     tempoFactor: number;
     samples: number;
   } {
-    const resolved = this.resolveVoice(lang);
-    const voiceKey = resolved?.voiceURI || 'default';
+    const neuralOpt = findNeuralVoiceOption(this.settings.voiceURI);
+    const voiceKey = neuralOpt?.voiceURI || this.resolveVoice(lang)?.voiceURI || 'default';
     const entry = this.voiceCalibrations[voiceKey];
     return {
       voiceKey,
@@ -377,20 +444,24 @@ class SpeechService {
     this.onItemRepeatCallback = cb;
   }
 
-  public loadVoices(): SpeechSynthesisVoice[] {
+  public loadVoices(emitNotify: boolean = false): SpeechSynthesisVoice[] {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
     const voices = window.speechSynthesis.getVoices();
-    // Filter English voices predominantly
-    this.availableVoices = voices.filter(v => v.lang.toLowerCase().replace('_', '-').startsWith('en'));
-    if (this.availableVoices.length === 0) {
-      this.availableVoices = voices;
+    const enVoices = voices.filter(v => v.lang.toLowerCase().replace('_', '-').startsWith('en'));
+    const baseList = enVoices.length > 0 ? enVoices : voices;
+    // Rank OS voices so Natural / Neural / Online / Enhanced / Google voices appear first
+    this.availableVoices = [...baseList].sort(
+      (a, b) => scoreOsEnglishVoiceNaturalness(b) - scoreOsEnglishVoiceNaturalness(a)
+    );
+
+    // Ensure a valid default voiceURI (preferring Studio Neural voice)
+    if (!this.settings.voiceURI) {
+      this.settings.voiceURI = DEFAULT_ENGLISH_NEURAL_VOICE_URI;
+      saveStoredAudioSettings(this.settings);
     }
 
-    // Set default voice if none set
-    if (!this.settings.voiceURI && this.availableVoices.length > 0) {
-      const preferred = this.availableVoices.find(v => v.lang.includes('US') || v.lang.includes('GB') || v.name.includes('Samsung')) || this.availableVoices[0];
-      this.settings.voiceURI = preferred.voiceURI;
-      saveStoredAudioSettings(this.settings);
+    if (emitNotify) {
+      this.notify();
     }
 
     return this.availableVoices;
@@ -398,28 +469,54 @@ class SpeechService {
 
   public getVoices(): SpeechSynthesisVoice[] {
     if (this.availableVoices.length === 0) {
-      this.loadVoices();
+      this.loadVoices(false);
     }
     return this.availableVoices;
   }
 
+  public getNeuralVoices(): readonly NeuralVoiceOption[] {
+    return ENGLISH_NEURAL_VOICES;
+  }
+
+  public getRankedOsVoices(): RankedOsVoice[] {
+    const osVoices = this.getVoices();
+    return osVoices.map((voice) => ({
+      voice,
+      gender: inferOsVoiceGender(voice.name),
+      score: scoreOsEnglishVoiceNaturalness(voice),
+    }));
+  }
+
+  private getActiveKoreanNeuralShortName(voiceURIOverride?: string): string {
+    const targetURI = voiceURIOverride ?? this.settings.voiceURI;
+    const neuralOpt = findNeuralVoiceOption(targetURI);
+    if (neuralOpt) {
+      return neuralOpt.gender === 'male' ? KOREAN_NEURAL_VOICES.male : KOREAN_NEURAL_VOICES.female;
+    }
+    const osVoice = this.availableVoices.find((v) => v.voiceURI === targetURI);
+    if (osVoice && inferOsVoiceGender(osVoice.name) === 'male') {
+      return KOREAN_NEURAL_VOICES.male;
+    }
+    return KOREAN_NEURAL_VOICES.female;
+  }
+
   /**
-   * Resilient voice resolution: matches user's preferred voiceURI, but safely
-   * verifies language compatibility and falls back to top-ranked native voices
-   * for Korean or English on mobile devices (e.g. Google 한국어, Samsung Korean, Sun-Hi).
+   * Resilient voice resolution: matches user's preferred voiceURI, handles `neural:*`
+   * selections by matching gender/accent on OS fallback, and ranks high-fidelity OS voices first.
    */
-  public resolveVoice(lang: string): SpeechSynthesisVoice | null {
+  public resolveVoice(lang: string, voiceURIOverride?: string): SpeechSynthesisVoice | null {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
     const voices = window.speechSynthesis.getVoices();
     if (voices.length === 0) return null;
 
     const normalizedLang = lang.toLowerCase().replace('_', '-');
     const targetPrefix = normalizedLang.split('-')[0]; // 'en' or 'ko'
+    const activeURI = voiceURIOverride ?? this.settings.voiceURI;
+    const neuralOpt = findNeuralVoiceOption(activeURI);
 
-    // 1. If user previously chose a voiceURI, ONLY return it if its language matches targetPrefix!
-    // This prevents English voices from being erroneously assigned to Korean TTS.
-    if (this.settings.voiceURI) {
-      const matched = voices.find(v => v.voiceURI === this.settings.voiceURI);
+    // 1. If user chose a concrete OS voiceURI, return it only if its language matches targetPrefix
+    if (activeURI && !neuralOpt) {
+      const matched = voices.find(v => v.voiceURI === activeURI);
       if (matched) {
         const matchedPrefix = matched.lang.toLowerCase().replace('_', '-').split('-')[0];
         if (matchedPrefix === targetPrefix) {
@@ -428,35 +525,40 @@ class SpeechService {
       }
     }
 
-    // 2. Language-specific matching with prioritized voice ranking
+    // 2. Language-specific matching with naturalness + gender-aware voice ranking
     if (targetPrefix === 'en') {
       const enVoices = voices.filter(v => v.lang.toLowerCase().replace('_', '-').startsWith('en'));
       if (enVoices.length > 0) {
-        const preferred = enVoices.find(v => 
-          v.name.includes('Samsung') ||
-          v.name.includes('Google') ||
-          v.name.includes('Natural') ||
-          v.name.includes('Microsoft') ||
-          v.lang.toLowerCase().includes('us') ||
-          v.lang.toLowerCase().includes('gb')
-        );
-        return preferred || enVoices[0];
+        const sorted = [...enVoices].sort((a, b) => {
+          let scoreA = scoreOsEnglishVoiceNaturalness(a);
+          let scoreB = scoreOsEnglishVoiceNaturalness(b);
+          if (neuralOpt) {
+            if (inferOsVoiceGender(a.name) === neuralOpt.gender) scoreA += 25;
+            if (inferOsVoiceGender(b.name) === neuralOpt.gender) scoreB += 25;
+            if (a.lang.toLowerCase().replace('_', '-') === neuralOpt.lang.toLowerCase()) scoreA += 10;
+            if (b.lang.toLowerCase().replace('_', '-') === neuralOpt.lang.toLowerCase()) scoreB += 10;
+          }
+          return scoreB - scoreA;
+        });
+        return sorted[0] || enVoices[0];
       }
     } else if (targetPrefix === 'ko') {
       const koVoices = voices.filter(v => v.lang.toLowerCase().replace('_', '-').startsWith('ko'));
       if (koVoices.length > 0) {
-        // Ranking order: Natural/Online high-fidelity voices > Google 한국어 > Samsung Korean > Microsoft Sun-Hi/Yuna/Heami/Sora
-        const preferred = koVoices.find(v => 
-          v.name.includes('Natural') ||
-          v.name.includes('Online') ||
-          v.name.includes('Google') ||
-          v.name.includes('Samsung') ||
-          v.name.includes('Sun-Hi') ||
-          v.name.includes('Yuna') ||
-          v.name.includes('Heami') ||
-          v.name.includes('Sora')
-        );
-        return preferred || koVoices[0];
+        const scoreKo = (v: SpeechSynthesisVoice) => {
+          const n = v.name.toLowerCase();
+          let s = 0;
+          if (n.includes('natural') || n.includes('neural')) s += 60;
+          if (n.includes('online')) s += 35;
+          if (n.includes('google')) s += 28;
+          if (n.includes('samsung')) s += 24;
+          if (n.includes('sun-hi') || n.includes('injoon') || n.includes('yuna') || n.includes('heami') || n.includes('sora')) s += 16;
+          if (neuralOpt?.gender === 'male' && (n.includes('injoon') || n.includes('hyunsu') || n.includes('male'))) s += 20;
+          if (neuralOpt?.gender === 'female' && (n.includes('sun-hi') || n.includes('yuna') || n.includes('female'))) s += 20;
+          return s;
+        };
+        const sortedKo = [...koVoices].sort((a, b) => scoreKo(b) - scoreKo(a));
+        return sortedKo[0] || koVoices[0];
       }
     }
 
@@ -558,6 +660,12 @@ class SpeechService {
     if (this.fallbackAudio) {
       try {
         this.fallbackAudio.playbackRate = Math.min(2.0, Math.max(0.5, clampedSpeed));
+      } catch {}
+    }
+    if (this.activeNeuralAudio) {
+      try {
+        const rel = clampedSpeed / Math.max(0.5, this.activeNeuralBaseRate || 1.0);
+        this.activeNeuralAudio.playbackRate = Math.min(1.8, Math.max(0.6, rel));
       } catch {}
     }
     this.updateSettings({ speed: clampedSpeed });
@@ -711,6 +819,220 @@ class SpeechService {
   }
 
   /**
+   * Studio Neural TTS player via server-proxied Microsoft Edge Neural voices (/api/tts/neural).
+   * Features bounded LRU Blob ObjectURL caching, request abortion on stop/skip,
+   * 40ms acoustic progress polling for Reading Baton sync, and seamless fallback on error/offline.
+   */
+  private async playNeuralAudio(
+    text: string,
+    voiceShortName: string,
+    rate: number,
+    pitch: number,
+    seq: number,
+    options: {
+      onStart?: () => void;
+      onTimeProgress?: (ratio: number, currentTime: number, duration: number) => void;
+      onComplete: () => void;
+      onFallback: () => void;
+    }
+  ): Promise<void> {
+    let settled = false;
+    const finishComplete = () => {
+      if (settled) return;
+      settled = true;
+      options.onComplete();
+    };
+    const triggerFallback = () => {
+      if (settled) return;
+      settled = true;
+      if (seq === this.speakCallbacksSeq) {
+        options.onFallback();
+      }
+    };
+
+    const cleanText = text.replace(/[\r\n]+/g, ' ').trim().slice(0, 380);
+    if (!cleanText) {
+      finishComplete();
+      return;
+    }
+
+    const normRate = Math.round(Math.max(0.5, Math.min(2.0, rate || 0.9)) * 20) / 20;
+    const normPitch = Math.round(Math.max(0.7, Math.min(1.4, pitch || 1.0)) * 20) / 20;
+    const cacheKey = `${voiceShortName}|${normRate}|${normPitch}|${cleanText}`;
+
+    try {
+      if (this.neuralFetchAbort) {
+        try {
+          this.neuralFetchAbort.abort();
+        } catch {}
+        this.neuralFetchAbort = null;
+      }
+
+      let objectUrl = this.neuralBlobUrlCache.get(cacheKey);
+      if (objectUrl) {
+        // Refresh LRU order
+        this.neuralBlobUrlCache.delete(cacheKey);
+        this.neuralBlobUrlCache.set(cacheKey, objectUrl);
+      } else {
+        const controller = new AbortController();
+        this.neuralFetchAbort = controller;
+        const fetchTimeout = setTimeout(() => {
+          try {
+            controller.abort();
+          } catch {}
+        }, 5500);
+
+        try {
+          const params = new URLSearchParams({
+            text: cleanText,
+            voice: voiceShortName,
+            rate: String(normRate),
+            pitch: String(normPitch),
+          });
+          const res = await fetch(`/api/tts/neural?${params.toString()}`, {
+            signal: controller.signal,
+          });
+          clearTimeout(fetchTimeout);
+          if (this.neuralFetchAbort === controller) {
+            this.neuralFetchAbort = null;
+          }
+          const contentType = res.headers.get('content-type') || '';
+          if (!res.ok || !contentType.includes('audio/')) {
+            triggerFallback();
+            return;
+          }
+          const blob = await res.blob();
+          if (!blob || blob.size === 0) {
+            triggerFallback();
+            return;
+          }
+          if (seq !== this.speakCallbacksSeq) {
+            return;
+          }
+          objectUrl = URL.createObjectURL(blob);
+          if (this.neuralBlobUrlCache.size >= SpeechService.NEURAL_CACHE_MAX) {
+            const oldestKey = this.neuralBlobUrlCache.keys().next().value;
+            if (oldestKey) {
+              const oldUrl = this.neuralBlobUrlCache.get(oldestKey);
+              this.neuralBlobUrlCache.delete(oldestKey);
+              if (oldUrl) {
+                try {
+                  URL.revokeObjectURL(oldUrl);
+                } catch {}
+              }
+            }
+          }
+          this.neuralBlobUrlCache.set(cacheKey, objectUrl);
+        } catch {
+          clearTimeout(fetchTimeout);
+          if (this.neuralFetchAbort === controller) {
+            this.neuralFetchAbort = null;
+          }
+          if (seq === this.speakCallbacksSeq) {
+            triggerFallback();
+          }
+          return;
+        }
+      }
+
+      if (seq !== this.speakCallbacksSeq || !objectUrl) {
+        return;
+      }
+
+      if (this.activeNeuralAudio) {
+        try {
+          this.activeNeuralAudio.pause();
+          this.activeNeuralAudio.currentTime = 0;
+        } catch {}
+        this.activeNeuralAudio = null;
+      }
+
+      const audio = new Audio(objectUrl);
+      audio.preload = 'auto';
+      audio.volume = 1.0;
+      audio.playbackRate = 1.0;
+      this.activeNeuralBaseRate = normRate;
+      this.activeNeuralAudio = audio;
+
+      let audioFinished = false;
+      let startFired = false;
+      let progressTimer: ReturnType<typeof setInterval> | null = null;
+
+      const emitProgress = () => {
+        if (audioFinished || seq !== this.speakCallbacksSeq || !options.onTimeProgress) return;
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          const ratio = Math.min(1, Math.max(0, audio.currentTime / audio.duration));
+          options.onTimeProgress(ratio, audio.currentTime, audio.duration);
+        }
+      };
+
+      const cleanupAudio = () => {
+        audioFinished = true;
+        if (progressTimer) {
+          clearInterval(progressTimer);
+          progressTimer = null;
+        }
+        audio.ontimeupdate = null;
+        audio.onplaying = null;
+        audio.onended = null;
+        audio.onerror = null;
+        if (this.activeNeuralAudio === audio) {
+          this.activeNeuralAudio = null;
+        }
+      };
+
+      audio.onplaying = () => {
+        if (audioFinished || seq !== this.speakCallbacksSeq) return;
+        if (!startFired) {
+          startFired = true;
+          options.onStart?.();
+        }
+      };
+
+      if (options.onTimeProgress) {
+        audio.ontimeupdate = emitProgress;
+        progressTimer = setInterval(() => {
+          if (!audioFinished && !audio.paused && !audio.ended) {
+            emitProgress();
+          }
+        }, 40);
+      }
+
+      audio.onended = () => {
+        if (audioFinished) return;
+        cleanupAudio();
+        if (seq === this.speakCallbacksSeq) {
+          finishComplete();
+        }
+      };
+
+      audio.onerror = () => {
+        if (audioFinished) return;
+        cleanupAudio();
+        if (seq === this.speakCallbacksSeq) {
+          triggerFallback();
+        }
+      };
+
+      const playPromise = audio.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(() => {
+          if (!audioFinished) {
+            cleanupAudio();
+            if (seq === this.speakCallbacksSeq) {
+              triggerFallback();
+            }
+          }
+        });
+      }
+    } catch {
+      if (seq === this.speakCallbacksSeq) {
+        triggerFallback();
+      }
+    }
+  }
+
+  /**
    * Primary action when user taps a word or sentence card.
    */
   public playItem(itemId: string, text: string, koreanText?: string, maxRepeatCount?: number) {
@@ -776,6 +1098,7 @@ class SpeechService {
 
     // Cancel any stale loop trackers before starting this English pass
     this.speakCallbacksSeq += 1;
+    this.flushCancelledSpeakCallback();
     const mySeq = this.speakCallbacksSeq;
     if (this.activeWordTrackerCleanup) {
       try {
@@ -795,7 +1118,8 @@ class SpeechService {
       typeof window !== 'undefined' && 'speechSynthesis' in window
         ? this.resolveVoice('en-US')
         : null;
-    let activeVoiceKey = resolvedVoice?.voiceURI || 'default';
+    const neuralOpt = findNeuralVoiceOption(this.settings.voiceURI);
+    let activeVoiceKey = neuralOpt?.voiceURI || resolvedVoice?.voiceURI || 'default';
 
     let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     let boundaryStallTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1004,13 +1328,26 @@ class SpeechService {
       );
     };
 
-    // Check if SpeechSynthesis is supported by current browser/webview
-    const hasSpeechSynthesis = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis;
+    const runOsLoopSpeech = () => {
+      if (mySeq !== this.speakCallbacksSeq || !this.isPlaying || trackerStopped) return;
+      activeVoiceKey = resolvedVoice?.voiceURI || 'default';
+      const hasSpeechSynthesis =
+        typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis;
 
-    if (!hasSpeechSynthesis) {
-      runFallbackLoopAudio();
-      return;
-    }
+      if (!hasSpeechSynthesis) {
+        runFallbackLoopAudio();
+        return;
+      }
+
+      if (window.speechSynthesis.speaking) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {}
+        setTimeout(executeSpeak, 35);
+      } else {
+        executeSpeak();
+      }
+    };
 
     const executeSpeak = () => {
       if (!this.isPlaying || !this.activeText || mySeq !== this.speakCallbacksSeq || trackerStopped) return;
@@ -1123,16 +1460,62 @@ class SpeechService {
       }
     };
 
-    // Prevent Android cancel-vs-speak race condition:
-    // If already speaking, cancel first then wait a 35ms micro-tick before calling speak()
-    if (window.speechSynthesis.speaking) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {}
-      setTimeout(executeSpeak, 35);
-    } else {
-      executeSpeak();
+    // If a studio Neural voice is active and utterance fits neural length limit, prefer Neural TTS first
+    if (neuralOpt && spokenText.length <= 360) {
+      this.playNeuralAudio(
+        spokenText,
+        neuralOpt.shortName,
+        activeRate,
+        this.settings.pitch || 1.0,
+        mySeq,
+        {
+          onStart: () => {
+            if (trackerStopped || mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+            speechStartedAtMs = performance.now();
+            if (timingTokens.length > 0) {
+              scheduleDeadlineFromIndex(0, speechStartedAtMs + 45, true);
+            }
+          },
+          onTimeProgress: (ratio) => {
+            if (trackerStopped || mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+            if (timingTokens.length === 0) return;
+            if (ratio > 0.01 && !audioProgressSeen) {
+              audioProgressSeen = true;
+              if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+              }
+            }
+            const matchedTok = findTokenAtAcousticRatio(timingTokens, ratio);
+            if (matchedTok) {
+              emitCharBoundary(matchedTok.start);
+            }
+          },
+          onComplete: () => {
+            if (mySeq !== this.speakCallbacksSeq) return;
+            if (speechStartedAtMs > 0) {
+              this.recordVoiceCalibration(
+                activeVoiceKey,
+                timingTokens,
+                this.settings.speed || activeRate,
+                performance.now() - speechStartedAtMs
+              );
+            }
+            cleanupTracker();
+            this.clearBatonState(true);
+            this.handleAfterEnglishSpoken();
+          },
+          onFallback: () => {
+            nativeBoundarySeen = false;
+            audioProgressSeen = false;
+            runOsLoopSpeech();
+          },
+        }
+      );
+      return;
     }
+
+    runOsLoopSpeech();
   }
 
   private handleAfterEnglishSpoken() {
@@ -1163,73 +1546,103 @@ class SpeechService {
       return;
     }
 
-    const hasSpeechSynthesis = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis;
+    const mySeq = this.speakCallbacksSeq;
+    const runKoreanOsSpeech = () => {
+      if (mySeq !== this.speakCallbacksSeq || !this.isPlaying) return;
+      const hasSpeechSynthesis =
+        typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis;
 
-    if (!hasSpeechSynthesis) {
-      this.playFallbackAudio(cleanText, 'ko', onComplete);
+      if (!hasSpeechSynthesis) {
+        this.playFallbackAudio(cleanText, 'ko', onComplete);
+        return;
+      }
+
+      try {
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      } catch {}
+
+      const korUtterance = new SpeechSynthesisUtterance(cleanText);
+      korUtterance.rate = this.settings.speed;
+      korUtterance.pitch = this.settings.pitch;
+      korUtterance.lang = 'ko-KR';
+
+      const korVoice = this.resolveVoice('ko-KR');
+      if (korVoice) {
+        korUtterance.voice = korVoice;
+      }
+
+      let hasStarted = false;
+      let korWatchdog: NodeJS.Timeout | null = setTimeout(() => {
+        if (!hasStarted && this.isPlaying && mySeq === this.speakCallbacksSeq) {
+          console.warn('Samsung Galaxy TTS silent stall detected on Korean utterance. Switching to fallback audio stream...');
+          try { window.speechSynthesis.cancel(); } catch {}
+          this.playFallbackAudio(cleanText, 'ko', onComplete);
+        }
+      }, 850);
+
+      korUtterance.onstart = () => {
+        hasStarted = true;
+        if (korWatchdog) {
+          clearTimeout(korWatchdog);
+          korWatchdog = null;
+        }
+      };
+
+      korUtterance.onend = () => {
+        if (korWatchdog) {
+          clearTimeout(korWatchdog);
+          korWatchdog = null;
+        }
+        if (mySeq === this.speakCallbacksSeq) {
+          onComplete();
+        }
+      };
+
+      korUtterance.onerror = (e) => {
+        if (korWatchdog) {
+          clearTimeout(korWatchdog);
+          korWatchdog = null;
+        }
+        console.warn('Korean SpeechSynthesis error, falling back to audio:', e);
+        if (mySeq !== this.speakCallbacksSeq) return;
+        if (e.error !== 'interrupted' && e.error !== 'canceled') {
+          this.playFallbackAudio(cleanText, 'ko', onComplete);
+        } else {
+          onComplete();
+        }
+      };
+
+      try {
+        window.speechSynthesis.speak(korUtterance);
+      } catch {
+        if (korWatchdog) clearTimeout(korWatchdog);
+        this.playFallbackAudio(cleanText, 'ko', onComplete);
+      }
+    };
+
+    if (isNeuralVoiceURI(this.settings.voiceURI) && cleanText.length <= 360) {
+      const korShortName = this.getActiveKoreanNeuralShortName();
+      this.playNeuralAudio(
+        cleanText,
+        korShortName,
+        this.settings.speed || 0.9,
+        this.settings.pitch || 1.0,
+        mySeq,
+        {
+          onComplete: () => {
+            if (mySeq === this.speakCallbacksSeq) {
+              onComplete();
+            }
+          },
+          onFallback: runKoreanOsSpeech,
+        }
+      );
       return;
     }
 
-    try {
-      if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
-      }
-    } catch {}
-
-    const korUtterance = new SpeechSynthesisUtterance(cleanText);
-    korUtterance.rate = this.settings.speed;
-    korUtterance.pitch = this.settings.pitch;
-    korUtterance.lang = 'ko-KR';
-
-    const korVoice = this.resolveVoice('ko-KR');
-    if (korVoice) {
-      korUtterance.voice = korVoice;
-    }
-
-    let hasStarted = false;
-    let korWatchdog: NodeJS.Timeout | null = setTimeout(() => {
-      if (!hasStarted && this.isPlaying) {
-        console.warn('Samsung Galaxy TTS silent stall detected on Korean utterance. Switching to fallback audio stream...');
-        try { window.speechSynthesis.cancel(); } catch {}
-        this.playFallbackAudio(cleanText, 'ko', onComplete);
-      }
-    }, 850);
-
-    korUtterance.onstart = () => {
-      hasStarted = true;
-      if (korWatchdog) {
-        clearTimeout(korWatchdog);
-        korWatchdog = null;
-      }
-    };
-
-    korUtterance.onend = () => {
-      if (korWatchdog) {
-        clearTimeout(korWatchdog);
-        korWatchdog = null;
-      }
-      onComplete();
-    };
-
-    korUtterance.onerror = (e) => {
-      if (korWatchdog) {
-        clearTimeout(korWatchdog);
-        korWatchdog = null;
-      }
-      console.warn('Korean SpeechSynthesis error, falling back to audio:', e);
-      if (e.error !== 'interrupted' && e.error !== 'canceled') {
-        this.playFallbackAudio(cleanText, 'ko', onComplete);
-      } else {
-        onComplete();
-      }
-    };
-
-    try {
-      window.speechSynthesis.speak(korUtterance);
-    } catch {
-      if (korWatchdog) clearTimeout(korWatchdog);
-      this.playFallbackAudio(cleanText, 'ko', onComplete);
-    }
+    runKoreanOsSpeech();
   }
 
   private finishRepetitionCycle() {
@@ -1263,12 +1676,25 @@ class SpeechService {
   public pause() {
     this.isPlaying = false;
     this.speakCallbacksSeq += 1;
+    this.flushCancelledSpeakCallback();
     this.activeTrackerPaceResync = null;
     if (this.activeWordTrackerCleanup) {
       try {
         this.activeWordTrackerCleanup();
       } catch {}
       this.activeWordTrackerCleanup = null;
+    }
+    if (this.neuralFetchAbort) {
+      try {
+        this.neuralFetchAbort.abort();
+      } catch {}
+      this.neuralFetchAbort = null;
+    }
+    if (this.activeNeuralAudio) {
+      try {
+        this.activeNeuralAudio.pause();
+      } catch {}
+      this.activeNeuralAudio = null;
     }
     this.clearBatonState(true);
     this.clearLoopTimer();
@@ -1307,11 +1733,25 @@ class SpeechService {
     this.activeOnceRestartContext = null;
     this.activeTrackerPaceResync = null;
     this.speakCallbacksSeq += 1;
+    this.flushCancelledSpeakCallback();
     if (this.activeWordTrackerCleanup) {
       try {
         this.activeWordTrackerCleanup();
       } catch {}
       this.activeWordTrackerCleanup = null;
+    }
+    if (this.neuralFetchAbort) {
+      try {
+        this.neuralFetchAbort.abort();
+      } catch {}
+      this.neuralFetchAbort = null;
+    }
+    if (this.activeNeuralAudio) {
+      try {
+        this.activeNeuralAudio.pause();
+        this.activeNeuralAudio.currentTime = 0;
+      } catch {}
+      this.activeNeuralAudio = null;
     }
     this.clearBatonState(true);
     this.clearLoopTimer();
@@ -1367,6 +1807,7 @@ class SpeechService {
       onStart?: () => void;
       onEnd?: () => void;
       onError?: () => void;
+      onCancel?: () => void;
       onWordBoundary?: (charIndex: number, charLength?: number) => void;
     }
   ) {
@@ -1393,12 +1834,14 @@ class SpeechService {
             onStart: options?.onStart,
             onEnd: options?.onEnd,
             onError: options?.onError,
+            onCancel: options?.onCancel,
             onWordBoundary: options?.onWordBoundary,
           }
         : undefined,
       onStart: options?.onStart,
       onEnd: options?.onEnd,
       onError: options?.onError,
+      onCancel: options?.onCancel,
       onWordBoundary: options?.onWordBoundary,
     });
   }
@@ -1415,11 +1858,13 @@ class SpeechService {
       rate?: number;
       pitch?: number;
       lang?: string;
+      voiceURIOverride?: string;
       batonSpeedMultiplier?: number;
       startFromChar?: number;
       onStart?: () => void;
       onEnd?: () => void;
       onError?: () => void;
+      onCancel?: () => void;
       onWordBoundary?: (charIndex: number, charLength?: number) => void;
       _restartContext?: {
         sourceId: string | null;
@@ -1432,6 +1877,7 @@ class SpeechService {
         onStart?: () => void;
         onEnd?: () => void;
         onError?: () => void;
+        onCancel?: () => void;
         onWordBoundary?: (charIndex: number, charLength?: number) => void;
       };
     }
@@ -1465,6 +1911,14 @@ class SpeechService {
     this.stopInternal();
     this.activeRateChangedDuringUtterance = false;
     const mySeq = ++this.speakCallbacksSeq;
+    if (options?.onCancel) {
+      const cancelCb = options.onCancel;
+      this.activeSpeakCancelCallback = () => {
+        if (mySeq !== this.speakCallbacksSeq) {
+          cancelCb();
+        }
+      };
+    }
     const initialRate = options?.rate ?? this.settings.speed ?? 0.9;
     let liveBatonPace = options?.batonSpeedMultiplier ?? this.settings.batonPace ?? 1.0;
     const trackingSourceId = !isKorean ? (options?.sourceId ?? fullText) : null;
@@ -1477,11 +1931,15 @@ class SpeechService {
     const pointerTokens = !isKorean ? tokenizeTextForBaton(fullText) : [];
     const tokens = extractTimingTokens(processedText, safeOffset);
 
+    const activeVoiceURI = options?.voiceURIOverride ?? this.settings.voiceURI;
+    const neuralOpt = !isKorean ? findNeuralVoiceOption(activeVoiceURI) : null;
     const resolvedVoice =
       typeof window !== 'undefined' && 'speechSynthesis' in window
-        ? this.resolveVoice(lang)
+        ? this.resolveVoice(lang, activeVoiceURI ?? undefined)
         : null;
-    let activeVoiceKey = !isKorean ? (resolvedVoice?.voiceURI || 'default') : '';
+    let activeVoiceKey = !isKorean
+      ? (neuralOpt?.voiceURI || resolvedVoice?.voiceURI || 'default')
+      : '';
 
     const getTokenDurationMs = (tok: BatonTimingToken) => {
       const liveRate = options?.rate !== undefined ? options.rate : (this.settings.speed || initialRate);
@@ -1554,6 +2012,7 @@ class SpeechService {
         this.activeTrackerPaceResync = null;
       }
       if (mySeq === this.speakCallbacksSeq) {
+        this.activeSpeakCancelCallback = null;
         this.activeOnceRestartContext = null;
         if (this.activeBaton.isSpeaking) {
           this.clearBatonState(false);
@@ -1707,14 +2166,17 @@ class SpeechService {
       );
     };
 
-    const hasSpeechSynthesis = 'speechSynthesis' in window && window.speechSynthesis;
-    if (!hasSpeechSynthesis) {
-      options?.onStart?.();
-      runFallbackWithTracking();
-      return;
-    }
+    const runOsWithCallbacks = () => {
+      if (mySeq !== this.speakCallbacksSeq || trackerStopped) return;
+      if (!isKorean) activeVoiceKey = resolvedVoice?.voiceURI || 'default';
+      const hasSpeechSynthesis = 'speechSynthesis' in window && window.speechSynthesis;
+      if (!hasSpeechSynthesis) {
+        options?.onStart?.();
+        runFallbackWithTracking();
+        return;
+      }
 
-    setTimeout(() => {
+      setTimeout(() => {
       if (mySeq !== this.speakCallbacksSeq || trackerStopped) return;
       try {
         if (!window.speechSynthesis) {
@@ -1829,7 +2291,83 @@ class SpeechService {
         cleanupTracker();
         options?.onEnd?.();
       }
-    }, 30);
+      }, 30);
+    };
+
+    const neuralShortName = neuralOpt
+      ? neuralOpt.shortName
+      : isKorean && isNeuralVoiceURI(activeVoiceURI)
+      ? this.getActiveKoreanNeuralShortName(activeVoiceURI ?? undefined)
+      : null;
+
+    if (neuralShortName && processedText.length <= 360) {
+      this.playNeuralAudio(
+        processedText,
+        neuralShortName,
+        initialRate,
+        options?.pitch || this.settings.pitch || 1.0,
+        mySeq,
+        {
+          onStart: () => {
+            if (mySeq !== this.speakCallbacksSeq || trackerStopped) return;
+            speechStartedAtMs = performance.now();
+            options?.onStart?.();
+            if (shouldTrackWords && tokens.length > 0) {
+              scheduleDeadlineFromIndex(0, speechStartedAtMs + 45, true);
+            }
+          },
+          onTimeProgress: (ratio) => {
+            if (trackerStopped || mySeq !== this.speakCallbacksSeq || !shouldTrackWords) return;
+            if (tokens.length === 0) return;
+            if (ratio > 0.01 && !audioProgressSeen) {
+              audioProgressSeen = true;
+              if (fallbackTimer) {
+                clearTimeout(fallbackTimer);
+                fallbackTimer = null;
+              }
+            }
+            const matchedTok = findTokenAtAcousticRatio(tokens, ratio);
+            if (matchedTok) {
+              emitBoundary(matchedTok.start, matchedTok.end - matchedTok.start);
+            }
+          },
+          onComplete: () => {
+            if (mySeq !== this.speakCallbacksSeq) return;
+            if (!isKorean && speechStartedAtMs > 0) {
+              this.recordVoiceCalibration(
+                activeVoiceKey,
+                tokens,
+                initialRate,
+                performance.now() - speechStartedAtMs
+              );
+            }
+            cleanupTracker();
+            options?.onEnd?.();
+          },
+          onFallback: () => {
+            nativeBoundarySeen = false;
+            audioProgressSeen = false;
+            runOsWithCallbacks();
+          },
+        }
+      );
+      return;
+    }
+
+    runOsWithCallbacks();
+  }
+
+  public previewVoice(
+    voiceURI: string,
+    sampleText: string = 'Hello! This is how your English lessons sound with WordLoop.'
+  ) {
+    this.speakWithCallbacks(sampleText, {
+      sourceId: `voice-preview-${voiceURI}`,
+      voiceURIOverride: voiceURI,
+      rate: this.settings.speed ?? 0.9,
+      pitch: this.settings.pitch ?? 1.0,
+      batonSpeedMultiplier: this.settings.batonPace ?? 1.0,
+    });
   }
 
   /**

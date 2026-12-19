@@ -23,6 +23,9 @@ import {
 import {
   awardPronunciationComboExp,
   getPronunciationBonusExp,
+  PronunciationComboState,
+  loadPronunciationComboState,
+  savePronunciationComboState,
 } from '../services/studentGamificationService';
 import { confettiService } from '../services/confettiService';
 import {
@@ -76,55 +79,6 @@ export interface AudioSnippet {
   transcript: string;
   score?: number;
   audioUrl: string;
-}
-
-const PRONUNCIATION_COMBO_STORAGE_KEY = 'wordloop_pronunciation_combo_v1';
-
-interface PronunciationComboState {
-  currentCombo: number;
-  bestCombo: number;
-  totalStudentExpEarned: number;
-  totalPetExpEarned: number;
-  totalPetCoinsEarned: number;
-}
-
-function loadPronunciationComboState(): PronunciationComboState {
-  if (typeof window === 'undefined') {
-    return {
-      currentCombo: 0,
-      bestCombo: 0,
-      totalStudentExpEarned: 0,
-      totalPetExpEarned: 0,
-      totalPetCoinsEarned: 0,
-    };
-  }
-  try {
-    const raw = localStorage.getItem(PRONUNCIATION_COMBO_STORAGE_KEY);
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<PronunciationComboState>;
-      return {
-        currentCombo: Math.max(0, Math.floor(Number(p.currentCombo) || 0)),
-        bestCombo: Math.max(0, Math.floor(Number(p.bestCombo) || 0)),
-        totalStudentExpEarned: Math.max(0, Math.floor(Number(p.totalStudentExpEarned) || getPronunciationBonusExp())),
-        totalPetExpEarned: Math.max(0, Math.floor(Number(p.totalPetExpEarned) || 0)),
-        totalPetCoinsEarned: Math.max(0, Math.floor(Number(p.totalPetCoinsEarned) || 0)),
-      };
-    }
-  } catch {}
-  return {
-    currentCombo: 0,
-    bestCombo: 0,
-    totalStudentExpEarned: getPronunciationBonusExp(),
-    totalPetExpEarned: 0,
-    totalPetCoinsEarned: 0,
-  };
-}
-
-function savePronunciationComboState(state: PronunciationComboState): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(PRONUNCIATION_COMBO_STORAGE_KEY, JSON.stringify(state));
-  } catch {}
 }
 
 
@@ -315,6 +269,11 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
   const [restoredWaveformData, setRestoredWaveformData] = useState<number[]>([]);
   const [previousVoiceSnapshot, setPreviousVoiceSnapshot] = useState<SavedVoiceSnapshot | null>(null);
 
+  const recognitionRef = useRef<any>(null);
+  const startRecoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const localAudioBlobUrlsRef = useRef<Set<string>>(new Set());
+  const latestRecordedAudioUrlRef = useRef<string | null>(null);
+  latestRecordedAudioUrlRef.current = latestRecordedAudioUrl;
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -781,7 +740,17 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
     }
   }, [latestRecordedAudioUrl, userVoiceSegment, isListening]);
 
-  // Stop background audio whenever modal opens or closes
+  const revokeLocalBlobUrlIfUnused = (url: string | null | undefined, remainingUrls?: Set<string>) => {
+    if (!url || !localAudioBlobUrlsRef.current.has(url)) return;
+    if (remainingUrls?.has(url)) return;
+    if (latestRecordedAudioUrlRef.current === url) return;
+    try {
+      URL.revokeObjectURL(url);
+    } catch {}
+    localAudioBlobUrlsRef.current.delete(url);
+  };
+
+  // Stop background audio, timers, speech recognition & media streams whenever modal opens or closes
   useEffect(() => {
     speechService.stop();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -792,6 +761,14 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
+      if (startRecoTimerRef.current) {
+        clearTimeout(startRecoTimerRef.current);
+        startRecoTimerRef.current = null;
+      }
+      if (repeatTimerRef.current) {
+        clearInterval(repeatTimerRef.current);
+        repeatTimerRef.current = null;
+      }
       if (syllableSegmentTimerRef.current) {
         clearTimeout(syllableSegmentTimerRef.current);
         syllableSegmentTimerRef.current = null;
@@ -800,70 +777,109 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
       flipTimersRef.current = [];
       if (activeAudioPlayerRef.current) {
         activeAudioPlayerRef.current.pause();
+        activeAudioPlayerRef.current = null;
+      }
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.abort();
+        } catch {}
       }
       if (silenceDetectorRef.current) {
         silenceDetectorRef.current.stop();
         silenceDetectorRef.current = null;
       }
+      if (mediaRecorderRef.current) {
+        try {
+          mediaRecorderRef.current.ondataavailable = null;
+          mediaRecorderRef.current.onstop = null;
+          if (mediaRecorderRef.current.state !== 'inactive') {
+            mediaRecorderRef.current.stop();
+          }
+        } catch {}
+        mediaRecorderRef.current = null;
+      }
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+      }
+      setActiveMediaStream(null);
+      localAudioBlobUrlsRef.current.forEach((blobUrl) => {
+        try {
+          URL.revokeObjectURL(blobUrl);
+        } catch {}
+      });
+      localAudioBlobUrlsRef.current.clear();
     };
   }, [isOpen]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        const reco = new SpeechRecognition();
-        reco.continuous = false;
-        reco.interimResults = true;
-        reco.lang = 'en-US';
-
-        reco.onresult = (event: any) => {
-          let currentTranscript = '';
-          for (let i = event.resultIndex; i < event.results.length; i++) {
-            currentTranscript += event.results[i][0].transcript;
-          }
-          setTranscript(currentTranscript);
-          latestTranscriptRef.current = currentTranscript;
-
-          // Final result
-          if (event.results[0].isFinal) {
-            handleEvaluationCompletedRef.current(currentTranscript);
-            stopListeningInternal();
-          }
-        };
-
-        reco.onerror = (event: any) => {
-          console.warn('SpeechRecognition error:', event.error);
-          if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-            setMicErrorNotice({
-              type: 'denied',
-              title: '마이크 사용 권한이 차단되었습니다.',
-              desc: '음성 인식을 시작하려면 브라우저 마이크 접근 권한을 허용해 주세요.',
-            });
-          } else if (event.error === 'audio-capture') {
-            setMicErrorNotice({
-              type: 'not_found',
-              title: '마이크 오디오를 입력받을 수 없습니다.',
-              desc: '마이크가 올바르게 연결되어 있는지 또는 다른 앱에서 사용 중인지 확인해 주세요.',
-            });
-          }
-          stopListeningInternal();
-        };
-
-        reco.onend = () => {
-          // If recognition ended and interim transcript was captured but not yet scored
-          if (latestTranscriptRef.current && !latestScoreRef.current) {
-            handleEvaluationCompletedRef.current(latestTranscriptRef.current);
-          }
-          stopListeningInternal();
-        };
-
-        setRecognition(reco);
-      } else {
-        setBrowserSupported(false);
-      }
+    if (typeof window === 'undefined') return;
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setBrowserSupported(false);
+      return;
     }
-  }, [targetText]);
+
+    const reco = new SpeechRecognition();
+    reco.continuous = false;
+    reco.interimResults = true;
+    reco.lang = 'en-US';
+
+    reco.onresult = (event: any) => {
+      let currentTranscript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        currentTranscript += event.results[i][0].transcript;
+      }
+      setTranscript(currentTranscript);
+      latestTranscriptRef.current = currentTranscript;
+
+      const lastResult = event.results[event.results.length - 1];
+      if (lastResult?.isFinal) {
+        handleEvaluationCompletedRef.current(currentTranscript);
+        stopListeningInternal();
+      }
+    };
+
+    reco.onerror = (event: any) => {
+      console.warn('SpeechRecognition error:', event.error);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setMicErrorNotice({
+          type: 'denied',
+          title: '마이크 사용 권한이 차단되었습니다.',
+          desc: '음성 인식을 시작하려면 브라우저 마이크 접근 권한을 허용해 주세요.',
+        });
+      } else if (event.error === 'audio-capture') {
+        setMicErrorNotice({
+          type: 'not_found',
+          title: '마이크 오디오를 입력받을 수 없습니다.',
+          desc: '마이크가 올바르게 연결되어 있는지 또는 다른 앱에서 사용 중인지 확인해 주세요.',
+        });
+      }
+      stopListeningInternal();
+    };
+
+    reco.onend = () => {
+      if (latestTranscriptRef.current && !latestScoreRef.current) {
+        handleEvaluationCompletedRef.current(latestTranscriptRef.current);
+      }
+      stopListeningInternal();
+    };
+
+    recognitionRef.current = reco;
+    setRecognition(reco);
+
+    return () => {
+      reco.onresult = null;
+      reco.onerror = null;
+      reco.onend = null;
+      try {
+        reco.abort();
+      } catch {}
+      if (recognitionRef.current === reco) {
+        recognitionRef.current = null;
+      }
+    };
+  }, []);
 
   if (!isOpen) return null;
 
@@ -1012,6 +1028,8 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
             latestAudioBlobRef.current = audioBlob;
             setLatestAudioBlob(audioBlob);
             const audioUrl = URL.createObjectURL(audioBlob);
+            localAudioBlobUrlsRef.current.add(audioUrl);
+            latestRecordedAudioUrlRef.current = audioUrl;
             // Always store the native MediaRecorder URL as the guaranteed playable source
             setLatestRecordedAudioUrl(audioUrl);
 
@@ -1067,7 +1085,16 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
               audioUrl,
             };
 
-            setRecentRecordings((prev) => [newSnippet, ...prev].slice(0, 3));
+            setRecentRecordings((prev) => {
+              const next = [newSnippet, ...prev].slice(0, 3);
+              const keptUrls = new Set(next.map((item) => item.audioUrl));
+              prev.forEach((oldItem) => {
+                if (!keptUrls.has(oldItem.audioUrl)) {
+                  revokeLocalBlobUrlIfUnused(oldItem.audioUrl, keptUrls);
+                }
+              });
+              return next;
+            });
           }
 
           if (mediaStreamRef.current) {
@@ -1101,16 +1128,26 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
 
         setMicErrorNotice({ type: errType, title, desc });
         setIsListening(false);
+        return;
       }
+    }
+
+    const activeReco = recognitionRef.current || recognition;
+    if (!activeReco) return;
+
+    if (startRecoTimerRef.current) {
+      clearTimeout(startRecoTimerRef.current);
+      startRecoTimerRef.current = null;
     }
 
     try {
       try {
-        recognition.stop();
+        activeReco.stop();
       } catch (e) {}
-      setTimeout(() => {
+      startRecoTimerRef.current = setTimeout(() => {
+        startRecoTimerRef.current = null;
         try {
-          recognition.start();
+          activeReco.start();
         } catch (e) {}
       }, 30);
     } catch (e) {
@@ -1119,9 +1156,14 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
   };
 
   const handleStopListening = () => {
-    if (recognition) {
+    if (startRecoTimerRef.current) {
+      clearTimeout(startRecoTimerRef.current);
+      startRecoTimerRef.current = null;
+    }
+    const activeReco = recognitionRef.current || recognition;
+    if (activeReco) {
       try {
-        recognition.stop();
+        activeReco.stop();
       } catch (e) {
         console.warn(e);
       }
@@ -1153,6 +1195,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
       onStart: () => setIsPlayingTargetAudio(true),
       onEnd: () => setIsPlayingTargetAudio(false),
       onError: () => setIsPlayingTargetAudio(false),
+      onCancel: () => setIsPlayingTargetAudio(false),
     });
   };
 
@@ -1439,7 +1482,15 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
       activeAudioPlayerRef.current.pause();
       setPlayingSnippetId(null);
     }
-    setRecentRecordings((prev) => prev.filter((item) => item.id !== id));
+    setRecentRecordings((prev) => {
+      const targetItem = prev.find((item) => item.id === id);
+      const next = prev.filter((item) => item.id !== id);
+      if (targetItem) {
+        const keptUrls = new Set(next.map((item) => item.audioUrl));
+        revokeLocalBlobUrlIfUnused(targetItem.audioUrl, keptUrls);
+      }
+      return next;
+    });
   };
 
   return (
@@ -2485,7 +2536,7 @@ export const PronunciationModal: React.FC<PronunciationModalProps> = ({
                 onTogglePlayUserAudio={handleTogglePlayLatestAudio}
                 isRecording={isListening}
                 audioStream={activeMediaStream}
-                targetText={targetText}
+                targetText={currentTargetText}
                 onPlayTargetAudio={handleListenTargetOnce}
                 isPlayingTargetAudio={isPlayingTargetAudio}
                 onStartMicRecording={handleStartListening}

@@ -4,7 +4,9 @@ import fs from "fs";
 import { execSync } from "child_process";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
+import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import type { FreeAiProviderId, FreeAiRegistrySnapshot } from "./src/types/freeAi.ts";
+import { ALLOWED_NEURAL_VOICE_SHORT_NAMES } from "./src/constants/neuralVoices.ts";
 import {
   FREE_AI_DAILY_CHECK_INTERVAL_MS,
   VALID_FREE_PROVIDER_IDS,
@@ -17,6 +19,23 @@ import {
   rollUsageWindows,
   selectWeightedProviders,
 } from "./src/services/freeAiRegistryCore.ts";
+import {
+  DEFAULT_OPENCODE_FREE_MODELS,
+  classifyWmoWeather,
+  computeVersionCodeFromSemver,
+  escapeXmlForSsml,
+  extractJsonFromAiText,
+  formatNeuralPitchParam,
+  formatNeuralRateParam,
+  hasSpeakableTtsText,
+  isPrivateOrLoopbackIp,
+  sanitizeHttpsUrl,
+  sanitizeInputText,
+  sanitizeObjectDeep,
+  unwrapArrayFromAiPayload,
+  validateGeminiKeyHeader,
+  validateOpenCodeKeyHeader,
+} from "./src/utils/serverHelpers.ts";
 
 dotenv.config();
 
@@ -119,17 +138,24 @@ app.use("/api", (req, res, next) => {
   const now = Date.now();
   const clientIp = req.ip || req.socket.remoteAddress || "unknown";
 
-  // Dedicated high-ceiling limiter for live read-only status/log polling so dashboard refresh never starves functional routes
-  if (req.method === "GET" && (req.path === "/free-ai/status" || req.path === "/free-ai/logs")) {
+  // Dedicated high-ceiling limiter for read-only status/log polling & cached neural TTS playback
+  if (
+    req.method === "GET" &&
+    (req.path === "/free-ai/status" ||
+      req.path === "/free-ai/logs" ||
+      req.path === "/free-ai/opencode/models" ||
+      req.path === "/tts/neural")
+  ) {
     const readRec = statusReadRateLimitMap.get(clientIp);
+    const maxPerMin = req.path === "/tts/neural" ? 240 : 180;
     if (!readRec || now > readRec.resetAt) {
       statusReadRateLimitMap.set(clientIp, { count: 1, resetAt: now + GENERAL_RATE_WINDOW_MS });
     } else {
       readRec.count += 1;
-      if (readRec.count > 180) {
+      if (readRec.count > maxPerMin) {
         res.setHeader("Retry-After", "60");
         return res.status(429).json({
-          error: "상태 조회 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
+          error: "요청이 너무 많습니다. 잠시 후 다시 시도해주세요.",
         });
       }
     }
@@ -186,57 +212,17 @@ app.use("/api", (req, res, next) => {
   next();
 });
 
-// Enhanced Input sanitization & Prompt Injection / XSS filter helper
-function sanitizeInputText(val: unknown, maxLength: number = 500): string {
-  if (typeof val !== "string") return "";
-  return val
-    // Strip control characters & null bytes
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
-    // Strip script tags and HTML injection patterns
-    .replace(/<\s*script[^>]*>[\s\S]*?<\s*\/\s*script\s*>/gi, "")
-    .replace(/<\s*iframe[^>]*>[\s\S]*?<\s*\/\s*iframe\s*>/gi, "")
-    .replace(/<\s*object[^>]*>[\s\S]*?<\s*\/\s*object\s*>/gi, "")
-    .replace(/javascript\s*:/gi, "")
-    .replace(/on\w+\s*=/gi, "")
-    // Neutralize prompt jailbreak delimiter overrides
-    .replace(/\b(ignore previous instructions|system instruction override)\b/gi, "")
-    .trim()
-    .slice(0, maxLength);
-}
-
-// Deep Object prototype pollution & safety filter
-function sanitizeObjectDeep<T = any>(obj: T, maxDepth: number = 6): T {
-  if (maxDepth <= 0 || !obj || typeof obj !== "object") return obj;
-  if (Array.isArray(obj)) {
-    return obj.slice(0, 200).map((it) => sanitizeObjectDeep(it, maxDepth - 1)) as unknown as T;
-  }
-  const clean: Record<string, any> = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
-    if (typeof v === "string") {
-      clean[k] = sanitizeInputText(v, 2000);
-    } else if (typeof v === "object" && v !== null) {
-      clean[k] = sanitizeObjectDeep(v, maxDepth - 1);
-    } else {
-      clean[k] = v;
-    }
-  }
-  return clean as T;
-}
-
 function extractSafeHeaderApiKey(req: express.Request): string {
-  const rawHeader = req.headers["x-gemini-api-key"];
-  if (typeof rawHeader !== "string") return "";
-  const trimmed = rawHeader.trim();
-  // Validate reasonable API key length and printable ASCII characters
-  if (trimmed.length < 10 || trimmed.length > 256 || !/^[A-Za-z0-9_\-]+$/.test(trimmed)) {
-    return "";
-  }
-  return trimmed;
+  return validateGeminiKeyHeader(req.headers["x-gemini-api-key"]).key;
+}
+
+function extractSafeOpenCodeKey(req: express.Request): string {
+  return validateOpenCodeKeyHeader(req.headers["x-opencode-api-key"]).key;
 }
 
 type ServerAiEngine =
   | "auto_free"
+  | "opencode_zen"
   | "kilo_free"
   | "ovhcloud_free"
   | "pollinations"
@@ -248,6 +234,7 @@ type ServerAiEngine =
 
 const VALID_SERVER_AI_ENGINES = new Set<ServerAiEngine>([
   "auto_free",
+  "opencode_zen",
   "kilo_free",
   "ovhcloud_free",
   "pollinations",
@@ -263,16 +250,6 @@ function extractSafeAiEngine(req: express.Request): ServerAiEngine {
   if (typeof raw !== "string") return "auto_free";
   const v = raw.trim() as ServerAiEngine;
   return VALID_SERVER_AI_ENGINES.has(v) ? v : "auto_free";
-}
-
-function sanitizeHttpsUrl(url: unknown): string {
-  if (typeof url !== "string" || !url.trim()) return "";
-  try {
-    const parsed = new URL(url.trim());
-    return parsed.protocol === "https:" ? parsed.toString() : "";
-  } catch {
-    return "";
-  }
 }
 
 // Pre-load curriculum 3000 Korean dictionary for instant authoritative fallback
@@ -341,6 +318,7 @@ const FREE_CLOUDFLARE_WORKERS_URL = "https://devtoolbox-api.devtoolbox-api.worke
 const FREE_LLM7_URL = "https://api.llm7.io/v1/chat/completions";
 const FREE_MLVOCA_URL = "https://mlvoca.com/api/generate";
 const FREE_OPENCODE_ZEN_URL = "https://opencode.ai/zen/v1/chat/completions";
+const FREE_OPENCODE_ZEN_MODELS_URL = "https://opencode.ai/zen/v1/models";
 
 const SERVER_KILO_MODELS = ["kilo-auto/free", "nvidia/nemotron-3.5-lightning:free"];
 const SERVER_KILO_STANDBY_MODELS = [
@@ -358,7 +336,108 @@ const SERVER_OVHCLOUD_GPTOSS_MODELS = ["gpt-oss-120b", "Meta-Llama-3_3-70B-Instr
 const SERVER_LLM7_MODELS = ["default", "gpt-oss:20b", "mistral-Nemo-Instruct-2407"];
 const SERVER_MLVOCA_MODELS = ["deepseek-r1:1.5b", "tinyllama"];
 const SERVER_MLVOCA_TINY_MODELS = ["tinyllama"];
-const SERVER_OPENCODE_ZEN_MODELS = ["mimo-v2.6-flash-free", "deepseek-v4.1-flash-free", "big-pickle"];
+const DEFAULT_SERVER_OPENCODE_ZEN_MODELS = [...DEFAULT_OPENCODE_FREE_MODELS];
+let dynamicOpenCodeFreeModels: string[] = [...DEFAULT_SERVER_OPENCODE_ZEN_MODELS];
+let lastOpenCodeModelsSyncAt = 0;
+let openCodeModelsSyncSource: "default" | "live" = "default";
+const OPENCODE_MODELS_SYNC_TTL_MS = 6 * 60 * 60 * 1000;
+const OPENCODE_PREFERRED_ORDER = [
+  "mimo-v2.6-flash-free",
+  "deepseek-v4.1-flash-free",
+  "nemotron-3.5-lightning-free",
+  "big-pickle",
+  "hy4-flash-free",
+  "flint-v1.1-free",
+  "iceman-free",
+];
+
+function resolveActiveOpenCodeKey(userKey?: string): string {
+  if (userKey && userKey.trim().length >= 6) return userKey.trim();
+  const envKey = String(process.env.OPENCODE_API_KEY || "").trim();
+  if (envKey.length >= 6) return envKey;
+  return "public";
+}
+
+async function syncOpenCodeFreeModelsFromCatalog(force: boolean = false): Promise<{
+  ok: boolean;
+  models: string[];
+  syncedAt: string;
+  source: "default" | "live";
+}> {
+  const now = Date.now();
+  if (!force && lastOpenCodeModelsSyncAt > 0 && now - lastOpenCodeModelsSyncAt < OPENCODE_MODELS_SYNC_TTL_MS) {
+    return {
+      ok: true,
+      models: [...dynamicOpenCodeFreeModels],
+      syncedAt: new Date(lastOpenCodeModelsSyncAt).toISOString(),
+      source: openCodeModelsSyncSource,
+    };
+  }
+
+  try {
+    const res = await fetch(FREE_OPENCODE_ZEN_MODELS_URL, {
+      method: "GET",
+      signal: AbortSignal.timeout(6000),
+      headers: { Accept: "application/json" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload: any = await res.json();
+    const list: any[] = Array.isArray(payload?.data) ? payload.data : [];
+
+    const extracted: string[] = [];
+    for (const item of list) {
+      const id = typeof item?.id === "string" ? item.id.trim() : "";
+      if (!/^[a-z0-9._-]{2,64}$/i.test(id)) continue;
+      const inPrice = item?.cost?.text?.input?.price;
+      const outPrice = item?.cost?.text?.output?.price;
+      const isFreeTier =
+        (inPrice === 0 && (outPrice === 0 || outPrice === undefined)) ||
+        id.endsWith("-free") ||
+        id === "big-pickle";
+      if (isFreeTier && !extracted.includes(id)) {
+        extracted.push(id);
+      }
+    }
+
+    if (extracted.length > 0) {
+      extracted.sort((a, b) => {
+        const ia = OPENCODE_PREFERRED_ORDER.indexOf(a);
+        const ib = OPENCODE_PREFERRED_ORDER.indexOf(b);
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return a.localeCompare(b);
+      });
+      dynamicOpenCodeFreeModels = extracted.slice(0, 12);
+      lastOpenCodeModelsSyncAt = now;
+      openCodeModelsSyncSource = "live";
+      serverFreeAiRegistry = {
+        ...serverFreeAiRegistry,
+        providers: serverFreeAiRegistry.providers.map((p) =>
+          p.id === "opencode_zen"
+            ? { ...p, modelSummary: dynamicOpenCodeFreeModels.slice(0, 3).join(" / ") }
+            : p
+        ),
+      };
+      persistServerFreeAiRegistrySoon();
+      return {
+        ok: true,
+        models: [...dynamicOpenCodeFreeModels],
+        syncedAt: new Date(lastOpenCodeModelsSyncAt).toISOString(),
+        source: "live",
+      };
+    }
+  } catch (err: any) {
+    console.info("OpenCode free models sync fallback to cached/default list:", err?.message || "offline");
+  }
+
+  return {
+    ok: false,
+    models: [...dynamicOpenCodeFreeModels],
+    syncedAt: lastOpenCodeModelsSyncAt ? new Date(lastOpenCodeModelsSyncAt).toISOString() : new Date().toISOString(),
+    source: openCodeModelsSyncSource,
+  };
+}
 
 let serverKiloCooldownUntil = 0;
 let serverPollinationsCooldownUntil = 0;
@@ -412,72 +491,6 @@ function persistServerFreeAiRegistrySoon(): void {
 function getServerRegistrySnapshot(): FreeAiRegistrySnapshot {
   serverFreeAiRegistry = rollUsageWindows(serverFreeAiRegistry);
   return serverFreeAiRegistry;
-}
-
-function extractJsonFromAiText<T = any>(rawText: string): T | null {
-  if (!rawText || typeof rawText !== "string") return null;
-  const cleaned = rawText
-    .replace(/<think>[\s\S]*?<\/think>/gi, "")
-    .replace(/```json\s*/gi, "")
-    .replace(/```\s*/g, "")
-    .trim();
-
-  const parseSafe = (str: string): T | null => {
-    try {
-      const parsed = JSON.parse(str, (k, v) =>
-        k === "__proto__" || k === "constructor" || k === "prototype" ? undefined : v
-      );
-      return parsed && typeof parsed === "object" ? sanitizeObjectDeep(parsed) : null;
-    } catch {
-      return null;
-    }
-  };
-
-  const direct = parseSafe(cleaned);
-  if (direct) return direct;
-
-  const firstBrace = cleaned.indexOf("{");
-  const firstBracket = cleaned.indexOf("[");
-  let start = -1;
-  let openChar = "{";
-  let closeChar = "}";
-
-  if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
-    start = firstBracket;
-    openChar = "[";
-    closeChar = "]";
-  } else if (firstBrace !== -1) {
-    start = firstBrace;
-  }
-  if (start === -1) return null;
-
-  const lastClose = cleaned.lastIndexOf(closeChar);
-  if (lastClose > start) {
-    const slice = parseSafe(cleaned.slice(start, lastClose + 1));
-    if (slice) return slice;
-  }
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < cleaned.length; i++) {
-    const ch = cleaned[i];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (ch === "\\") escaped = true;
-      else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"') inString = true;
-    else if (ch === openChar) depth++;
-    else if (ch === closeChar) {
-      depth--;
-      if (depth === 0) {
-        return parseSafe(cleaned.slice(start, i + 1));
-      }
-    }
-  }
-  return null;
 }
 
 async function callServerKiloFree(prompt: string, systemInstruction: string, isProbe: boolean = false) {
@@ -800,7 +813,8 @@ async function callServerFreeProvider(
   provider: ServerFreeProviderId,
   prompt: string,
   systemInstruction: string,
-  isProbe: boolean = false
+  isProbe: boolean = false,
+  options?: { openCodeApiKey?: string }
 ): Promise<{ text: string; providerName: string }> {
   switch (provider) {
     case "kilo_free":
@@ -858,16 +872,18 @@ async function callServerFreeProvider(
       if (!clean) throw new Error("MLVoca TinyLlama empty");
       return { text: clean, providerName: "MLVoca TinyLlama (무료)" };
     }
-    case "opencode_zen":
+    case "opencode_zen": {
+      const activeKey = resolveActiveOpenCodeKey(options?.openCodeApiKey);
       return callServerOpenAiCompatPool({
         url: FREE_OPENCODE_ZEN_URL,
-        models: SERVER_OPENCODE_ZEN_MODELS,
-        labelPrefix: "OpenCode Zen",
+        models: dynamicOpenCodeFreeModels.slice(0, isProbe ? 2 : 5),
+        labelPrefix: activeKey === "public" ? "OpenCode Zen Public" : "OpenCode Zen (개인 키)",
         prompt,
         systemInstruction,
-        headers: { Authorization: "Bearer public" },
+        headers: { Authorization: `Bearer ${activeKey}` },
         isProbe,
       });
+    }
   }
 }
 
@@ -927,6 +943,7 @@ async function runServerHealthCheckSweep(
   if (healthSweepInFlight) return healthSweepInFlight;
 
   healthSweepInFlight = (async () => {
+    await syncOpenCodeFreeModelsFromCatalog(false).catch(() => {});
     const networkProviders = serverFreeAiRegistry.providers.filter(
       (p): p is typeof p & { id: ServerFreeProviderId } => p.transport !== "on_device"
     );
@@ -1013,7 +1030,8 @@ function getWeightedServerProviders(engine: ServerAiEngine): ServerFreeProviderI
 async function generateFreeAiText(
   prompt: string,
   systemInstruction: string,
-  engine: ServerAiEngine
+  engine: ServerAiEngine,
+  options?: { openCodeApiKey?: string }
 ): Promise<{ text: string; providerName: string }> {
   const order = getWeightedServerProviders(engine);
   let lastError: any = null;
@@ -1021,7 +1039,7 @@ async function generateFreeAiText(
   for (const p of order) {
     const started = Date.now();
     try {
-      const result = await callServerFreeProvider(p, prompt, systemInstruction);
+      const result = await callServerFreeProvider(p, prompt, systemInstruction, false, options);
       const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
         providerId: p,
         success: true,
@@ -1063,23 +1081,12 @@ async function generateFreeAiText(
   throw lastError || new Error("Free AI providers unavailable");
 }
 
-function unwrapArrayFromAiPayload<T = any>(parsed: any, candidateKeys: string[]): T[] | null {
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed && typeof parsed === "object") {
-    for (const key of candidateKeys) {
-      if (Array.isArray((parsed as any)[key])) {
-        return (parsed as any)[key];
-      }
-    }
-  }
-  return null;
-}
-
 async function generateFreeAiJson<T>(
   prompt: string,
   systemInstruction: string,
   engine: ServerAiEngine,
-  validate: (parsed: T) => boolean
+  validate: (parsed: T) => boolean,
+  options?: { openCodeApiKey?: string }
 ): Promise<{ data: T; providerName: string }> {
   const order = getWeightedServerProviders(engine);
   let lastError: any = null;
@@ -1087,7 +1094,7 @@ async function generateFreeAiJson<T>(
   for (const p of order) {
     const started = Date.now();
     try {
-      const res = await callServerFreeProvider(p, prompt, systemInstruction);
+      const res = await callServerFreeProvider(p, prompt, systemInstruction, false, options);
       const parsed = extractJsonFromAiText<T>(res.text);
       if (parsed && validate(parsed)) {
         const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
@@ -1255,13 +1262,12 @@ function mapGeminiErrorStatus(error: any): { statusCode: number; message: string
 
 // 📦 Android APK Download & Metadata Endpoints
 const APK_PUBLIC_DIR = path.join(process.cwd(), "public", "downloads");
-let SERVER_APP_VERSION = "4.21.0";
+let SERVER_APP_VERSION = "4.22.1";
 try {
   const pkgData = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
   if (pkgData.version) SERVER_APP_VERSION = pkgData.version;
 } catch {}
-const [vMaj = 4, vMin = 21, vPat = 0] = SERVER_APP_VERSION.split(".").map((n) => parseInt(n, 10) || 0);
-const SERVER_VERSION_CODE = vMaj * 10000 + vMin * 100 + vPat;
+const SERVER_VERSION_CODE = computeVersionCodeFromSemver(SERVER_APP_VERSION);
 const APK_FILENAME = `WordLoop-v${SERVER_APP_VERSION}.apk`;
 
 // Health check endpoint (exposes live package version & build code)
@@ -1375,6 +1381,218 @@ app.post("/api/free-ai/recover", async (req, res) => {
     await probeSingleServerProvider(providerId as ServerFreeProviderId, "manual");
   }
   return res.json({ success: true, registry: getServerRegistrySnapshot() });
+});
+
+// OpenCode Zen Live Free Model List & Key Validation Endpoints
+app.get("/api/free-ai/opencode/models", async (req, res) => {
+  const force = req.query.refresh === "1" || req.query.refresh === "true";
+  const result = await syncOpenCodeFreeModelsFromCatalog(force);
+  return res.json({
+    success: true,
+    models: result.models,
+    syncedAt: result.syncedAt,
+    source: result.source,
+    hasServerEnvKey: Boolean(String(process.env.OPENCODE_API_KEY || "").trim()),
+  });
+});
+
+app.post("/api/free-ai/opencode/sync-models", async (_req, res) => {
+  const result = await syncOpenCodeFreeModelsFromCatalog(true);
+  return res.json({
+    success: true,
+    ok: result.ok,
+    models: result.models,
+    syncedAt: result.syncedAt,
+    source: result.source,
+    registry: getServerRegistrySnapshot(),
+  });
+});
+
+app.post("/api/free-ai/opencode/test-key", async (req, res) => {
+  const started = Date.now();
+  const keyValidation = validateOpenCodeKeyHeader(req.headers["x-opencode-api-key"]);
+  if (keyValidation.provided && !keyValidation.valid) {
+    return res.status(400).json({
+      success: false,
+      latencyMs: 0,
+      error: "OpenCode Zen API 키 형식이 올바르지 않습니다. (6~256자 영문·숫자·_-. 만 허용)",
+    });
+  }
+  const userKey = keyValidation.key;
+  const activeKey = resolveActiveOpenCodeKey(userKey);
+  try {
+    await syncOpenCodeFreeModelsFromCatalog(false);
+    const result = await callServerOpenAiCompatPool({
+      url: FREE_OPENCODE_ZEN_URL,
+      models: dynamicOpenCodeFreeModels.slice(0, 5),
+      labelPrefix: activeKey === "public" ? "OpenCode Zen Public" : "OpenCode Zen (개인 키)",
+      prompt: 'Reply strictly with "OK" and one short Korean greeting.',
+      systemInstruction: "Connection test. Keep answer under 12 words.",
+      headers: { Authorization: `Bearer ${activeKey}` },
+      isProbe: true,
+    });
+    const latencyMs = Date.now() - started;
+    const recorded = recordProviderUsageResult(serverFreeAiRegistry, {
+      providerId: "opencode_zen",
+      success: true,
+      latencyMs,
+      source: "server",
+    });
+    serverFreeAiRegistry = recorded.snapshot;
+    persistServerFreeAiRegistrySoon();
+    return res.json({
+      success: true,
+      providerName: result.providerName,
+      latencyMs,
+      usedPersonalKey: Boolean(userKey),
+      message: `연결 성공! [${result.providerName}] (${latencyMs}ms)`,
+    });
+  } catch (err: any) {
+    const latencyMs = Date.now() - started;
+    const errMsg = String(err?.message || "OpenCode Zen 연결 테스트 실패");
+    return res.status(errMsg.includes("401") || errMsg.includes("403") ? 401 : errMsg.includes("429") ? 429 : 502).json({
+      success: false,
+      latencyMs,
+      error: errMsg.includes("429")
+        ? "OpenCode Zen 속도 제한(429)에 도달했습니다. 개인 무료 API 키를 등록하거나 잠시 후 다시 시도해 주세요."
+        : errMsg,
+    });
+  }
+});
+
+// High-Fidelity Neural TTS Proxy (Microsoft Edge Neural Male & Female Voices, strict allowlist + SSML XML escape)
+const neuralTtsCache = new Map<string, { buf: Buffer; createdAt: number }>();
+const neuralTtsInFlight = new Map<string, Promise<Buffer>>();
+const NEURAL_TTS_CACHE_MAX = 160;
+const NEURAL_TTS_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+let neuralTtsCacheBytes = 0;
+
+async function synthesizeEdgeNeuralMp3(
+  voice: string,
+  escapedText: string,
+  rateStr: string,
+  pitchStr: string
+): Promise<Buffer> {
+  let tts: MsEdgeTTS | null = null;
+  try {
+    tts = new MsEdgeTTS({ connectionTimeoutMs: 6500, synthesisTimeoutMs: 9000 });
+    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(escapedText, {
+      rate: rateStr,
+      pitch: pitchStr,
+    });
+
+    return await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      const timeout = setTimeout(() => {
+        try {
+          audioStream.destroy();
+        } catch {}
+        reject(new Error("Neural TTS synthesis timeout"));
+      }, 9000);
+
+      audioStream.on("data", (chunk: Buffer) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      audioStream.on("end", () => {
+        clearTimeout(timeout);
+        resolve(Buffer.concat(chunks));
+      });
+      audioStream.on("error", (err: Error) => {
+        clearTimeout(timeout);
+        reject(err);
+      });
+    });
+  } finally {
+    try {
+      tts?.close();
+    } catch {}
+  }
+}
+
+app.get("/api/tts/neural", async (req, res) => {
+  const rawText = typeof req.query.text === "string" ? req.query.text : "";
+  const cleanText = sanitizeInputText(rawText, 380).replace(/[\r\n]+/g, " ").trim();
+  const rawVoice = typeof req.query.voice === "string" ? req.query.voice.trim() : "en-US-AvaMultilingualNeural";
+  const rateNum = Number(req.query.rate ?? 1.0);
+  const pitchNum = Number(req.query.pitch ?? 1.0);
+
+  if (!cleanText) {
+    return res.status(400).json({ error: "합성할 텍스트가 필요합니다." });
+  }
+  if (!hasSpeakableTtsText(cleanText)) {
+    return res.status(400).json({ error: "발음 가능한 영문 또는 한글 텍스트가 필요합니다." });
+  }
+  if (!ALLOWED_NEURAL_VOICE_SHORT_NAMES.has(rawVoice)) {
+    return res.status(400).json({ error: "지원되지 않는 뉴럴 음성입니다." });
+  }
+
+  const normalizedRate = Math.round(Math.max(0.5, Math.min(2.0, Number.isFinite(rateNum) ? rateNum : 1.0)) * 20) / 20;
+  const normalizedPitch = Math.round(Math.max(0.7, Math.min(1.4, Number.isFinite(pitchNum) ? pitchNum : 1.0)) * 20) / 20;
+  const cacheKey = `${rawVoice}|${normalizedRate}|${normalizedPitch}|${cleanText}`;
+
+  const cached = neuralTtsCache.get(cacheKey);
+  if (cached) {
+    neuralTtsCache.delete(cacheKey);
+    neuralTtsCache.set(cacheKey, cached);
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.send(cached.buf);
+  }
+
+  const escapedText = escapeXmlForSsml(cleanText);
+  const rateStr = formatNeuralRateParam(normalizedRate);
+  const pitchStr = formatNeuralPitchParam(normalizedPitch);
+
+  try {
+    let inFlight = neuralTtsInFlight.get(cacheKey);
+    if (!inFlight) {
+      inFlight = (async () => {
+        let buf: Buffer;
+        try {
+          buf = await synthesizeEdgeNeuralMp3(rawVoice, escapedText, rateStr, pitchStr);
+        } catch {
+          await new Promise((r) => setTimeout(r, 180));
+          buf = await synthesizeEdgeNeuralMp3(rawVoice, escapedText, rateStr, "+0Hz");
+        }
+        if (!buf || buf.length === 0) {
+          throw new Error("EMPTY_NEURAL_AUDIO");
+        }
+        const existing = neuralTtsCache.get(cacheKey);
+        if (existing) {
+          neuralTtsCacheBytes -= existing.buf.length;
+          neuralTtsCache.delete(cacheKey);
+        }
+        while (
+          neuralTtsCache.size >= NEURAL_TTS_CACHE_MAX ||
+          (neuralTtsCache.size > 0 && neuralTtsCacheBytes + buf.length > NEURAL_TTS_CACHE_MAX_BYTES)
+        ) {
+          const oldestKey = neuralTtsCache.keys().next().value;
+          if (!oldestKey) break;
+          const evicted = neuralTtsCache.get(oldestKey);
+          neuralTtsCache.delete(oldestKey);
+          if (evicted) neuralTtsCacheBytes -= evicted.buf.length;
+        }
+        neuralTtsCache.set(cacheKey, { buf, createdAt: Date.now() });
+        neuralTtsCacheBytes += buf.length;
+        return buf;
+      })().finally(() => {
+        neuralTtsInFlight.delete(cacheKey);
+      });
+      neuralTtsInFlight.set(cacheKey, inFlight);
+    }
+
+    const audioBuffer = await inFlight;
+    res.setHeader("Content-Type", "audio/mpeg");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.send(audioBuffer);
+  } catch (err: any) {
+    if (err?.message === "EMPTY_NEURAL_AUDIO") {
+      return res.status(502).json({ error: "음성 데이터가 비어 있습니다." });
+    }
+    console.warn("Neural TTS proxy fallback warning:", err?.message || err);
+    return res.status(502).json({ error: "뉴럴 음성 합성에 실패했습니다." });
+  }
 });
 
 // Serve /downloads statically with strict APK package MIME headers
@@ -1547,6 +1765,7 @@ app.get("/api/dictionary/lookup", async (req, res) => {
 
     // 5. Enhance & Translate via Gemini AI (when configured) or Keyless Worldwide Free AI Waterfall
     const customKey = extractSafeHeaderApiKey(req);
+    const customOpenCodeKey = extractSafeOpenCodeKey(req);
     const engineMode = extractSafeAiEngine(req);
     const ai = getStrictGeminiForEngine(engineMode, customKey);
     if (engineMode === "gemini_byok" && (!customKey || !ai)) {
@@ -1622,7 +1841,8 @@ Return strictly valid JSON only (no markdown):
           freePrompt,
           "You are an English-Korean dictionary editor. Every Korean field must be written in natural Korean Hangul. Return JSON only.",
           engineMode,
-          (p) => typeof p?.koreanMeaning === "string" && /[\uAC00-\uD7A3]/.test(p.koreanMeaning)
+          (p) => typeof p?.koreanMeaning === "string" && /[\uAC00-\uD7A3]/.test(p.koreanMeaning),
+          { openCodeApiKey: customOpenCodeKey }
         );
         aiEnhancement = data;
         dictAiProviderLabel = providerName;
@@ -1696,6 +1916,7 @@ app.post("/api/ai/generate-vocab", async (req, res) => {
   const count = Math.min(Math.max(Number(req.body?.count) || 6, 1), 20);
   const difficulty = sanitizeInputText(req.body?.difficulty ?? "Intermediate", 40) || "Intermediate";
   const customKey = extractSafeHeaderApiKey(req);
+  const customOpenCodeKey = extractSafeOpenCodeKey(req);
   const engineMode = extractSafeAiEngine(req);
   const ai = getStrictGeminiForEngine(engineMode, customKey);
   if (engineMode === "gemini_byok" && (!customKey || !ai)) {
@@ -1784,7 +2005,8 @@ Return strictly a raw JSON array:
         (payload) => {
           const arr = unwrapArrayFromAiPayload(payload, ["items", "words", "vocabulary", "vocab"]);
           return Boolean(arr && arr.length > 0 && typeof arr[0]?.word === "string");
-        }
+        },
+        { openCodeApiKey: customOpenCodeKey }
       );
       const unwrapped = unwrapArrayFromAiPayload(data, ["items", "words", "vocabulary", "vocab"]) || [];
       return res.json({
@@ -1830,6 +2052,7 @@ app.post("/api/ai/explain", async (req, res) => {
   }
 
   const customKey = extractSafeHeaderApiKey(req);
+  const customOpenCodeKey = extractSafeOpenCodeKey(req);
   const engineMode = extractSafeAiEngine(req);
   const ai = getStrictGeminiForEngine(engineMode, customKey);
   if (engineMode === "gemini_byok" && (!customKey || !ai)) {
@@ -1867,7 +2090,8 @@ ${context ? `맥락: ${context}` : ""}
       const { text: freeText, providerName } = await generateFreeAiText(
         `영어 표현/문장: "${text}"\n${context ? `맥락: ${context}\n` : ""}발음·연음 포인트, 원어민 뉘앙스, 문법 요소, 대체 표현 2가지를 친절하고 가독성 있는 한국어 마크다운으로 설명해 주세요.`,
         "당신은 친절한 한국어 기반 영어 튜터입니다. 한국어 마크다운으로 명확하게 답변하세요.",
-        engineMode
+        engineMode,
+        { openCodeApiKey: customOpenCodeKey }
       );
       if (/[\uAC00-\uD7A3]/.test(freeText)) {
         return res.json({ success: true, explanation: freeText, aiProvider: providerName, isFallback: false });
@@ -1887,6 +2111,7 @@ app.post("/api/ai/recommend-goals", async (req, res) => {
   const interest = sanitizeInputText(req.body?.interest ?? "영어 회화 & 자기계발", 120) || "영어 회화 & 자기계발";
   const timePerDay = sanitizeInputText(req.body?.timePerDay ?? "30분", 40) || "30분";
   const customKey = extractSafeHeaderApiKey(req);
+  const customOpenCodeKey = extractSafeOpenCodeKey(req);
   const engineMode = extractSafeAiEngine(req);
   const ai = getStrictGeminiForEngine(engineMode, customKey);
   if (engineMode === "gemini_byok" && (!customKey || !ai)) {
@@ -1943,7 +2168,8 @@ app.post("/api/ai/recommend-goals", async (req, res) => {
         (payload) => {
           const arr = unwrapArrayFromAiPayload(payload, ["goals", "items", "recommendations"]);
           return Boolean(arr && arr.length > 0 && typeof arr[0]?.title === "string");
-        }
+        },
+        { openCodeApiKey: customOpenCodeKey }
       );
       const unwrapped = unwrapArrayFromAiPayload(data, ["goals", "items", "recommendations"]) || [];
       return res.json({ success: true, goals: unwrapped.slice(0, 4), aiProvider: providerName, isFallback: false });
@@ -2008,6 +2234,7 @@ app.post("/api/ai/roleplay/chat", async (req, res) => {
   };
 
   const customKey = extractSafeHeaderApiKey(req);
+  const customOpenCodeKey = extractSafeOpenCodeKey(req);
   const engineMode = extractSafeAiEngine(req);
   const ai = getStrictGeminiForEngine(engineMode, customKey);
   if (engineMode === "gemini_byok" && (!customKey || !ai)) {
@@ -2173,7 +2400,8 @@ Reply ONLY with raw valid JSON:
         freePrompt,
         "You are an English roleplay partner & Korean tutor. Output strictly valid JSON only.",
         engineMode,
-        (p) => Boolean(p?.aiResponse?.en && p?.aiResponse?.ko && /[\uAC00-\uD7A3]/.test(String(p.aiResponse.ko)))
+        (p) => Boolean(p?.aiResponse?.en && p?.aiResponse?.ko && /[\uAC00-\uD7A3]/.test(String(p.aiResponse.ko))),
+        { openCodeApiKey: customOpenCodeKey }
       );
 
       const normalized = normalizeRoleplayTurn(data);
@@ -2277,6 +2505,7 @@ app.post("/api/ai/roleplay/report", async (req, res) => {
   };
 
   const customKey = extractSafeHeaderApiKey(req);
+  const customOpenCodeKey = extractSafeOpenCodeKey(req);
   const engineMode = extractSafeAiEngine(req);
   const ai = getStrictGeminiForEngine(engineMode, customKey);
   if (engineMode === "gemini_byok" && (!customKey || !ai)) {
@@ -2426,7 +2655,8 @@ Return valid JSON adhering strictly to the schema.`;
         freePrompt,
         "Output strictly valid JSON only with encouraging Korean evaluation.",
         engineMode,
-        (p) => typeof p?.overallScore === "number" && typeof p?.feedbackSummary === "string" && /[\uAC00-\uD7A3]/.test(p.feedbackSummary)
+        (p) => typeof p?.overallScore === "number" && typeof p?.feedbackSummary === "string" && /[\uAC00-\uD7A3]/.test(p.feedbackSummary),
+        { openCodeApiKey: customOpenCodeKey }
       );
       return res.json({
         success: true,
@@ -2473,6 +2703,7 @@ Return valid JSON adhering strictly to the schema.`;
 app.post("/api/ai/generate-custom-nags", async (req, res) => {
   const direction = sanitizeInputText(req.body?.direction, 300) || "평범하지만 정감 가는 한국 부모님 스타일";
   const customKey = extractSafeHeaderApiKey(req);
+  const customOpenCodeKey = extractSafeOpenCodeKey(req);
   const engineMode = extractSafeAiEngine(req);
   const ai = getStrictGeminiForEngine(engineMode, customKey);
   if (engineMode === "gemini_byok" && (!customKey || !ai)) {
@@ -2639,7 +2870,8 @@ app.post("/api/ai/generate-custom-nags", async (req, res) => {
         freePrompt,
         "한국 부모님 컨셉 대본 작가. 자연스러운 한국어로 JSON만 반환하세요.",
         engineMode,
-        (p) => Boolean(p?.study_start?.mom?.tsundere && p?.study_complete?.dad?.affectionate)
+        (p) => Boolean(p?.study_start?.mom?.tsundere && p?.study_complete?.dad?.affectionate),
+        { openCodeApiKey: customOpenCodeKey }
       );
       return res.json({ success: true, scripts: data, aiProvider: providerName });
     } catch {}
@@ -2679,6 +2911,7 @@ app.post("/api/ai/pronunciation-report", async (req, res) => {
   }
 
   const customKey = extractSafeHeaderApiKey(req);
+  const customOpenCodeKey = extractSafeOpenCodeKey(req);
   const engineMode = extractSafeAiEngine(req);
   const ai = getStrictGeminiForEngine(engineMode, customKey);
 
@@ -2924,7 +3157,8 @@ Reply ONLY with compact valid JSON (max 3 phonemeItems, all feedback strings in 
       (p) => {
         const arr = unwrapArrayFromAiPayload(p, ["phonemeItems", "phonemes", "items", "data"]);
         return Boolean(arr && arr.length > 0 && typeof arr[0]?.word === "string");
-      }
+      },
+      { openCodeApiKey: customOpenCodeKey }
     );
     return res.json({
       success: true,
@@ -2941,50 +3175,8 @@ Reply ONLY with compact valid JSON (max 3 phonemeItems, all feedback strings in 
 // =========================================================================
 // Pet Sanctuary Real-World Weather Sync Proxy (Open-Meteo Keyless Live API)
 // =========================================================================
-type NormalizedWeatherCondition =
-  | "sunny"
-  | "clear_night"
-  | "cloudy"
-  | "rain"
-  | "storm"
-  | "snow"
-  | "windy";
-
 const weatherResponseCache = new Map<string, { expiresAt: number; payload: any }>();
 const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
-
-function classifyWmoWeather(
-  wmoCode: number,
-  isDay: boolean,
-  windSpeedKmh: number
-): {
-  condition: NormalizedWeatherCondition;
-  conditionLabelKo: string;
-  conditionLabelEn: string;
-} {
-  if ([95, 96, 99].includes(wmoCode)) {
-    return { condition: "storm", conditionLabelKo: "천둥번개", conditionLabelEn: "Thunderstorm" };
-  }
-  if ([71, 73, 75, 77, 85, 86].includes(wmoCode)) {
-    return { condition: "snow", conditionLabelKo: "눈", conditionLabelEn: "Snow" };
-  }
-  if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(wmoCode)) {
-    return { condition: "rain", conditionLabelKo: "비", conditionLabelEn: "Rain" };
-  }
-  if (windSpeedKmh >= 28 && [0, 1, 2, 3].includes(wmoCode)) {
-    return { condition: "windy", conditionLabelKo: "강풍", conditionLabelEn: "Windy" };
-  }
-  if ([2, 3, 45, 48].includes(wmoCode)) {
-    return {
-      condition: "cloudy",
-      conditionLabelKo: wmoCode >= 45 ? "안개·흐림" : "구름 많음",
-      conditionLabelEn: wmoCode >= 45 ? "Foggy" : "Cloudy",
-    };
-  }
-  return isDay
-    ? { condition: "sunny", conditionLabelKo: "맑음", conditionLabelEn: "Sunny" }
-    : { condition: "clear_night", conditionLabelKo: "맑은 밤", conditionLabelEn: "Clear Night" };
-}
 
 function extractClientPublicIp(req: express.Request): string {
   const forwarded = req.headers["x-forwarded-for"];
@@ -2994,23 +3186,7 @@ function extractClientPublicIp(req: express.Request): string {
     req.socket.remoteAddress ||
     "";
   const cleaned = rawIp.replace(/^::ffff:/, "").toLowerCase();
-  if (
-    !cleaned ||
-    cleaned === "::1" ||
-    cleaned === "127.0.0.1" ||
-    cleaned.startsWith("127.") ||
-    cleaned.startsWith("10.") ||
-    cleaned.startsWith("192.168.") ||
-    cleaned.startsWith("169.254.") ||
-    cleaned.startsWith("fe80:") ||
-    cleaned.startsWith("fc") ||
-    cleaned.startsWith("fd") ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(cleaned) ||
-    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(cleaned)
-  ) {
-    return "";
-  }
-  return cleaned;
+  return isPrivateOrLoopbackIp(cleaned) ? "" : cleaned;
 }
 
 app.get("/api/weather/search", async (req, res) => {
@@ -3263,6 +3439,9 @@ async function startServer() {
     }
   };
 
+  setTimeout(() => {
+    void syncOpenCodeFreeModelsFromCatalog(false);
+  }, 2500);
   setTimeout(checkIfDailySweepDue, 6000);
   setInterval(checkIfDailySweepDue, 60 * 60 * 1000);
 }

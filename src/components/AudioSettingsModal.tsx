@@ -11,13 +11,12 @@ import {
   Gauge,
   Music,
   Clock,
-  Globe,
   Smartphone,
   AlertTriangle,
   Bell,
   Gamepad2
 } from 'lucide-react';
-import { speechService } from '../services/speechService';
+import { RankedOsVoice, speechService } from '../services/speechService';
 import { AudioSettings } from '../types';
 import {
   SFX_CATEGORY_META,
@@ -32,6 +31,7 @@ import {
   subscribeSfxSettings,
 } from '../services/sfxEngine';
 import { BatonTrackedText } from './BatonTrackedText';
+import { VoiceSelectorPanel } from './VoiceSelectorPanel';
 
 const TEST_ENGLISH_SENTENCE = 'WordLoop. Continuous learning makes absolute mastery.';
 
@@ -53,7 +53,7 @@ const SPEED_PRESETS = [
 export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, onClose }) => {
   const [settings, setSettings] = useState<AudioSettings>(speechService.getSettings());
   const [sfxSettings, setSfxSettings] = useState<SfxSettings>(() => getSfxSettings());
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [rankedOsVoices, setRankedOsVoices] = useState<RankedOsVoice[]>([]);
   const [isTestingSpeech, setIsTestingSpeech] = useState<boolean>(false);
   const [mobileTestStatus, setMobileTestStatus] = useState<string | null>(null);
   const [voiceCalib, setVoiceCalib] = useState(() => speechService.getVoiceCalibrationSummary('en-US'));
@@ -71,11 +71,12 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
     const unsubscribe = speechService.subscribe((state) => {
       setSettings(state.settings);
       setVoiceCalib(speechService.getVoiceCalibrationSummary('en-US'));
+      setRankedOsVoices(speechService.getRankedOsVoices());
     });
     const unsubscribeSfx = subscribeSfxSettings((nextSfx) => {
       setSfxSettings(nextSfx);
     });
-    setVoices(speechService.getVoices());
+    setRankedOsVoices(speechService.getRankedOsVoices());
     return () => {
       unsubscribe();
       unsubscribeSfx();
@@ -129,12 +130,14 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
             lang: 'ko-KR',
             onEnd: () => setIsTestingSpeech(false),
             onError: () => setIsTestingSpeech(false),
+            onCancel: () => setIsTestingSpeech(false),
           });
         } else {
           setIsTestingSpeech(false);
         }
       },
       onError: () => setIsTestingSpeech(false),
+      onCancel: () => setIsTestingSpeech(false),
     });
   };
 
@@ -330,6 +333,7 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
                     batonSpeedMultiplier: settings.batonPace ?? 1.0,
                     onEnd: () => setIsTestingSpeech(false),
                     onError: () => setIsTestingSpeech(false),
+                    onCancel: () => setIsTestingSpeech(false),
                   });
                 }}
               />
@@ -680,26 +684,12 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({ isOpen, 
             </div>
           </div>
 
-          {/* SECTION 4: Voice Engine Selection */}
-          {voices.length > 0 && (
-            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-2">
-              <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                <Globe className="w-3.5 h-3.5 text-indigo-500" />
-                <span>영어 발음 음성 엔진 (Voice Engine / Accent)</span>
-              </label>
-              <select
-                value={settings.voiceURI || ''}
-                onChange={(e) => handleVoiceChange(e.target.value)}
-                className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
-              >
-                {voices.map((v) => (
-                  <option key={v.voiceURI} value={v.voiceURI}>
-                    {v.name} ({v.lang})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          {/* SECTION 4: Voice Engine Selection (Studio Neural Male/Female + OS Fallback) */}
+          <VoiceSelectorPanel
+            selectedVoiceURI={settings.voiceURI}
+            onSelectVoice={handleVoiceChange}
+            rankedOsVoices={rankedOsVoices}
+          />
 
           {/* SECTION 5: Samsung Galaxy & Mobile Sound Diagnostic & Unlock */}
           <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2.5">

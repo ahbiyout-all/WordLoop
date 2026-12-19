@@ -27,6 +27,7 @@ import {
   calculateStudentLevel,
   PRONUNCIATION_COMBO_EXP_UPDATED_EVENT,
   resetPronunciationBonusExp,
+  resetPronunciationComboState,
 } from './services/studentGamificationService';
 import { getLocalDateString } from './utils/dateUtils';
 import { GitHubUpdateService, SelfUpdateProgress, UpdateCheckResult } from './services/githubUpdateService';
@@ -44,8 +45,6 @@ import {
   hydrateCompactVocab,
   serializeCompactSentences,
   hydrateCompactSentences,
-  safeJsonParse,
-  sanitizeDeepObject,
 } from './services/deviceStorageService';
 import {
   migrateAndHydrateOnBoot,
@@ -71,6 +70,7 @@ import {
 import {
   calculateNextSrsState,
   buildTodayRoutineQueue,
+  buildWeakWordReviewDeck,
   SrsRating,
 } from './services/srsEngineService';
 import {
@@ -362,6 +362,7 @@ export default function App() {
   const [showAddToHomeModal, setShowAddToHomeModal] = useState<boolean>(false);
   const [showRecordingHistoryModal, setShowRecordingHistoryModal] = useState<boolean>(false);
   const [showFocusRoutine, setShowFocusRoutine] = useState<boolean>(false);
+  const [focusRoutineMode, setFocusRoutineMode] = useState<'daily' | 'weak'>('daily');
   const [showJsonBackupModal, setShowJsonBackupModal] = useState<boolean>(false);
   const [showPetSanctuary, setShowPetSanctuary] = useState<boolean>(false);
   const [petSyncTick, setPetSyncTick] = useState<number>(0);
@@ -1182,8 +1183,10 @@ export default function App() {
     localStorage.removeItem('wordloop_last_device_sync_time');
     localStorage.removeItem('wordloop_home_view');
     localStorage.removeItem('wordloop_baton_voice_calibration_v1');
-    localStorage.removeItem('wordloop_pronunciation_combo_v1');
+    localStorage.removeItem('wordloop_pronunciation_history');
+    localStorage.removeItem('wordloop_seen_student_level');
     localStorage.removeItem(PET_STORAGE_KEY);
+    resetPronunciationComboState();
     resetPronunciationBonusExp();
     resetPetState();
     void clearIndexedDbAppState();
@@ -1246,34 +1249,26 @@ export default function App() {
     }
   }, [vocabList, sentenceList, goals, handleExportAllData]);
 
-  // Import Data (JSON / CSV) using Prototype-Pollution-safe parsing & non-blocking toast notifications
+  // Import Data (JSON / JSON.GZ / CSV) using schema-validated parsing & non-blocking toast notifications
   const handleImportData = useCallback(async (file: File) => {
     try {
-      const text = await file.text();
-      if (file.name.endsWith('.json')) {
-        const rawParsed = safeJsonParse<any>(text);
-        const rawPayload = rawParsed?.schemaVersion === 2 && rawParsed?.payload ? rawParsed.payload : rawParsed;
-        const parsed = sanitizeDeepObject<any>(rawPayload);
-        if (parsed?.userProfile) {
-          setUserProfile(parsed.userProfile);
-        }
-        if (Array.isArray(parsed?.vocabList)) {
-          setVocabList((prev) => {
-            const existingIds = new Set(prev.map((i) => i.id));
-            const newItems = parsed.vocabList.filter((i: VocabItem) => i?.id && !existingIds.has(i.id));
-            return [...newItems, ...prev];
-          });
-        }
-        if (Array.isArray(parsed?.sentenceList)) {
-          setSentenceList((prev) => {
-            const existingIds = new Set(prev.map((i) => i.id));
-            const newItems = parsed.sentenceList.filter((i: SentenceItem) => i?.id && !existingIds.has(i.id));
-            return [...newItems, ...prev];
-          });
-        }
-        setRecoveryToast('JSON 데이터 복원이 안전하게 완료되었습니다!');
-        setTimeout(() => setRecoveryToast(null), 3500);
+      const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith('.json') || lowerName.endsWith('.json.gz') || lowerName.endsWith('.gz')) {
+        const preview = await parseAndPreviewJsonBackup(file, {
+          vocabList,
+          sentenceList,
+          goals,
+          history,
+          totalRepeatsCount,
+        });
+        const nextState = applyBackupImport(
+          { userProfile, vocabList, sentenceList, goals, history, totalRepeatsCount },
+          preview,
+          'merge'
+        );
+        await handleApplyImportedState(nextState);
       } else {
+        const text = await file.text();
         const lines = text.split('\n').filter((l) => l.trim().length > 0);
         if (lines.length <= 1) {
           setRecoveryToast('가져올 데이터가 없는 빈 CSV 파일입니다.');
@@ -1318,7 +1313,7 @@ export default function App() {
       setRecoveryToast('파일 가져오기 실패: ' + (e?.message || '파일 형식을 확인해주세요.'));
       setTimeout(() => setRecoveryToast(null), 4000);
     }
-  }, []);
+  }, [userProfile, vocabList, sentenceList, goals, history, totalRepeatsCount, handleApplyImportedState]);
 
   // Add Custom Items
   const handleAddCustomVocab = useCallback((newItem: Omit<VocabItem, 'id'>) => {
@@ -1829,7 +1824,14 @@ export default function App() {
             onOpenCurriculumModal={() => setShowCurriculumModalFromApp(true)}
             onSwitchToListMode={() => handleSetHomeViewMode('list')}
             onOpenProfileModal={() => setShowProfileModal(true)}
-            onStartFocusRoutine={() => setShowFocusRoutine(true)}
+            onStartFocusRoutine={() => {
+              setFocusRoutineMode('daily');
+              setShowFocusRoutine(true);
+            }}
+            onStartWeakWordDeck={() => {
+              setFocusRoutineMode('weak');
+              setShowFocusRoutine(true);
+            }}
             onOpenJsonBackup={() => setShowJsonBackupModal(true)}
             onChangeMastery={handleUpdateVocabMastery}
             onOpenPetSanctuary={() => setShowPetSanctuary(true)}
@@ -1858,6 +1860,10 @@ export default function App() {
               onAddCustomSentence={handleAddCustomSentence}
               onOpenPronunciationModal={handleOpenPronunciationModal}
               onOpenAIExplain={handleOpenAIExplain}
+              onStartWeakWordDeck={() => {
+                setFocusRoutineMode('weak');
+                setShowFocusRoutine(true);
+              }}
               initialSubTab={initialVocabSubTab}
               initialOpenCurriculum={initialOpenCurriculum}
               onTriggerRandomLaunch={handleTriggerRandomLaunch}
@@ -1999,7 +2005,12 @@ export default function App() {
         {showFocusRoutine && (
           <FocusRoutinePlayer
             isOpen={showFocusRoutine}
-            queue={buildTodayRoutineQueue(vocabList, 5, 3)}
+            mode={focusRoutineMode}
+            queue={
+              focusRoutineMode === 'weak'
+                ? buildWeakWordReviewDeck(vocabList, 10, Date.now(), true)
+                : buildTodayRoutineQueue(vocabList, 5, 3)
+            }
             allVocab={vocabList}
             onClose={() => setShowFocusRoutine(false)}
             onUpdateVocabSrs={handleUpdateVocabSrs}
@@ -2092,7 +2103,10 @@ export default function App() {
               const savedRes = saveUserProfileToDevice(updatedProfile);
               setUserProfile(savedRes.profile);
             }}
-            onStartFocusRoutine={() => setShowFocusRoutine(true)}
+            onStartFocusRoutine={() => {
+              setFocusRoutineMode('daily');
+              setShowFocusRoutine(true);
+            }}
             onNavigateTab={(tab) => {
               if (tab === 'sentences') {
                 setInitialVocabSubTab('sentences');

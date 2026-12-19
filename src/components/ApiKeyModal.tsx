@@ -20,14 +20,22 @@ import {
   AiEngineMode,
   getAiEngineMode,
   getUserGeminiKey,
+  getUserOpenCodeKey,
   setAiEngineMode,
   setUserGeminiKey,
+  setUserOpenCodeKey,
 } from '../services/apiClient';
 import {
+  DEFAULT_OPENCODE_FREE_MODELS,
+  validateOpenCodeKeyHeader,
+} from '../utils/serverHelpers';
+import {
   fetchFreeAiRegistryStatus,
+  fetchOpenCodeFreeModels,
   getLocalFreeAiRegistry,
   recoverFreeAiProvider,
   testFreeAiConnection,
+  testOpenCodeApiKey,
   triggerFreeAiHealthCheck,
 } from '../services/freeAiService';
 import { FreeAiProviderId, FreeAiRegistrySnapshot } from '../types/freeAi';
@@ -41,6 +49,7 @@ interface ApiKeyModalProps {
 
 const ENGINE_ORDER: AiEngineMode[] = [
   'auto_free',
+  'opencode_zen',
   'kilo_free',
   'ovhcloud_free',
   'pollinations',
@@ -54,6 +63,10 @@ const ENGINE_ORDER: AiEngineMode[] = [
 const ENGINE_CONNECTION_TAG: Record<AiEngineMode, { label: string; style: string }> = {
   auto_free: {
     label: '무료 · 신뢰도·사용량 소프트 로테이션',
+    style: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  },
+  opencode_zen: {
+    label: '무료 · 서버 프록시 (Zen $0 모델 자동 동기화)',
     style: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
   },
   kilo_free: {
@@ -94,7 +107,9 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
   const [activeTab, setActiveTab] = useState<'status' | 'logs' | 'config'>('status');
   const [selectedEngine, setSelectedEngine] = useState<AiEngineMode>(() => getAiEngineMode());
   const [apiKey, setApiKey] = useState<string>(() => getUserGeminiKey());
+  const [openCodeKey, setOpenCodeKey] = useState<string>(() => getUserOpenCodeKey());
   const [showKey, setShowKey] = useState<boolean>(false);
+  const [showOpenCodeKey, setShowOpenCodeKey] = useState<boolean>(false);
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testMessage, setTestMessage] = useState<string>('');
@@ -102,12 +117,18 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
   const [isProbingAll, setIsProbingAll] = useState<boolean>(false);
   const [isRefreshingLogs, setIsRefreshingLogs] = useState<boolean>(false);
   const [probingProviderId, setProbingProviderId] = useState<FreeAiProviderId | null>(null);
+  const [openCodeModels, setOpenCodeModels] = useState<string[]>([...DEFAULT_OPENCODE_FREE_MODELS]);
+  const [openCodeSyncedAt, setOpenCodeSyncedAt] = useState<string | null>(null);
+  const [openCodeSource, setOpenCodeSource] = useState<'live' | 'cache' | 'default'>('default');
+  const [hasServerOpenCodeKey, setHasServerOpenCodeKey] = useState<boolean>(false);
+  const [isSyncingOpenCode, setIsSyncingOpenCode] = useState<boolean>(false);
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
     setSelectedEngine(getAiEngineMode());
     setApiKey(getUserGeminiKey());
+    setOpenCodeKey(getUserOpenCodeKey());
     setTestStatus('idle');
     setTestMessage('');
     setSavedSuccess(false);
@@ -115,6 +136,14 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
     let cancelled = false;
     fetchFreeAiRegistryStatus(true).then((latest) => {
       if (!cancelled) setRegistry(latest);
+    });
+    fetchOpenCodeFreeModels(false).then((snap) => {
+      if (!cancelled) {
+        if (snap.models.length > 0) setOpenCodeModels(snap.models);
+        setOpenCodeSyncedAt(snap.syncedAt);
+        setOpenCodeSource(snap.source);
+        setHasServerOpenCodeKey(snap.hasServerEnvKey);
+      }
     });
 
     const liveInterval = setInterval(() => {
@@ -149,8 +178,15 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
   };
 
   const handleSave = () => {
+    const ocCheck = validateOpenCodeKeyHeader(openCodeKey);
+    if (ocCheck.provided && !ocCheck.valid) {
+      setTestStatus('error');
+      setTestMessage('OpenCode API 키 형식이 올바르지 않습니다. (6~256자 영문·숫자·_-. 만 허용)');
+      return;
+    }
     setAiEngineMode(selectedEngine);
     setUserGeminiKey(apiKey);
+    setUserOpenCodeKey(ocCheck.key);
     setSavedSuccess(true);
     if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
     savedTimerRef.current = setTimeout(() => {
@@ -161,7 +197,9 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
 
   const handleRemove = () => {
     setUserGeminiKey('');
+    setUserOpenCodeKey('');
     setApiKey('');
+    setOpenCodeKey('');
     if (selectedEngine === 'gemini_byok') {
       setSelectedEngine('auto_free');
       setAiEngineMode('auto_free');
@@ -173,6 +211,52 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
       setSavedSuccess(false);
       savedTimerRef.current = null;
     }, 2500);
+  };
+
+  const handleSyncOpenCodeModels = async () => {
+    setIsSyncingOpenCode(true);
+    try {
+      const snap = await fetchOpenCodeFreeModels(true);
+      if (snap.models.length > 0) setOpenCodeModels(snap.models);
+      setOpenCodeSyncedAt(snap.syncedAt);
+      setOpenCodeSource(snap.source);
+      setHasServerOpenCodeKey(snap.hasServerEnvKey);
+      const latest = await fetchFreeAiRegistryStatus(true);
+      setRegistry(latest);
+      setTestStatus('success');
+      setTestMessage(`OpenCode Zen 무료 모델 ${snap.models.length}종이 실시간 동기화되었습니다.`);
+    } finally {
+      setIsSyncingOpenCode(false);
+    }
+  };
+
+  const handleTestOpenCodeKey = async () => {
+    const keyCheck = validateOpenCodeKeyHeader(openCodeKey);
+    if (keyCheck.provided && !keyCheck.valid) {
+      setTestStatus('error');
+      setTestMessage('OpenCode API 키 형식이 올바르지 않습니다. (6~256자 영문·숫자·_-. 만 허용)');
+      return;
+    }
+    setTestStatus('testing');
+    setTestMessage(
+      keyCheck.provided
+        ? '등록된 개인 OpenCode Zen API 키로 연결을 검증하는 중입니다...'
+        : 'OpenCode Zen 공용/서버 키로 연결을 테스트하는 중입니다...'
+    );
+    const result = await testOpenCodeApiKey(keyCheck.key);
+    fetchFreeAiRegistryStatus(true).then(setRegistry).catch(() => {});
+    if (result.success && (!keyCheck.provided || result.usedPersonalKey)) {
+      setUserOpenCodeKey(keyCheck.key);
+      setTestStatus('success');
+      setTestMessage(result.message);
+    } else {
+      setTestStatus('error');
+      setTestMessage(
+        result.success
+          ? '개인 키로 인증되지 않았습니다. OpenCode API 키를 다시 확인해 주세요.'
+          : result.message
+      );
+    }
   };
 
   const handleProbeAll = async () => {
@@ -312,7 +396,9 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
     }
   };
 
-  const hasCustomKey = Boolean(getUserGeminiKey().trim());
+  const hasGeminiKey = Boolean(getUserGeminiKey().trim());
+  const hasOpenCodeKey = Boolean(getUserOpenCodeKey().trim());
+  const hasCustomKey = hasGeminiKey || hasOpenCodeKey;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop overflow-hidden">
@@ -325,10 +411,10 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
             </div>
             <div className="min-w-0">
               <h3 className="font-extrabold text-base text-slate-900 dark:text-white">
-                무료 AI 자동 로테이션 · API 키 설정
+                무료 AI 자동 로테이션 · OpenCode Zen · 개인 키 설정
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                API 키 없이 0% 실패율 우대 소프트 로테이션과 일일 장애 점검·자동 교체가 동작하며, 개인 Gemini 키도 선택 등록할 수 있습니다.
+                API 키 없이 0% 실패율 우대 소프트 로테이션과 OpenCode Zen 무료 모델 자동 동기화가 동작하며, 개인 무료 OpenCode·Gemini 키도 선택 등록할 수 있습니다.
               </p>
             </div>
           </div>
@@ -343,17 +429,25 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
 
         {/* Active Mode Summary + Segmented Tab Bar */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 flex-wrap">
             <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>현재 모드:</span>
             <span className="font-bold text-slate-900 dark:text-white">
               {AI_ENGINE_LABELS[selectedEngine].badge}
             </span>
-            {hasCustomKey && (
+            {hasOpenCodeKey && (
+              <>
+                <span className="text-slate-400">·</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  OpenCode 키 등록됨
+                </span>
+              </>
+            )}
+            {hasGeminiKey && (
               <>
                 <span className="text-slate-400">·</span>
                 <span className="font-semibold text-indigo-600 dark:text-indigo-400">
-                  개인 Gemini 키 등록됨
+                  Gemini 키 등록됨
                 </span>
               </>
             )}
@@ -487,6 +581,102 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
               </div>
             </div>
 
+            {/* OpenCode Zen Live Free Model Sync & Optional Personal Free Key */}
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div className="bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/50 p-3.5 rounded-xl space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                      <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>OpenCode Zen ($0) 무료 모델 자동 동기화</span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
+                        {openCodeModels.length}종 활성
+                      </span>
+                    </span>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5 leading-snug">
+                      공식 카탈로그에서 무료($0) 모델만 자동 감지합니다. 공용 키가 혼잡(429)할 때는 아래에 개인 무료 OpenCode 키를 등록하면 우선 사용됩니다.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleSyncOpenCodeModels}
+                      disabled={isSyncingOpenCode}
+                      className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 hover:bg-emerald-100 dark:hover:bg-slate-800 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isSyncingOpenCode ? 'animate-spin' : ''}`} />
+                      <span>무료 모델 자동 갱신</span>
+                    </button>
+                    <a
+                      href="https://opencode.ai/auth"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1 text-[11px] transition-colors"
+                    >
+                      <span>OpenCode 무료 키 발급</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+
+                {/* Live Model Pills */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {openCodeModels.map((modelId) => (
+                    <span
+                      key={modelId}
+                      className="px-2 py-0.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-emerald-500/25 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-200"
+                    >
+                      {modelId}
+                    </span>
+                  ))}
+                  {openCodeSyncedAt && (
+                    <span className="text-[10px] text-emerald-700/80 dark:text-emerald-300/80 ml-auto">
+                      {openCodeSource === 'live' ? '실시간 동기화' : openCodeSource === 'cache' ? '캐시 동기화' : '기본 목록'} · {new Date(openCodeSyncedAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  )}
+                </div>
+
+                {/* Optional Personal OpenCode Zen API Key Input */}
+                <div className="space-y-1.5 pt-1">
+                  <label className="text-[11px] font-extrabold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <Key className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>(선택) OpenCode Zen 개인 무료 API 키:</span>
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-normal">
+                      {hasServerOpenCodeKey ? '서버 환경 키 설정됨 · 개인 키 우선 적용' : '비워두면 공용 프리 티어로 연결'}
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showOpenCodeKey ? 'text' : 'password'}
+                        value={openCodeKey}
+                        onChange={(e) => setOpenCodeKey(e.target.value)}
+                        placeholder="OpenCode Zen 개인 무료 키 입력 (예: sk-oc-... 또는 발급 토큰)"
+                        className="w-full px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-emerald-500/30 text-slate-900 dark:text-white text-xs pr-9 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowOpenCodeKey(!showOpenCodeKey)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        {showOpenCodeKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleTestOpenCodeKey}
+                      disabled={testStatus === 'testing'}
+                      className="px-3 py-2 rounded-xl border border-emerald-500/40 bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-slate-800 text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-50"
+                    >
+                      OpenCode 연결 테스트
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             {/* Optional BYOK Gemini API Key Section */}
             <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-3">
               <div className="space-y-2 bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/40 p-3.5 rounded-xl text-xs text-indigo-900 dark:text-indigo-200">
@@ -555,7 +745,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
             )}
 
             <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed bg-slate-50 dark:bg-slate-800/30 p-3 rounded-xl border border-slate-200/70 dark:border-slate-800">
-              보안 안내: 무료 AI 호출·점검에는 개인 API 키가 전송되지 않으며, 등록한 개인 Gemini 키는 브라우저 로컬 스토리지에만 보관되어 Google Gemini 호출 시에만 전달됩니다.
+              보안 안내: 등록한 개인 Gemini · OpenCode Zen API 키는 브라우저 로컬 스토리지에만 보관되며 서버 로그나 파일에 저장되지 않고 해당 엔진 요청 시에만 전달됩니다.
             </div>
           </div>
         )}
@@ -570,7 +760,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                 className="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>개인 키 삭제</span>
+                <span>개인 키 모두 삭제</span>
               </button>
             )}
           </div>

@@ -15,7 +15,7 @@ import { getCleanKoreanMeaning } from '../utils/meaningUtils';
 import {
   SrsRating,
   previewSrsIntervalLabel,
-  calculateNextSrsState,
+  getWeakWordReasonLabel,
 } from '../services/srsEngineService';
 import { recordWordExplored, recordGameDone } from '../services/habitQuestService';
 import { confettiService } from '../services/confettiService';
@@ -23,6 +23,7 @@ import { BatonTrackedText } from './BatonTrackedText';
 
 interface FocusRoutinePlayerProps {
   isOpen: boolean;
+  mode?: 'daily' | 'weak';
   queue: VocabItem[];
   allVocab: VocabItem[];
   onClose: () => void;
@@ -35,6 +36,7 @@ type RoutineStep = 'listen' | 'recall' | 'rate';
 
 export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
   isOpen,
+  mode = 'daily',
   queue,
   allVocab,
   onClose,
@@ -42,7 +44,10 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
   onOpenPronunciation,
   onRoutineComplete,
 }) => {
+  const isWeakMode = mode === 'weak';
   const [sessionQueue, setSessionQueue] = useState<VocabItem[]>(queue);
+  const [requeuedIds, setRequeuedIds] = useState<Set<string>>(() => new Set());
+  const [requeuedCount, setRequeuedCount] = useState(0);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [step, setStep] = useState<RoutineStep>('listen');
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
@@ -53,6 +58,8 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
   React.useEffect(() => {
     if (isOpen) {
       setSessionQueue(queue);
+      setRequeuedIds(new Set());
+      setRequeuedCount(0);
       setCurrentIndex(0);
       setStep('listen');
       setSelectedOption(null);
@@ -62,7 +69,7 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
     }
     // Intentionally snapshot queue only when the modal opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, mode]);
 
   const activeQueue = sessionQueue.length > 0 ? sessionQueue : queue;
   const currentItem = activeQueue[currentIndex];
@@ -99,6 +106,9 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
   if (!isOpen) return null;
 
   const handleRestart = () => {
+    setSessionQueue(queue);
+    setRequeuedIds(new Set());
+    setRequeuedCount(0);
     setCurrentIndex(0);
     setStep('listen');
     setSelectedOption(null);
@@ -123,12 +133,22 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
     if (!currentItem) return;
     onUpdateVocabSrs(currentItem.id, rating);
 
-    if (currentIndex + 1 >= activeQueue.length) {
+    let nextQueueLength = activeQueue.length;
+    if (isWeakMode && rating === 'again' && !requeuedIds.has(currentItem.id)) {
+      const nextRequeued = new Set(requeuedIds);
+      nextRequeued.add(currentItem.id);
+      setRequeuedIds(nextRequeued);
+      setRequeuedCount((c) => c + 1);
+      setSessionQueue([...activeQueue, currentItem]);
+      nextQueueLength = activeQueue.length + 1;
+    }
+
+    if (currentIndex + 1 >= nextQueueLength) {
       recordGameDone();
       confettiService.fireSideCannons();
       setCompleted(true);
       if (onRoutineComplete) {
-        onRoutineComplete(activeQueue.length, correctCount);
+        onRoutineComplete(nextQueueLength, correctCount);
       }
     } else {
       setCurrentIndex((prev) => prev + 1);
@@ -144,7 +164,7 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="오늘의 3분 집중 루틴"
+      aria-label={isWeakMode ? '취약 단어 집중 복습' : '오늘의 3분 집중 루틴'}
       className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center wl-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -154,9 +174,9 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
         {/* Top Focus Bar */}
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5 min-w-0">
-            <BookOpen className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+            <BookOpen className={`w-4 h-4 shrink-0 ${isWeakMode ? 'text-amber-600 dark:text-amber-400' : 'text-indigo-600 dark:text-indigo-400'}`} />
             <span className="font-display font-bold text-sm text-slate-900 dark:text-white truncate">
-              오늘의 3분 집중 루틴
+              {isWeakMode ? '취약 단어 집중 복습' : '오늘의 3분 집중 루틴'}
             </span>
             {!completed && activeQueue.length > 0 && (
               <span className="font-mono-tabular text-xs text-slate-500 dark:text-slate-400">
@@ -178,7 +198,7 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
         {/* Thin Linear Progress */}
         <div className="h-1 bg-slate-100 dark:bg-slate-800 w-full">
           <div
-            className="h-full bg-indigo-600 dark:bg-indigo-500 transition-all duration-300"
+            className={`h-full transition-all duration-300 ${isWeakMode ? 'bg-amber-500' : 'bg-indigo-600 dark:bg-indigo-500'}`}
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -205,11 +225,12 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-display text-xl font-bold text-slate-900 dark:text-white">
-                  오늘의 3분 루틴 완료
+                  {isWeakMode ? '취약 단어 집중 복습 완료' : '오늘의 3분 루틴 완료'}
                 </h3>
                 <p className="text-sm text-slate-600 dark:text-slate-400">
                   총 <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">{activeQueue.length}</span>개 단어 복습 완료 · 회상 정답{' '}
-                  <span className="font-mono-tabular font-semibold text-emerald-600 dark:text-emerald-400">{correctCount}</span>개 · 잔디 불꽃 기록 반영됨
+                  <span className="font-mono-tabular font-semibold text-emerald-600 dark:text-emerald-400">{correctCount}</span>개
+                  {isWeakMode && requeuedCount > 0 ? ` · 오답 재도전 ${requeuedCount}개` : ''} · 잔디 불꽃 기록 반영됨
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row gap-2.5 justify-center pt-2">
@@ -250,6 +271,15 @@ export const FocusRoutinePlayer: React.FC<FocusRoutinePlayerProps> = ({
 
               {/* Word Header */}
               <div className="text-center space-y-2 py-2">
+                {isWeakMode && (
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold">
+                    <span>
+                      {requeuedIds.has(currentItem.id) && currentIndex >= queue.length
+                        ? '방금 놓친 단어 재도전'
+                        : getWeakWordReasonLabel(currentItem)}
+                    </span>
+                  </div>
+                )}
                 <h2 className="font-display text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
                   {currentItem.word}
                 </h2>

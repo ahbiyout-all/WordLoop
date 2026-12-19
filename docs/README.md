@@ -1,15 +1,15 @@
-# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.19.1)
+# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.23.0)
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
 - **📦 GitHub Releases:** [https://github.com/ahbiyout-all/WordLoop/releases](https://github.com/ahbiyout-all/WordLoop/releases)
 
 ## 📌 프로젝트 개요
-**WordLoop**는 **4단계 인터랙티브 첫 사용자 가이드**, **TodayHub 3분 집중 루틴**, **학습 연동 5단계 진화 펫 키우기**, **SM-2 간격 반복(SRS) 알고리즘**, **학습과학 기반 16종 인지게임 엔진(JOL 캘리브레이션·ZPD 적응형·3단계 비계 힌트)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **3계층 로컬 파일 시스템·IndexedDB 자동 동기화 엔진**, 그리고 **오프라인 오디오 루프**를 결합한 1인 전용 온디바이스 영단어·문장 학습 웹앱입니다.
+**WordLoop**는 **취약 단어 집중 복습 덱(오답 재큐잉·사유 배지)**, **3,210단어/문장 반응형 윈도우 가상 스크롤(`@tanstack/react-virtual`)**, **스튜디오 뉴럴 원어민 남/여 영어 음성 10종(여성 5·남성 5, 한/영 성별 연동)**, **OpenCode Zen 직접 엔진·$0 무료 모델 자동 동기화**, **앱 시작 시 랜덤 단어 정렬**, **15개 스위트(45건) 단위테스트 검증**, **4단계 인터랙티브 첫 사용자 가이드**, **TodayHub 3분 집중 루틴**, **90점↑ 발음 콤보·학생 EXP/펫 보상 연동**, **학습 연동 5단계 진화 펫 키우기**, **SM-2 간격 반복(SRS) 알고리즘**, **학습과학 기반 16종 인지게임 엔진**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **3계층 로컬 파일 시스템·IndexedDB 자동 동기화 엔진**, 그리고 **오프라인 오디오 루프**를 결합한 100% 로컬 퍼스트(로그인 없음) 온디바이스 영단어·문장 학습 웹앱입니다.
 
 ---
 
-## 🔥 핵심 기능 (v4.19.1 기준)
+## 🔥 핵심 기능 (v4.23.0 기준)
 1. **모바일 화면 자동 인식 스케일링 & 상단 핀홀·하단 바 안전 영역 (`deviceViewportService.ts`, `index.css`, `Navbar.tsx`, `AudioPlayerBar.tsx`)**
    - `visualViewport`·`env(safe-area-inset-*)` 프로브와 방향별 기준 높이 추적으로 스마트폰·태블릿·PC 해상도와 소프트 키보드(`resizes-content`/`Keyboard.resize="body"` 포함)·Android APK WebView까지 자동 인식해 전체 화면·모달·글자 크기(`--wl-font-scale`)를 안정적으로 조정합니다.
    - 상단 카메라 핀홀(노치)과 모바일 하단 4탭 바·오디오 플레이어 바 위로 모든 모달·시트·전체화면 퀴즈/게임이 겹치지 않도록 안전 여백을 자동 보장합니다.
@@ -19,21 +19,22 @@
    - 초심자도 고민 없이 시작할 수 있는 단일 CTA(`오늘의 3분 루틴 시작`)와 오늘 복습 우선순위 5단어 제공
    - `듣고 뜻 확인 → 4지선다 회상 → 발음/SM-2 난이도 평가` 집중 학습 파이프라인 및 세션 큐 스냅샷 보호
 
-2. **SM-2 간격 반복 & 3단계 숙련도 관리 (`srsEngineService.ts`)**
+2. **SM-2 간격 반복 · 취약 단어 집중 복습 덱 & 3단계 숙련도 관리 (`srsEngineService.ts`, `FocusRoutinePlayer.tsx`)**
    - 🔴 `0단계 (미암기)` / 🟡 `1단계 (학습중)` / 🟢 `2단계 (완벽암기)` 호환
-   - `Again / Hard / Good / Easy` 응답에 따른 복습 간격·난이도 지수(Ease Factor) 자동 계산
+   - `Again / Hard / Good / Easy` 응답에 따른 복습 간격·난이도 지수(Ease Factor) 자동 계산 및 취약 우선순위 점수·사유 배지·오답 1회 자동 재큐잉 지원
 
-3. **전 학년 맞춤형 3,210개 어휘 & 실전 예문 (`officialCurriculum3000Data.json`)**
+3. **전 학년 맞춤형 3,210개 어휘 · 실전 예문 & 가상 스크롤 (`officialCurriculum3000Data.json`, `VocabList.tsx`, `virtualGridUtils.ts`)**
    - 초등·중학·고등/수능 등급별 실생활·독해형 고유 예문 및 한국어 번역 탑재
-   - 상용구 템플릿을 보유한 기존 로컬 캐시의 무손실 자동 마이그레이션 지원
+   - `@tanstack/react-virtual` 반응형 윈도우 가상 스크롤(모바일 1열 / 태블릿·데스크톱 2열, 동적 높이 재측정, `맨 위로` 버튼) 및 상용구 템플릿의 무손실 자동 마이그레이션 지원
 
-4. **AI 음소(Phoneme) 단위 발음 교정 리포트 (`PronunciationCorrectionReport.tsx`)**
-   - 자소-음소 매핑 및 IPA 변화(`/θ/→/s/`, `/r/→/l/`, 어말 자음 탈락 등) 시각화
-   - 구강 단면도 SVG 조음 가이드, 내 발음 구간 슬라이스 재청취, 최소대립쌍 비교 드릴 및 Gemini 멀티모달 오디오 정밀 진단
+4. **발음 3단계 시각 피드백 · 90점↑ 콤보 미터 & AI 음소 교정 리포트 (`PronunciationModal.tsx`, `PronunciationCorrectionReport.tsx`)**
+   - `80점↑ 통과 / 50~79점 보완 / 50점↓ 재도전` 상태별 애니메이션·3스텝 가이드 아이콘·80점 합격선 마커·클릭 가능한 단어 칩을 제공합니다.
+   - 90점 이상 연속 달성 시 단계별 콤보 미터(`1연속 점화 → 2연속 펫 연동 → 3연속↑ FEVER`)가 학생 EXP와 펫 코인·경험치·간식·기분 로그를 실시간 지급하며 3계층 저장소에 자동 보존됩니다.
+   - 자소-음소 매핑, IPA 변화 시각화, 구강 단면도 SVG 조음 가이드, 내 발음 구간 슬라이스 재청취, 최소대립쌍 비교 드릴 및 Gemini 멀티모달 오디오 정밀 진단을 지원합니다.
 
 5. **3계층 로컬 파일 시스템 & IndexedDB 자동 백업 엔진 (`persistentStorageEngine.ts`, `deviceStorageService.ts`)**
    - 부모님 사진 등 대용량 이미지를 IndexedDB `media` 스토어로 분리해 `localStorage` 5MB 한계를 근본 해소하고 `< 100KB` 빠른 캐시만 유지
-   - 웹 File System Access API · Electron 네이티브 IPC 기반 로컬 폴더 자동 저장(`wordloop-sync-latest.json.gz` + 7일 회전 스냅샷) 및 브라우저 캐시 초기화 시 자동 복구 지원
+   - 웹 File System Access API · Electron 네이티브 IPC 기반 로컬 폴더 자동 저장(`wordloop-sync-latest.json.gz` + 7일 회전 스냅샷) 및 브라우저 캐시 초기화 시 IndexedDB/동기화 폴더에서 자동 복구 지원(펫 상태·발음 콤보·보너스 EXP 포함)
    - 무결성 체크섬 내장 Schema v3 `.json.gz` / v2 `.json` 내보내기, Diff 미리보기, 자동 롤백 기반 스마트 병합 지원
 
 6. **학습과학 기반 16종 단어·문장 인지 게임 (`cognitiveGameEngine.ts`, `StudentWordGame.tsx`)**
@@ -62,11 +63,16 @@
     - 라이브 서버(`/api/health`, `no-store`)·GitHub Releases·Service Worker 다중 감지 후 상단 배너로 사전 알림 (`[나중에]` 미루기 지원)
     - 사용자 **`[확인]`** 시에만 학습 데이터 안전 백업 후 웹/PWA 무캐시 재부팅·Electron 인스톨러/캐시 자동 교체·실시간 스트리밍 APK 검증을 자동 실행
 
+12. **스튜디오 뉴럴 남/여 영어 음성 10종 · OpenCode Zen 직접 연동 & 단위테스트 검증 (`neuralVoices.ts`, `serverHelpers.ts`, `tests/*.test.ts`)**
+    - 미국·영국·호주 억양 여성 5·남성 5 총 10종 영어 뉴럴 음성과 한국어 성별 연동(`SunHi`/`InJoon`), 단일비행·`24MB` LRU 캐시, 선점 `onCancel` 취소, 단어 경계 성별 추론을 제공합니다.
+    - `OpenCode Zen` 직접 모드($0 무료 모델 자동 동기화, 비유효 개인 키 `400` 거절 및 조건부 저장)와 `npm test` 기반 14개 스위트(41건) 자동 검증을 지원합니다.
+
 ---
 
 ## 🛠 기술 스택
 - **Frontend:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4 (`@custom-variant dark`), Lucide Icons, Recharts (지연 로딩)
-- **Backend / Proxy Server:** Node.js, Express 4, `tsx`, `esbuild`
-- **AI Integration:** Weighted Keyless Free AI Pool (6 Active + 6 Standby Auto-Replacement) + 선택적 BYOK `@google/genai` (`gemini-4-hydrogen`, `gemini-3.1-flash-lite`)
-- **Audio & Speech:** Web Speech API (TTS & SpeechRecognition), 싱글톤 `AudioContext` 기반 레트로 아케이드 SFX(`sfxEngine.ts`), `MediaRecorder` 오디오 분석
+- **Backend / Proxy Server:** Node.js, Express 4, `tsx`, `esbuild`, `msedge-tts`
+- **Testing:** Node.js 내장 `node:test` + `node:assert/strict` (`npm test`, `TS-01 ~ TS-14` 41/41 통과)
+- **AI Integration:** Weighted Keyless Free AI Pool (6 Active + 6 Standby Auto-Replacement) + OpenCode Zen 직접 모드 + 선택적 BYOK `@google/genai`
+- **Audio & Speech:** Studio Neural TTS (`/api/tts/neural`) + Web Speech API (TTS & SpeechRecognition), 싱글톤 `AudioContext` 기반 레트로 아케이드 SFX(`sfxEngine.ts`), `MediaRecorder` 오디오 분석
 - **Persistence:** 3-Tier Local Persistence (`localStorage` Bootstrap Cache · IndexedDB `wordloop_state_db` Blobs/Gzip Snapshots · Local File System / Electron FS IPC · Schema v3 `.json.gz`)

@@ -14,6 +14,7 @@ import {
   Mic
 } from 'lucide-react';
 import { speechService } from '../services/speechService';
+import { ENGLISH_NEURAL_VOICES } from '../constants/neuralVoices';
 import { setAudioPlayerBarHeight } from '../services/deviceViewportService';
 import { AudioSettings } from '../types';
 import { BatonTrackedText } from './BatonTrackedText';
@@ -42,6 +43,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
       setIsPlaying(state.isPlaying);
       setRepeatCount(state.repeatCount);
       setSettings(state.settings);
+      setVoices(speechService.getVoices());
     });
 
     setVoices(speechService.getVoices());
@@ -453,18 +455,29 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({ onOpenPronunciat
           {/* Voice Accent Selector */}
           <div>
             <label className="block mb-1 font-medium text-slate-400">
-              음성 억양 (Voice)
+              음성 억양 (남/여 뉴럴 · OS)
             </label>
             <select
               value={settings.voiceURI || ''}
               onChange={(e) => handleVoiceChange(e.target.value)}
               className="w-full bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-emerald-500"
             >
-              {voices.map((v) => (
-                <option key={v.voiceURI} value={v.voiceURI}>
-                  {v.name} ({v.lang})
-                </option>
-              ))}
+              <optgroup label="스튜디오 뉴럴 (여성/남성 10종)">
+                {ENGLISH_NEURAL_VOICES.map((nv) => (
+                  <option key={nv.voiceURI} value={nv.voiceURI}>
+                    [{nv.gender === 'female' ? '여' : '남'}] {nv.name}
+                  </option>
+                ))}
+              </optgroup>
+              {voices.length > 0 && (
+                <optgroup label="기기 내장 OS 음성">
+                  {voices.map((v) => (
+                    <option key={v.voiceURI} value={v.voiceURI}>
+                      {v.name} ({v.lang})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 

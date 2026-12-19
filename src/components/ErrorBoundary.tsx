@@ -38,6 +38,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
     try {
       // Clear app state that might be corrupted while keeping api keys & AI engine setting
       const apiKey = localStorage.getItem('wordloop_gemini_api_key');
+      const openCodeKey = localStorage.getItem('wordloop_opencode_api_key');
       const aiEngineMode = localStorage.getItem('wordloop_ai_engine_mode');
       localStorage.removeItem('wordloop_vocab');
       localStorage.removeItem('wordloop_sentences');
@@ -54,8 +55,16 @@ export class ErrorBoundary extends React.Component<Props, State> {
       localStorage.removeItem('wordloop_free_ai_registry_v1');
       localStorage.removeItem('wordloop_first_run_guide_completed_v1');
       localStorage.removeItem('wordloop_baton_voice_calibration_v1');
+      localStorage.removeItem('wordloop_pet_companion_v1');
+      localStorage.removeItem('wordloop_pronunciation_combo_v1');
+      localStorage.removeItem('wordloop_pron_combo_bonus_exp_v1');
+      localStorage.removeItem('wordloop_pronunciation_history');
+      localStorage.removeItem('wordloop_seen_student_level');
       if (apiKey) {
         localStorage.setItem('wordloop_gemini_api_key', apiKey);
+      }
+      if (openCodeKey) {
+        localStorage.setItem('wordloop_opencode_api_key', openCodeKey);
       }
       if (aiEngineMode) {
         localStorage.setItem('wordloop_ai_engine_mode', aiEngineMode);

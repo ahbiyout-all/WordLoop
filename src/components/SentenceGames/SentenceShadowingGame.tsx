@@ -534,6 +534,7 @@ export const SentenceShadowingGame: React.FC<SentenceShadowingGameProps> = ({
         onStart: () => setIsPlayingTargetAudio(true),
         onEnd: () => setIsPlayingTargetAudio(false),
         onError: () => setIsPlayingTargetAudio(false),
+        onCancel: () => setIsPlayingTargetAudio(false),
       });
     }
   };

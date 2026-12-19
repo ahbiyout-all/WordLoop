@@ -49,6 +49,15 @@ export interface StudentExpBreakdown {
 
 export const PRONUNCIATION_COMBO_EXP_STORAGE_KEY = 'wordloop_pron_combo_bonus_exp_v1';
 export const PRONUNCIATION_COMBO_EXP_UPDATED_EVENT = 'wordloop_pron_combo_exp_updated';
+export const PRONUNCIATION_COMBO_STORAGE_KEY = 'wordloop_pronunciation_combo_v1';
+
+export interface PronunciationComboState {
+  currentCombo: number;
+  bestCombo: number;
+  totalStudentExpEarned: number;
+  totalPetExpEarned: number;
+  totalPetCoinsEarned: number;
+}
 
 export function getPronunciationBonusExp(): number {
   if (typeof window === 'undefined') return 0;
@@ -59,6 +68,25 @@ export function getPronunciationBonusExp(): number {
   } catch {
     return 0;
   }
+}
+
+export function setPronunciationBonusExp(value: number): number {
+  const safeVal = Number.isFinite(value) && value > 0 ? Math.min(1_000_000, Math.floor(value)) : 0;
+  if (typeof window !== 'undefined') {
+    try {
+      if (safeVal > 0) {
+        localStorage.setItem(PRONUNCIATION_COMBO_EXP_STORAGE_KEY, String(safeVal));
+      } else {
+        localStorage.removeItem(PRONUNCIATION_COMBO_EXP_STORAGE_KEY);
+      }
+      window.dispatchEvent(
+        new CustomEvent(PRONUNCIATION_COMBO_EXP_UPDATED_EVENT, {
+          detail: { expDelta: 0, totalBonusExp: safeVal, combo: 0 },
+        })
+      );
+    } catch {}
+  }
+  return safeVal;
 }
 
 export function awardPronunciationComboExp(combo: number): { expDelta: number; totalBonusExp: number } {
@@ -97,6 +125,69 @@ export function resetPronunciationBonusExp(): void {
         detail: { expDelta: 0, totalBonusExp: 0, combo: 0 },
       })
     );
+  } catch {}
+}
+
+export function sanitizePronunciationComboState(raw: unknown): PronunciationComboState {
+  const fallbackBonus = getPronunciationBonusExp();
+  if (!raw || typeof raw !== 'object') {
+    return {
+      currentCombo: 0,
+      bestCombo: 0,
+      totalStudentExpEarned: fallbackBonus,
+      totalPetExpEarned: 0,
+      totalPetCoinsEarned: 0,
+    };
+  }
+  const p = raw as Partial<PronunciationComboState>;
+  const currentCombo = Math.max(0, Math.min(999, Math.floor(Number(p.currentCombo) || 0)));
+  const bestCombo = Math.max(currentCombo, Math.min(999, Math.floor(Number(p.bestCombo) || 0)));
+  const totalStudentExpEarned = Math.max(
+    fallbackBonus,
+    Math.min(1_000_000, Math.floor(Number(p.totalStudentExpEarned) || 0))
+  );
+  return {
+    currentCombo,
+    bestCombo,
+    totalStudentExpEarned,
+    totalPetExpEarned: Math.max(0, Math.min(1_000_000, Math.floor(Number(p.totalPetExpEarned) || 0))),
+    totalPetCoinsEarned: Math.max(0, Math.min(1_000_000, Math.floor(Number(p.totalPetCoinsEarned) || 0))),
+  };
+}
+
+export function loadPronunciationComboState(): PronunciationComboState {
+  if (typeof window === 'undefined') {
+    return {
+      currentCombo: 0,
+      bestCombo: 0,
+      totalStudentExpEarned: 0,
+      totalPetExpEarned: 0,
+      totalPetCoinsEarned: 0,
+    };
+  }
+  try {
+    const raw = localStorage.getItem(PRONUNCIATION_COMBO_STORAGE_KEY);
+    if (raw) {
+      return sanitizePronunciationComboState(JSON.parse(raw));
+    }
+  } catch {}
+  return sanitizePronunciationComboState(null);
+}
+
+export function savePronunciationComboState(state: PronunciationComboState): PronunciationComboState {
+  const sanitized = sanitizePronunciationComboState(state);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(PRONUNCIATION_COMBO_STORAGE_KEY, JSON.stringify(sanitized));
+    } catch {}
+  }
+  return sanitized;
+}
+
+export function resetPronunciationComboState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(PRONUNCIATION_COMBO_STORAGE_KEY);
   } catch {}
 }
 

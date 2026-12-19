@@ -2,7 +2,69 @@
 
 ---
 
-## 🚀 Version 4.21.0 (최신 업데이트)
+## 🚀 Version 4.23.0 (최신 업데이트)
+
+### 🎯 취약 단어 집중 복습 덱 · 3,210단어/문장 가상 스크롤 도입 & Phase 3 단위테스트 확장 (`srsEngineService.ts`, `virtualGridUtils.ts`, `FocusRoutinePlayer.tsx`, `TodayHub.tsx`, `VocabList.tsx`, `App.tsx`, `tests/phase3-weak-deck-virtual.test.ts`)
+- **🧠 취약 단어 집중 복습 덱 & 오답 1회 자동 재큐잉 (`srsEngineService.ts`, `FocusRoutinePlayer.tsx`, `TodayHub.tsx`, `VocabList.tsx`, `App.tsx`)**:
+  - 오답 횟수(`lapseCount`), 최근 평가(`again`/`hard`), 낮은 기억 지수(`easeFactor < 2.2`), 복습 도래(`overdue`), 학습 중(`level 1`) 조건을 종합해 우선순위 점수(`computeWeakWordScore`)를 산출하며 순수 미학습 단어(`level 0`, 이력 없음)는 취약 오답 통계에서 제외했습니다.
+  - `FocusRoutinePlayer`에 `mode="weak"`를 추가해 취약 사유 배지(`오답 N회`, `재도전 필요`, `어려움 표시`, `기억 흔들림`, `복습 도래`, `학습 중`)와 `다시(Again)` 선택 시 **1회 자동 재큐잉**(`방금 놓친 단어 재도전` 안내)을 구현했습니다.
+  - `TodayHub` 히어로 카드의 `취약 단어 집중 복습 (N)` 버튼과 `VocabList` 필터 바의 `취약 단어만 (N)` 토글·`집중 복습 덱` 바로가기를 추가했습니다(100% 로컬 퍼스트 유지, 로그인 없음).
+- **⚡ 3,210단어·문장 반응형 윈도우 가상 스크롤 (`@tanstack/react-virtual`, `virtualGridUtils.ts`, `VocabList.tsx`)**:
+  - 기존 누적 append(`IntersectionObserver`) 렌더링을 `useWindowVirtualizer` 기반으로 전면 교체해 스크롤 위치 근처의 행만 DOM에 렌더링하고, 인라인 발음 파형 확장·열 수 전환·탭 전환 시 동적 높이(`measureElement`)를 재측정합니다.
+  - 모바일 1열 / 태블릿·데스크톱 2열 반응형 분할(`groupIntoVirtualRows`), 전체 대비 현재 DOM 카드 수 표시, 하단 안전 영역 위 `맨 위로` 플로팅 버튼을 추가했습니다.
+- **🧪 Phase 3 단위테스트(`TS-15`) 추가 및 버전/문서 `v4.23.0 (42300)` 동기화**:
+  - 취약 단어 판별·점수·사유 배지·통계·덱 상한/패딩 및 3,210건 가상 행 분할 테스트를 추가하고 전 문서를 `v4.23.0 (42300)`으로 갱신했습니다.
+
+---
+
+## 🚀 Version 4.22.1
+
+### 🛠️ 7차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 음성 선점/성별추론/검색/TTS·OpenCode 하드닝 & 41개 단위테스트 스위트 구축 (`speechService.ts`, `neuralVoices.ts`, `vocabSearchUtils.ts`, `VocabList.tsx`, `serverHelpers.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `server.ts`, `tests/*.test.ts`)
+- **🔇 음성 미리듣기/발화 선점 시 `onCancel` 콜백 & 비동기 OS 보이스 로딩 (`speechService.ts`, `VoiceSelectorPanel.tsx`, `AudioSettingsModal.tsx`, `AudioPlayerBar.tsx`, `PronunciationModal.tsx`, `InlinePronunciationWaveform.tsx`, `SentenceShadowingGame.tsx`, `VocabList.tsx`)**:
+  - `flushCancelledSpeakCallback()`을 통해 다른 음성 발화 또는 `stop()`/`pause()`로 선점될 때 이전 UI 재생 상태가 즉시 해제되도록 개선하고, `VoiceSelectorPanel` 재클릭 정지 토글을 추가했습니다.
+  - `window.speechSynthesis.onvoiceschanged` 발생 시 `subscribe` 리스너에 갱신을 통지하고 `AudioPlayerBar` 음성 목록을 실시간 동기화했습니다.
+- **🎙️ OS 음성 성별 단어 경계 추론 교정 & 혼합 언어 검색 안정화 (`neuralVoices.ts`, `vocabSearchUtils.ts`, `VocabList.tsx`)**:
+  - 단위테스트(`TS-08`)에서 적발된 `inferOsVoiceGender()`의 부분문자열 오탐(`custom`→`tom`, `woman`→`man`)을 단어 경계 정규식 `hasHint()` 및 남/여 배제 규칙으로 교정했습니다.
+  - `matchesVocabSearchQuery`를 분리해 한글 뜻 속 영문 약어(`AI`, `SNS`) 대소문자 불일치 검색과 null 안전 정렬을 보장했습니다.
+- **🔑 OpenCode Zen 키 검증 · 뉴럴 TTS 단일비행/바이트 예산 캐시 & 공용 `serverHelpers` 분리 (`serverHelpers.ts`, `server.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`)**:
+  - 비유효 `x-opencode-api-key` 요청에 HTTP `400` 거절 및 클라이언트 사전 검증·`usedPersonalKey` 조건부 저장 가드를 적용하고, `/api/tts/neural`에 `hasSpeakableTtsText` 필터·단일비행 중복 합류(`neuralTtsInFlight`)·`24MB` 바이트 예산 LRU 퇴거를 추가했습니다.
+  - `sanitizeInputText`의 `\bon\w+\s*=` 단어 경계 버그(`lesson=2` 보존)를 수정하고 순수 서버 헬퍼 15종을 `src/utils/serverHelpers.ts`로 분리했습니다.
+- **🧪 Phase 1~2 단위테스트 14개 스위트(41건) 구축 및 전 `/docs` 동기화 (`docs/TEST_SCENARIOS.md`, `tests/*.test.ts`, `/docs/*`)**:
+  - `npm test` (`tsx --test tests/*.test.ts`) 실행 기준 `TS-01 ~ TS-14` **14 suites / 41 tests / 41 pass / 0 fail**을 달성하고 전 문서를 `v4.22.1 (42201)`로 현행화했습니다.
+
+---
+
+## 🚀 Version 4.22.0
+
+### 🗣️ 스튜디오 뉴럴 원어민 남/여 영어 음성 10종 · OpenCode Zen 직접 연동 · 시작 시 랜덤 정렬 (`server.ts`, `neuralVoices.ts`, `speechService.ts`, `VoiceSelectorPanel.tsx`, `AudioSettingsModal.tsx`, `AudioPlayerBar.tsx`, `VocabList.tsx`, `freeAiService.ts`, `ApiKeyModal.tsx`, `apiClient.ts`, `ErrorBoundary.tsx`)
+- **🎙️ 원어민 뉴럴 영어 음성 엔진 및 남/여 10종 추가 (`msedge-tts` · `/api/tts/neural` · `speechService.ts` · `VoiceSelectorPanel.tsx`)**:
+  - 기존 기계적인 OS 기본 음성(`Microsoft David`/`Zira`/`eSpeak`) 대신 Microsoft Edge Neural 기반 스튜디오 HD 음성을 `/api/tts/neural` 프록시로 연결했습니다(허용된 보이스만 통과, SSML XML 이스케이프, 서버/클라이언트 LRU 캐싱, 오프라인/정적 환경 자동 OS·폴백 전환).
+  - 미국(US)·영국(UK)·호주(AU) 악센트 기반 **여성 5종**(`Ava`, `Aria`, `Jenny`, `Hollie`, `Natasha`)과 **남성 5종**(`Andrew`, `Brian`, `Guy`, `Oliver`, `William`)을 성별 필터 및 `▶ 들어보기` 미리듣기와 함께 `AudioSettingsModal`, `VocabList` 설정, `AudioPlayerBar` 빠른 서랍에 모두 반영했습니다.
+  - 한국어 뜻/해석 음성(`SunHi`/`InJoon`)도 선택한 영어 음성의 성별과 자연스럽게 매칭되며, 40ms 정밀 오디오 진행률 추적기로 지시봉(`BatonTrackedText`)이 한 음절씩 정확히 따라갑니다.
+- **🤖 OpenCode Zen 직접 엔진 선택 · $0 무료 모델 자동 동기화 · 개인 무료 키 지원 (`server.ts`, `apiClient.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `ErrorBoundary.tsx`)**:
+  - OpenCode Zen 공식 카탈로그(`https://opencode.ai/zen/v1/models`)에서 무료(`$0`) 모델만 주기적(6시간) 및 수동 버튼(`무료 모델 자동 갱신`)으로 자동 동기화해 전 8개 AI 라우트에 연결했습니다.
+  - `ApiKeyModal`에서 `OpenCode Zen` 엔진 단독 선택, 실시간 동기화 모델 배지 확인, 선택적 개인 무료 API 키(`x-opencode-api-key`) 등록 및 연결 테스트가 가능합니다.
+- **🎲 앱 최초 실행 시 단어장·문장장 기본 랜덤 정렬 (`VocabList.tsx`)**:
+  - 앱 진입 시 단어장과 문장장의 기본 정렬을 랜덤(`random`) 모드로 시작하되 결정론적 시드 해시 정렬을 적용해 북마크·숙달도 변경 시 카드가 불필요하게 뒤섞이지 않습니다.
+
+---
+
+## 🚀 Version 4.21.1
+
+### 🛠️ 6차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 음성/녹음 수명주기 누수 해결 · 펫 콤보/3계층 백업 완결 & `/docs` 전면 동기화 (`PronunciationModal.tsx`, `ShadowAudioRecorder.tsx`, `petCompanionService.ts`, `studentGamificationService.ts`, `deviceStorageService.ts`, `persistentStorageEngine.ts`, `ErrorBoundary.tsx`, `App.tsx`, `/docs/*`)
+- **🎙️ 발음 측정·섀도우 녹음기 자원 누수, 마이크 권한 폴스루 & stale prop 교정 (`PronunciationModal.tsx`, `ShadowAudioRecorder.tsx`)**:
+  - 모달 닫힘·언마운트·타깃 변경 시 `SpeechRecognition.abort()`, `startRecoTimerRef`, `repeatTimerRef`, `MediaRecorder` 리스너 해제·정지, 마이크 트랙 해제 및 로컬 `blob:` ObjectURL 회수를 모두 수행하도록 보강하고, `SpeechRecognition`을 단일 인스턴스(`recognitionRef`)로 안정화했습니다.
+  - 마이크 권한 거부(`getUserMedia` 실패) 후 `SpeechRecognition.start()`가 이어 실행되던 흐름에 즉시 반환 가드를 추가하고, `<AudioWaveform>`에 `currentTargetText`를 전달하도록 교정했습니다.
+  - `ShadowAudioRecorder`에 `recordingSessionRef`/`isMountedRef` 가드를 적용해 녹음 취소·언마운트 이후 비동기 `onstop` 평가 및 콤보 보너스 오작동과 `blob:` URL 누수를 차단했습니다.
+- **🐾 펫 기분 트렌드 · 3계층 백업/복구 · 초기화 및 JSON/Gzip 가져오기 통합 (`petCompanionService.ts`, `studentGamificationService.ts`, `deviceStorageService.ts`, `persistentStorageEngine.ts`, `ErrorBoundary.tsx`, `App.tsx`)**:
+  - `petCompanionService`의 오늘 학습 판정(`hasStudiedToday`), 최근 성취 기분 배지(`pronunciation_combo`), 7일 기분 차트(`buildPetMoodTrend7Days`) 및 일일 활동량 집계에 `pronComboCount`를 반영했습니다.
+  - 발음 콤보 기록(`wordloop_pronunciation_combo_v1`)과 보너스 경험치(`wordloop_pron_combo_bonus_exp_v1`)를 Schema v2/v3 JSON·`.json.gz` 내보내기/스마트 병합, IndexedDB(`primary_state_v3`·일일 스냅샷), 로컬 폴더 자동 복구에 통합하고 `ErrorBoundary`·`App.tsx`의 전체 초기화 및 `handleImportData`를 일원화했습니다.
+- **📚 전 `/docs` 기술·보안·자아성찰·출시가이드·DLL·사용자 문서 `v4.21.1` 현행화**:
+  - `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `USER_GUIDE.md`, `PATCH_NOTES.md`, `WorkLog.md`, `docs/README.md`, 루트 `README.md`를 `v4.21.1 (42101)` 기준으로 일괄 동기화했습니다.
+
+---
+
+## 🚀 Version 4.21.0
 
 ### 🔥 90점↑ 연속 발음 콤보 미터 애니메이션 & 학생 EXP·펫 보너스 실시간 연동 (`PronunciationModal.tsx`, `petCompanionService.ts`, `studentGamificationService.ts`, `StudentLevelProgressBar.tsx`, `StatsDashboard.tsx`, `App.tsx`, `index.css`)
 - **⚡ 단계별 콤보 미터 애니메이션 & FEVER 모드 (`index.css`, `PronunciationModal.tsx`)**:

@@ -18,6 +18,14 @@ import {
   exportPetStateForBackup,
   restorePetStateFromBackup,
 } from './petCompanionService';
+import {
+  PronunciationComboState,
+  getPronunciationBonusExp,
+  setPronunciationBonusExp,
+  loadPronunciationComboState,
+  savePronunciationComboState,
+  sanitizePronunciationComboState,
+} from './studentGamificationService';
 
 export type MediaSlotId = 'mom_photo' | 'dad_photo';
 
@@ -43,6 +51,8 @@ export interface PrimaryStateRecord {
   history: DailyGoalHistory[];
   totalRepeatsCount: number;
   petState?: PetCompanionState;
+  pronunciationBonusExp?: number;
+  pronunciationCombo?: PronunciationComboState;
 }
 
 export interface InternalSnapshotRecord {
@@ -107,6 +117,8 @@ export interface RestoredAppBundle {
   history: DailyGoalHistory[];
   totalRepeatsCount: number;
   petState?: PetCompanionState;
+  pronunciationBonusExp?: number;
+  pronunciationCombo?: PronunciationComboState;
 }
 
 export interface BootMigrationResult {
@@ -649,6 +661,8 @@ export async function saveAppStateToIndexedDb(params: {
     const savedAt = new Date().toISOString();
 
     const petStateSnapshot = typeof window !== 'undefined' ? exportPetStateForBackup() : undefined;
+    const pronBonusSnapshot = typeof window !== 'undefined' ? getPronunciationBonusExp() : 0;
+    const pronComboSnapshot = typeof window !== 'undefined' ? loadPronunciationComboState() : undefined;
 
     const corePayload = {
       userProfileMeta: strippedProfile,
@@ -658,6 +672,8 @@ export async function saveAppStateToIndexedDb(params: {
       history: params.history || [],
       totalRepeatsCount: params.totalRepeatsCount || 0,
       petState: petStateSnapshot,
+      pronunciationBonusExp: pronBonusSnapshot,
+      pronunciationCombo: pronComboSnapshot,
     };
     const checksum = computePayloadChecksum(corePayload);
 
@@ -695,6 +711,8 @@ export async function saveAppStateToIndexedDb(params: {
           history: params.history || [],
           totalRepeatsCount: params.totalRepeatsCount || 0,
           petState: petStateSnapshot,
+          pronunciationBonusExp: pronBonusSnapshot,
+          pronunciationCombo: pronComboSnapshot,
           mediaDataUrls,
         },
       };
@@ -757,6 +775,12 @@ export async function loadAppStateFromIndexedDb(): Promise<RestoredAppBundle | n
       if (primary.petState) {
         restorePetStateFromBackup(primary.petState);
       }
+      if (typeof primary.pronunciationBonusExp === 'number') {
+        setPronunciationBonusExp(primary.pronunciationBonusExp);
+      }
+      if (primary.pronunciationCombo) {
+        savePronunciationComboState(sanitizePronunciationComboState(primary.pronunciationCombo));
+      }
 
       return {
         userProfile,
@@ -766,6 +790,8 @@ export async function loadAppStateFromIndexedDb(): Promise<RestoredAppBundle | n
         history: Array.isArray(primary.history) ? sanitizeDeepObject(primary.history) : [],
         totalRepeatsCount: Number(primary.totalRepeatsCount) || 0,
         petState: primary.petState,
+        pronunciationBonusExp: primary.pronunciationBonusExp,
+        pronunciationCombo: primary.pronunciationCombo,
       };
     }
 
@@ -786,6 +812,12 @@ export async function loadAppStateFromIndexedDb(): Promise<RestoredAppBundle | n
         if (p.petState) {
           restorePetStateFromBackup(p.petState);
         }
+        if (typeof p.pronunciationBonusExp === 'number') {
+          setPronunciationBonusExp(p.pronunciationBonusExp);
+        }
+        if (p.pronunciationCombo) {
+          savePronunciationComboState(sanitizePronunciationComboState(p.pronunciationCombo));
+        }
         const mediaUrls = await loadHydratedMediaUrls();
         return {
           userProfile: p.userProfile
@@ -805,6 +837,8 @@ export async function loadAppStateFromIndexedDb(): Promise<RestoredAppBundle | n
           history: Array.isArray(p.history) ? sanitizeDeepObject(p.history) : [],
           totalRepeatsCount: Number(p.totalRepeatsCount) || 0,
           petState: p.petState,
+          pronunciationBonusExp: p.pronunciationBonusExp,
+          pronunciationCombo: p.pronunciationCombo,
         };
       }
     }
@@ -1049,6 +1083,14 @@ export async function syncBundleToLocalFolder(
     history: data.history || [],
     totalRepeatsCount: data.totalRepeatsCount || 0,
     petState: data.petState || (typeof window !== 'undefined' ? exportPetStateForBackup() : undefined),
+    pronunciationBonusExp:
+      typeof data.pronunciationBonusExp === 'number'
+        ? data.pronunciationBonusExp
+        : typeof window !== 'undefined'
+        ? getPronunciationBonusExp()
+        : 0,
+    pronunciationCombo:
+      data.pronunciationCombo || (typeof window !== 'undefined' ? loadPronunciationComboState() : undefined),
     mediaDataUrls,
   };
   const checksum = computePayloadChecksum(payload);
@@ -1404,6 +1446,12 @@ export async function migrateAndHydrateOnBoot(
               if (p.petState) {
                 restorePetStateFromBackup(p.petState);
               }
+              if (typeof p.pronunciationBonusExp === 'number') {
+                setPronunciationBonusExp(p.pronunciationBonusExp);
+              }
+              if (p.pronunciationCombo) {
+                savePronunciationComboState(sanitizePronunciationComboState(p.pronunciationCombo));
+              }
               mediaUrls = await loadHydratedMediaUrls();
               const restoredFromFolder: RestoredAppBundle = {
                 userProfile: p.userProfile
@@ -1427,6 +1475,8 @@ export async function migrateAndHydrateOnBoot(
                 history: Array.isArray(p.history) ? sanitizeDeepObject(p.history) : [],
                 totalRepeatsCount: Number(p.totalRepeatsCount) || 0,
                 petState: p.petState,
+                pronunciationBonusExp: p.pronunciationBonusExp,
+                pronunciationCombo: p.pronunciationCombo,
               };
               await saveAppStateToIndexedDb(restoredFromFolder);
               return {

@@ -1,8 +1,8 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "4.21.0",
-  "description": "WordLoop English Vocabulary & Sentence Learning App with 90+ Pronunciation Combo Meter & Pet/EXP Bonuses, Animated 3-Tier Pronunciation Feedback & Visual Guide Icons, Auto-Calibrated Mobile Viewport & Safe-Area Protection (Web & Android APK), Interactive First-Time User Guide, Adaptive Voice-Calibrated Syllable-Prosody Speech Baton, Confirm-First Auto-Updater, Retro Arcade SFX, 5-Stage Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Free AI Pool",
+  "version": "4.23.0",
+  "description": "WordLoop English Vocabulary & Sentence Learning App with Weak-Word Targeted Review Deck, Virtualized 3,210-Word Scrolling (@tanstack/react-virtual), Studio Neural Male/Female English & Korean TTS (10 Curated HD Voices + Ranked OS Fallback), OpenCode Zen Direct Engine & Live Free Model Sync, Random-Default Vocabulary Mode, 90+ Pronunciation Combo Meter & Pet/EXP Bonuses, Adaptive Mobile Viewport Safe-Area Protection, Speech Baton, Confirm-First Auto-Updater, Retro Arcade SFX, 5-Stage Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Free AI Pool",
   "author": "WordLoop Team",
   "type": "module",
   "main": "electron/main.cjs",
@@ -20,16 +20,19 @@
     "build:all": "node scripts/build-electron.js && node scripts/sync-android.js auto",
     "start": "node server.ts",
     "clean": "rm -rf dist server.js android dist_electron",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
+    "@tanstack/react-virtual": "^3.15.4",
     "@vitejs/plugin-react": "^5.0.4",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "msedge-tts": "^2.1.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "recharts": "^3.10.1",

@@ -1,4 +1,5 @@
-import React, { useState, useRef, useMemo, useEffect } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import {
   Search,
   Plus,
@@ -30,8 +31,9 @@ import {
   Gauge,
   Clock,
   Music,
-  Globe,
-  Bell
+  Bell,
+  AlertCircle,
+  ArrowUp
 } from 'lucide-react';
 import { VocabItem, SentenceItem, Category, UserProfile, AudioSettings } from '../types';
 import { DEFAULT_CATEGORIES } from '../data/defaultVocab';
@@ -39,8 +41,17 @@ import { VocabCard } from './VocabCard';
 import { SentenceCard } from './SentenceCard';
 import { BatonTrackedText } from './BatonTrackedText';
 import { CurriculumExplorerModal } from './CurriculumExplorerModal';
-import { speechService, playBreakStartChime, playBreakEndChime } from '../services/speechService';
+import { VoiceSelectorPanel } from './VoiceSelectorPanel';
+import {
+  RankedOsVoice,
+  speechService,
+  playBreakStartChime,
+  playBreakEndChime,
+} from '../services/speechService';
 import { formatEduSentenceMeaning } from '../utils/meaningUtils';
+import { matchesVocabSearchQuery } from '../utils/vocabSearchUtils';
+import { groupIntoVirtualRows } from '../utils/virtualGridUtils';
+import { isWeakVocabItem, getWeakWordStats } from '../services/srsEngineService';
 import {
   StartupRandomConfig,
   RandomScope,
@@ -66,11 +77,34 @@ interface VocabListProps {
   onAddCustomSentence: (item: Omit<SentenceItem, 'id'>) => void;
   onOpenPronunciationModal: (text: string) => void;
   onOpenAIExplain?: (text: string) => void;
+  onStartWeakWordDeck?: () => void;
   initialSubTab?: 'words' | 'sentences';
   initialOpenCurriculum?: boolean;
   onTriggerRandomLaunch?: (scope?: RandomScope) => void;
   onSwitchToLauncherMode?: () => void;
 }
+
+const createRandomSeed = (): number => Math.floor(Math.random() * 0x7ffffffe) + 1;
+
+function hashIdWithSeed(id: string, seed: number): number {
+  let h = (seed ^ 0x811c9dc5) >>> 0;
+  for (let i = 0; i < id.length; i++) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
+// 앱 처음 시작 시 단어장은 '랜덤 방식'을 기본 선택으로 유지하되, 현재 앱 실행 세션 내 탭 이동 시 선택은 유지
+let sessionWordSortMode: 'sequential' | 'random' = 'random';
+let sessionWordRandomSeed: number = createRandomSeed();
+let sessionSentenceSortMode: 'sequential' | 'random' = 'random';
+let sessionSentenceRandomSeed: number = createRandomSeed();
 
 export const VocabList: React.FC<VocabListProps> = React.memo(({
   vocabList,
@@ -90,6 +124,7 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
   onAddCustomSentence,
   onOpenPronunciationModal,
   onOpenAIExplain,
+  onStartWeakWordDeck,
   initialSubTab,
   initialOpenCurriculum,
   onTriggerRandomLaunch,
@@ -98,6 +133,7 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
   const [subTab, setSubTab] = useState<'words' | 'sentences'>(initialSubTab || 'words');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [masteryFilter, setMasteryFilter] = useState<'all' | 0 | 1 | 2>('all');
+  const [onlyWeakWords, setOnlyWeakWords] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [hideMeanings, setHideMeanings] = useState<boolean>(false);
   const [onlyBookmarks, setOnlyBookmarks] = useState<boolean>(false);
@@ -149,27 +185,44 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
   const [newSentenceMeaning, setNewSentenceMeaning] = useState('');
   const [newCategory, setNewCategory] = useState('elementary');
 
-  // Progressive rendering / Chunking limit for 3000+ items
-  const [displayLimit, setDisplayLimit] = useState<number>(40);
+  // Responsive column count for virtualized grid (1 col mobile, 2 cols md+)
+  const [wordColumns, setWordColumns] = useState<number>(() =>
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches ? 2 : 1
+  );
+  const [showScrollTop, setShowScrollTop] = useState<boolean>(false);
+  const virtualListRef = useRef<HTMLDivElement | null>(null);
+  const [virtualScrollMargin, setVirtualScrollMargin] = useState<number>(0);
 
-  // Reset limit whenever filter conditions change to keep tab switching & search instant
   useEffect(() => {
-    setDisplayLimit(40);
-  }, [subTab, selectedCategory, masteryFilter, searchQuery, onlyBookmarks]);
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(min-width: 768px)');
+    const apply = () => setWordColumns(mq.matches ? 2 : 1);
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
+  }, []);
+
+  useEffect(() => {
+    const onScroll = () => setShowScrollTop(window.scrollY > 900);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Starting Alphabet (A-Z) & Sequential/Random Delivery Order State
   const [selectedAlphabet, setSelectedAlphabet] = useState<string>('ALL');
   const [isAlphabetFilterOpen, setIsAlphabetFilterOpen] = useState<boolean>(false);
   const [optionModalTab, setOptionModalTab] = useState<'display' | 'audio' | 'startup' | 'backup'>('display');
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(speechService.getSettings());
-  const [speechVoices, setSpeechVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [rankedOsVoices, setRankedOsVoices] = useState<RankedOsVoice[]>([]);
   const [isTestingSpeech, setIsTestingSpeech] = useState<boolean>(false);
 
   useEffect(() => {
     const unsub = speechService.subscribe((state) => {
       setAudioSettings(state.settings);
+      setRankedOsVoices(speechService.getRankedOsVoices());
     });
-    setSpeechVoices(speechService.getVoices());
+    setRankedOsVoices(speechService.getRankedOsVoices());
     return () => unsub();
   }, []);
 
@@ -212,72 +265,94 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
             lang: 'ko-KR',
             onEnd: () => setIsTestingSpeech(false),
             onError: () => setIsTestingSpeech(false),
+            onCancel: () => setIsTestingSpeech(false),
           });
         } else {
           setIsTestingSpeech(false);
         }
       },
       onError: () => setIsTestingSpeech(false),
+      onCancel: () => setIsTestingSpeech(false),
     });
   };
 
-  const [wordSortMode, setWordSortMode] = useState<'sequential' | 'random'>('sequential');
-  const [wordRandomSeed, setWordRandomSeed] = useState<number>(0);
-  const [sentenceSortMode, setSentenceSortMode] = useState<'sequential' | 'random'>('sequential');
-  const [sentenceRandomSeed, setSentenceRandomSeed] = useState<number>(0);
+  const [wordSortMode, setWordSortMode] = useState<'sequential' | 'random'>(() => sessionWordSortMode);
+  const [wordRandomSeed, setWordRandomSeed] = useState<number>(() => sessionWordRandomSeed);
+  const [sentenceSortMode, setSentenceSortMode] = useState<'sequential' | 'random'>(() => sessionSentenceSortMode);
+  const [sentenceRandomSeed, setSentenceRandomSeed] = useState<number>(() => sessionSentenceRandomSeed);
   const [featuredRandomSentence, setFeaturedRandomSentence] = useState<SentenceItem | null>(null);
 
-  // Filter logic for words memoized for high performance with alphabet and sort mode support
+  const handleSetWordSortMode = (mode: 'sequential' | 'random') => {
+    sessionWordSortMode = mode;
+    setWordSortMode(mode);
+    if (mode === 'random') {
+      const nextSeed = createRandomSeed();
+      sessionWordRandomSeed = nextSeed;
+      setWordRandomSeed(nextSeed);
+    }
+  };
+
+  const handleSetSentenceSortMode = (mode: 'sequential' | 'random') => {
+    sessionSentenceSortMode = mode;
+    setSentenceSortMode(mode);
+    if (mode === 'random') {
+      const nextSeed = createRandomSeed();
+      sessionSentenceRandomSeed = nextSeed;
+      setSentenceRandomSeed(nextSeed);
+    }
+  };
+
+  const weakStats = useMemo(() => getWeakWordStats(vocabList), [vocabList]);
+
+  // Filter logic for words memoized for high performance with alphabet, weak-word, and sort mode support
   const filteredVocab = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = (searchQuery || '').toLowerCase().trim();
     const list = vocabList.filter((item) => {
       const matchesCategory = selectedCategory === 'all' || item.categoryId === selectedCategory;
       const matchesBookmark = !onlyBookmarks || item.isBookmarked;
+      const matchesWeak = !onlyWeakWords || isWeakVocabItem(item);
       const itemLevel = item.masteryLevel ?? (item.isLearned ? 2 : 0);
       const matchesMastery = masteryFilter === 'all' || itemLevel === masteryFilter;
       
-      const firstChar = item.word.trim().charAt(0).toUpperCase();
+      const firstChar = (item.word || '').trim().charAt(0).toUpperCase();
       const matchesAlphabet = selectedAlphabet === 'ALL' || firstChar === selectedAlphabet;
 
-      const matchesSearch =
-        !q ||
-        item.word.toLowerCase().includes(q) ||
-        item.meaning.includes(q) ||
-        item.sentence.toLowerCase().includes(q);
-      return matchesCategory && matchesBookmark && matchesMastery && matchesAlphabet && matchesSearch;
+      const matchesSearch = matchesVocabSearchQuery(q, [item.word, item.meaning, item.sentence]);
+      return matchesCategory && matchesBookmark && matchesWeak && matchesMastery && matchesAlphabet && matchesSearch;
     });
 
     if (wordSortMode === 'sequential') {
-      return [...list].sort((a, b) => a.word.localeCompare(b.word, 'en', { sensitivity: 'base' }));
-    } else {
-      return [...list].sort(() => 0.5 - Math.random());
+      return [...list].sort((a, b) => (a.word || '').localeCompare(b.word || '', 'en', { sensitivity: 'base' }));
     }
-  }, [vocabList, selectedCategory, onlyBookmarks, masteryFilter, selectedAlphabet, searchQuery, wordSortMode, wordRandomSeed]);
+    return [...list].sort((a, b) => {
+      const diff = hashIdWithSeed(a.id, wordRandomSeed) - hashIdWithSeed(b.id, wordRandomSeed);
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
+  }, [vocabList, selectedCategory, onlyBookmarks, onlyWeakWords, masteryFilter, selectedAlphabet, searchQuery, wordSortMode, wordRandomSeed]);
 
   // Filter logic for sentences memoized for high performance with alphabet and sort mode support
   const filteredSentences = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = (searchQuery || '').toLowerCase().trim();
     const list = sentenceList.filter((item) => {
       const matchesCategory = selectedCategory === 'all' || item.categoryId === selectedCategory;
       const matchesBookmark = !onlyBookmarks || item.isBookmarked;
       const itemLevel = item.masteryLevel ?? (item.isLearned ? 2 : 0);
       const matchesMastery = masteryFilter === 'all' || itemLevel === masteryFilter;
 
-      const firstChar = item.text.trim().charAt(0).toUpperCase();
+      const firstChar = (item.text || '').trim().charAt(0).toUpperCase();
       const matchesAlphabet = selectedAlphabet === 'ALL' || firstChar === selectedAlphabet;
 
-      const matchesSearch =
-        !q ||
-        item.text.toLowerCase().includes(q) ||
-        item.meaning.includes(q);
+      const matchesSearch = matchesVocabSearchQuery(q, [item.text, item.meaning]);
       return matchesCategory && matchesBookmark && matchesMastery && matchesAlphabet && matchesSearch;
     });
 
     if (sentenceSortMode === 'sequential') {
-      return [...list].sort((a, b) => a.text.localeCompare(b.text, 'en', { sensitivity: 'base' }));
-    } else {
-      return [...list].sort(() => 0.5 - Math.random());
+      return [...list].sort((a, b) => (a.text || '').localeCompare(b.text || '', 'en', { sensitivity: 'base' }));
     }
+    return [...list].sort((a, b) => {
+      const diff = hashIdWithSeed(a.id, sentenceRandomSeed) - hashIdWithSeed(b.id, sentenceRandomSeed);
+      return diff !== 0 ? diff : a.id.localeCompare(b.id);
+    });
   }, [sentenceList, selectedCategory, onlyBookmarks, masteryFilter, selectedAlphabet, searchQuery, sentenceSortMode, sentenceRandomSeed]);
 
   // Initialize and pick featured random sentence
@@ -307,33 +382,70 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
 
   const handleReshuffleCurrentTab = () => {
     if (subTab === 'words') {
-      setWordRandomSeed((prev) => prev + 1);
+      const nextSeed = createRandomSeed();
+      sessionWordRandomSeed = nextSeed;
+      setWordRandomSeed(nextSeed);
     } else {
-      setSentenceRandomSeed((prev) => prev + 1);
+      const nextSeed = createRandomSeed();
+      sessionSentenceRandomSeed = nextSeed;
+      setSentenceRandomSeed(nextSeed);
     }
   };
 
-  // Sliced arrays for current display limit
-  const visibleVocab = useMemo(() => filteredVocab.slice(0, displayLimit), [filteredVocab, displayLimit]);
-  const visibleSentences = useMemo(() => filteredSentences.slice(0, displayLimit), [filteredSentences, displayLimit]);
+  // Virtualized rows for ultra-fast rendering across 3,210+ words and 500+ sentences
+  const wordRows = useMemo(
+    () => groupIntoVirtualRows(filteredVocab, wordColumns),
+    [filteredVocab, wordColumns]
+  );
+  const sentenceRows = useMemo(
+    () => groupIntoVirtualRows(filteredSentences, 1),
+    [filteredSentences]
+  );
 
-  const observerRef = useRef<HTMLDivElement | null>(null);
+  const activeRowsCount = subTab === 'words' ? wordRows.length : sentenceRows.length;
 
-  // Infinite scroll listener for fast smooth loading
+  useLayoutEffect(() => {
+    const measureOffset = () => {
+      const el = virtualListRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      setVirtualScrollMargin(Math.max(0, Math.round(top)));
+    };
+    measureOffset();
+    const rafId = window.requestAnimationFrame(measureOffset);
+    window.addEventListener('resize', measureOffset);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', measureOffset);
+    };
+  }, [subTab, isAlphabetFilterOpen, featuredRandomSentence?.id, activeRowsCount]);
+
+  const rowVirtualizer = useWindowVirtualizer({
+    count: activeRowsCount,
+    estimateSize: () => (subTab === 'words' ? 245 : 220),
+    overscan: 5,
+    scrollMargin: virtualScrollMargin,
+    getItemKey: (index) => {
+      const row = subTab === 'words' ? wordRows[index] : sentenceRows[index];
+      if (!row || row.length === 0) return `${subTab}-empty-${index}`;
+      return `${subTab}-${row.map((item) => item.id).join('|')}`;
+    },
+  });
+
+  // Reset scroll offset gently when switching tabs or resetting filters while far down the list
   useEffect(() => {
-    const el = observerRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting) {
-          setDisplayLimit((prev) => prev + 50);
-        }
-      },
-      { threshold: 0.1 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [subTab, filteredVocab.length, filteredSentences.length]);
+    rowVirtualizer.measure();
+  }, [wordColumns, expandedWaveformCardId, subTab, rowVirtualizer]);
+
+  const virtualRows = rowVirtualizer.getVirtualItems();
+  const renderedCardCount = useMemo(() => {
+    let total = 0;
+    const rows = subTab === 'words' ? wordRows : sentenceRows;
+    for (const vr of virtualRows) {
+      total += rows[vr.index]?.length || 0;
+    }
+    return total;
+  }, [virtualRows, subTab, wordRows, sentenceRows]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -476,7 +588,7 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
             <SlidersHorizontal className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500 shrink-0" />
             <span className="hidden sm:inline">학습 옵션 & 도구</span>
             <span className="sm:hidden whitespace-nowrap">학습 옵션</span>
-            {(hideMeanings || onlyBookmarks || showEduTag || masteryFilter !== 'all') && (
+            {(hideMeanings || onlyBookmarks || onlyWeakWords || showEduTag || masteryFilter !== 'all') && (
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
             )}
           </button>
@@ -519,6 +631,29 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
 
           {/* Category Filter Chips */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 max-w-full">
+            {subTab === 'words' && (
+              <>
+                <button
+                  onClick={() => setOnlyWeakWords((prev) => !prev)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border inline-flex items-center gap-1 cursor-pointer ${
+                    onlyWeakWords
+                      ? 'bg-amber-500 text-slate-950 border-amber-500 shadow-sm'
+                      : 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 border-amber-300/70 dark:border-amber-700/70 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                  }`}
+                >
+                  <AlertCircle className="w-3.5 h-3.5" />
+                  <span>취약 단어만 ({weakStats.totalWeakCount})</span>
+                </button>
+                {onStartWeakWordDeck && (
+                  <button
+                    onClick={onStartWeakWordDeck}
+                    className="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-400/50 cursor-pointer"
+                  >
+                    집중 복습 덱
+                  </button>
+                )}
+              </>
+            )}
             <button
               onClick={() => setSelectedCategory('all')}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
@@ -607,8 +742,8 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
             <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700">
               <button
                 onClick={() => {
-                  if (subTab === 'words') setWordSortMode('sequential');
-                  else setSentenceSortMode('sequential');
+                  if (subTab === 'words') handleSetWordSortMode('sequential');
+                  else handleSetSentenceSortMode('sequential');
                 }}
                 className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-black transition-all flex items-center gap-1 ${
                   (subTab === 'words' ? wordSortMode : sentenceSortMode) === 'sequential'
@@ -621,8 +756,8 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
               </button>
               <button
                 onClick={() => {
-                  if (subTab === 'words') setWordSortMode('random');
-                  else setSentenceSortMode('random');
+                  if (subTab === 'words') handleSetWordSortMode('random');
+                  else handleSetSentenceSortMode('random');
                 }}
                 className={`px-2.5 sm:px-3 py-1 rounded-lg text-xs font-black transition-all flex items-center gap-1 ${
                   (subTab === 'words' ? wordSortMode : sentenceSortMode) === 'random'
@@ -721,8 +856,8 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
                 '{selectedCategory === 'all' ? '전체 주제' : DEFAULT_CATEGORIES.find((c) => c.id === selectedCategory)?.name}' 카테고리에 조건에 맞는 단어가 없습니다.
               </h4>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-                {searchQuery || onlyBookmarks || masteryFilter !== 'all'
-                  ? '적용 중인 필터(검색어/북마크/암기 상태)를 해제하거나 교과서 어휘 보물창고에서 단어를 바로 가져오세요.'
+                {searchQuery || onlyBookmarks || onlyWeakWords || masteryFilter !== 'all'
+                  ? '적용 중인 필터(검색어/북마크/취약 단어/암기 상태)를 해제하거나 교과서 어휘 보물창고에서 단어를 바로 가져오세요.'
                   : '교과서 보물창고 버튼을 눌러 2026 초·중·고 필수 단어를 단어장에 바로 추가해보세요.'}
               </p>
             </div>
@@ -734,12 +869,13 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
                 <BookOpen className="w-4 h-4 text-amber-300" />
                 2026 교과서 어휘 보물창고 열기
               </button>
-              {(selectedCategory !== 'all' || searchQuery || onlyBookmarks || masteryFilter !== 'all') && (
+              {(selectedCategory !== 'all' || searchQuery || onlyBookmarks || onlyWeakWords || masteryFilter !== 'all') && (
                 <button
                   onClick={() => {
                     setSelectedCategory('all');
                     setSearchQuery('');
                     setOnlyBookmarks(false);
+                    setOnlyWeakWords(false);
                     setMasteryFilter('all');
                   }}
                   className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition-all"
@@ -758,51 +894,70 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {visibleVocab.map((item) => (
-                <VocabCard
-                  key={item.id}
-                  item={item}
-                  isCurrentlyLooping={activeLoopItemId === item.id}
-                  isPlaying={isPlaying}
-                  repeatCount={repeatCount}
-                  hideMeaning={hideMeanings}
-                  showEduTag={showEduTag}
-                  onToggleBookmark={onToggleBookmarkVocab}
-                  onChangeMastery={onChangeMasteryVocab}
-                  onOpenPronunciationModal={onOpenPronunciationModal}
-                  onOpenAIExplain={onOpenAIExplain}
-                  isWaveformExpanded={expandedWaveformCardId === item.id}
-                  onToggleWaveform={() =>
-                    setExpandedWaveformCardId((prev) => (prev === item.id ? null : item.id))
-                  }
-                />
-              ))}
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
+              <span>
+                전체 <strong className="font-mono-tabular text-slate-800 dark:text-slate-200">{filteredVocab.length.toLocaleString()}개</strong> 단어 · 가상 스크롤 DOM <strong className="font-mono-tabular text-emerald-600 dark:text-emerald-400">{renderedCardCount}개</strong> 유지
+              </span>
+              {onlyWeakWords && (
+                <button
+                  type="button"
+                  onClick={() => setOnlyWeakWords(false)}
+                  className="text-amber-600 dark:text-amber-400 hover:underline font-semibold cursor-pointer"
+                >
+                  취약 필터 해제
+                </button>
+              )}
             </div>
 
-            {/* Progressive Load More Controls for Words */}
-            {visibleVocab.length < filteredVocab.length && (
-              <div className="mt-6 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-sm">
-                <div className="text-slate-600 dark:text-slate-400 font-medium">
-                  ⚡ 초고속 화면 표시 중: <strong className="text-emerald-500 font-bold">{visibleVocab.length}개</strong> / 전체 <strong className="text-slate-900 dark:text-white font-bold">{filteredVocab.length}개</strong> 단어 (스크롤 시 자동 로드)
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setDisplayLimit((prev) => prev + 50)}
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold shadow-sm transition-all"
+            <div
+              ref={virtualListRef}
+              style={{
+                height: `${rowVirtualizer.getTotalSize()}px`,
+                width: '100%',
+                position: 'relative',
+              }}
+            >
+              {virtualRows.map((vRow) => {
+                const rowItems = wordRows[vRow.index] || [];
+                return (
+                  <div
+                    key={vRow.key}
+                    data-index={vRow.index}
+                    ref={rowVirtualizer.measureElement}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${vRow.start - virtualScrollMargin}px)`,
+                    }}
+                    className="pb-4"
                   >
-                    +50개 더 보기
-                  </button>
-                  <button
-                    onClick={() => setDisplayLimit(filteredVocab.length)}
-                    className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold transition-all"
-                  >
-                    전체 펼치기 ({filteredVocab.length})
-                  </button>
-                </div>
-              </div>
-            )}
-            <div ref={observerRef} className="h-4 w-full" />
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {rowItems.map((item) => (
+                        <VocabCard
+                          key={item.id}
+                          item={item}
+                          isCurrentlyLooping={activeLoopItemId === item.id}
+                          isPlaying={isPlaying}
+                          repeatCount={repeatCount}
+                          hideMeaning={hideMeanings}
+                          showEduTag={showEduTag}
+                          onToggleBookmark={onToggleBookmarkVocab}
+                          onChangeMastery={onChangeMasteryVocab}
+                          onOpenPronunciationModal={onOpenPronunciationModal}
+                          onOpenAIExplain={onOpenAIExplain}
+                          isWaveformExpanded={expandedWaveformCardId === item.id}
+                          onToggleWaveform={() =>
+                            setExpandedWaveformCardId((prev) => (prev === item.id ? null : item.id))
+                          }
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </>
         )
       ) : (
@@ -962,53 +1117,74 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
               </div>
             )}
 
-            <div className="grid grid-cols-1 gap-4">
-              {visibleSentences.map((item) => (
-                <SentenceCard
-                  key={item.id}
-                  item={item}
-                  isCurrentlyLooping={activeLoopItemId === item.id}
-                  isPlaying={isPlaying}
-                  repeatCount={repeatCount}
-                  hideMeaning={hideMeanings}
-                  showEduTag={showEduTag}
-                  onToggleBookmark={onToggleBookmarkSentence}
-                  onChangeMastery={onChangeMasterySentence}
-                  onOpenPronunciationModal={onOpenPronunciationModal}
-                  onOpenAIExplain={onOpenAIExplain}
-                  isWaveformExpanded={expandedWaveformCardId === item.id}
-                  onToggleWaveform={() =>
-                    setExpandedWaveformCardId((prev) => (prev === item.id ? null : item.id))
-                  }
-                />
-              ))}
+            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
+              <span>
+                전체 <strong className="font-mono-tabular text-slate-800 dark:text-slate-200">{filteredSentences.length.toLocaleString()}개</strong> 문장 · 가상 스크롤 DOM <strong className="font-mono-tabular text-emerald-600 dark:text-emerald-400">{renderedCardCount}개</strong> 유지
+              </span>
             </div>
 
-            {/* Progressive Load More Controls for Sentences */}
-            {visibleSentences.length < filteredSentences.length && (
-              <div className="mt-6 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs shadow-sm">
-                <div className="text-slate-600 dark:text-slate-400 font-medium">
-                  ⚡ 초고속 화면 표시 중: <strong className="text-emerald-500 font-bold">{visibleSentences.length}개</strong> / 전체 <strong className="text-slate-900 dark:text-white font-bold">{filteredSentences.length}개</strong> 문장 (스크롤 시 자동 로드)
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setDisplayLimit((prev) => prev + 50)}
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold shadow-sm transition-all"
+            <div
+              ref={virtualListRef}
+              style={{
+                height: `${rowVirtualizer.getTotalSize()}px`,
+                width: '100%',
+                position: 'relative',
+              }}
+            >
+              {virtualRows.map((vRow) => {
+                const rowItems = sentenceRows[vRow.index] || [];
+                const item = rowItems[0];
+                if (!item) return null;
+                return (
+                  <div
+                    key={vRow.key}
+                    data-index={vRow.index}
+                    ref={rowVirtualizer.measureElement}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${vRow.start - virtualScrollMargin}px)`,
+                    }}
+                    className="pb-4"
                   >
-                    +50개 더 보기
-                  </button>
-                  <button
-                    onClick={() => setDisplayLimit(filteredSentences.length)}
-                    className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 font-bold transition-all"
-                  >
-                    전체 펼치기 ({filteredSentences.length})
-                  </button>
-                </div>
-              </div>
-            )}
-            <div ref={observerRef} className="h-4 w-full" />
+                    <SentenceCard
+                      item={item}
+                      isCurrentlyLooping={activeLoopItemId === item.id}
+                      isPlaying={isPlaying}
+                      repeatCount={repeatCount}
+                      hideMeaning={hideMeanings}
+                      showEduTag={showEduTag}
+                      onToggleBookmark={onToggleBookmarkSentence}
+                      onChangeMastery={onChangeMasterySentence}
+                      onOpenPronunciationModal={onOpenPronunciationModal}
+                      onOpenAIExplain={onOpenAIExplain}
+                      isWaveformExpanded={expandedWaveformCardId === item.id}
+                      onToggleWaveform={() =>
+                        setExpandedWaveformCardId((prev) => (prev === item.id ? null : item.id))
+                      }
+                    />
+                  </div>
+                );
+              })}
+            </div>
           </>
         )
+      )}
+
+      {/* Quick Jump to Top button for virtualized long lists */}
+      {showScrollTop && (
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          aria-label="목록 맨 위로 이동"
+          style={{ bottom: 'calc(var(--wl-bottom-clearance, 88px) + var(--wl-audio-bar-h, 0px) + 12px)' }}
+          className="fixed right-4 z-30 min-h-[42px] px-3 rounded-xl bg-slate-900/90 dark:bg-white/95 text-white dark:text-slate-950 shadow-lg border border-slate-700/50 dark:border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+        >
+          <ArrowUp className="w-3.5 h-3.5" />
+          <span>맨 위로</span>
+        </button>
       )}
 
       {/* Add Custom Word/Sentence Modal */}
@@ -1677,26 +1853,12 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
                     </div>
                   </div>
 
-                  {/* Voice Engine selection */}
-                  {speechVoices.length > 0 && (
-                    <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 space-y-2">
-                      <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                        <Globe className="w-3.5 h-3.5 text-indigo-500" />
-                        <span>영어 음성 엔진 (Voice Engine / Accent)</span>
-                      </label>
-                      <select
-                        value={audioSettings.voiceURI || ''}
-                        onChange={(e) => handleVoiceChange(e.target.value)}
-                        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
-                      >
-                        {speechVoices.map((v) => (
-                          <option key={v.voiceURI} value={v.voiceURI}>
-                            {v.name} ({v.lang})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+                  {/* Voice Engine selection (Studio Neural Male/Female + OS Fallback) */}
+                  <VoiceSelectorPanel
+                    selectedVoiceURI={audioSettings.voiceURI}
+                    onSelectVoice={handleVoiceChange}
+                    rankedOsVoices={rankedOsVoices}
+                  />
 
                   {/* Note */}
                   <div className="p-2.5 rounded-2xl bg-slate-100/80 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-700/80 flex items-start gap-2">

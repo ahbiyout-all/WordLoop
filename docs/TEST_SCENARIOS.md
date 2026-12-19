@@ -1,0 +1,58 @@
+# WordLoop 단위 테스트 시나리오 (Unit Test Scenarios)
+
+**문서 버전:** `v4.23.0` (`42300` — Phase 1 ~ Phase 3 전수 통과)  
+**테스트 러너:** Node.js 내장 `node:test` + `node:assert/strict` (`npx tsx --test`)  
+**테스트 구성:** Phase 1 핵심 엔진 검증 (`TS-01` ~ `TS-06`) -> Phase 2 확장·보안·회귀 검증 (`TS-07` ~ `TS-14`) -> Phase 3 취약 단어 덱 & 가상 스크롤 검증 (`TS-15`)
+
+---
+
+## 1. Phase 1: 핵심 도메인 엔진 테스트 시나리오 (`TS-01` ~ `TS-06`)
+
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-01** | `apiClient.ts` | AI 엔진 모드·키 정규화 및 인증 헤더 생성 | `localStorage` 초기화, 유효/비유효 `AiEngineMode`, Gemini/OpenCode 키 공백 포함 입력 | 비유효 모드는 `'auto_free'`로 폴백, 키 공백 트림 및 빈 문자열 시 스토리지 삭제, `getAuthHeaders()`가 `x-ai-engine`/`x-gemini-api-key`/`x-opencode-api-key` 정합성 유지 |
+| **TS-02** | `freeAiRegistryCore.ts` | 무료 AI 자가 치유 풀 가중치·429 쿨다운·3회 실패 격리·예비 풀 승격 | 초기 12종(Active 6 + Standby 6) 스냅샷, 429 레이트 리밋 및 연속 3회 실패/24시간 장애 주입 | 429 시 즉시 격리하지 않고 75초 쿨다운 + 순위 하락, 연속 3회 실패 시 `quarantined` 전환 및 예비 엔진 `active` 자동 승격, 수동 복구 시 정상화 |
+| **TS-03** | `srsEngineService.ts` | SM-2 간격 반복 계산·레거시 마이그레이션·오늘 루틴 큐 생성 | `again`/`hard`/`good`/`easy` 평가, `srs` 없는 레거시 숙련도(`0/1/2`) 단어 믹스 | `again` 시 간격 0·`lapseCount` 증가·`masteryLevel=0`, `good` 연속 시 1일→3일 증가, `buildTodayRoutineQueue`가 복습 우선 + 신규 단어 큐 반환 |
+| **TS-04** | `speechBatonUtils.ts` | 음절 추정·구두점 휴지·속도 비선형 보정·지휘봉 포인터 매핑 | 영단어/한글/약어/숫자/구두점 포함 문장, `rate` 0.5x~1.8x, 음향 비율 `0.0~1.0` | 약어(`API`)·한글·하이픈 복합어 음절 계산 정확성, 마침표/쉼표 `pauseMs` 가중치 부여, 속도 증가 시 단어 지속시간 단조 감소, 문자/음향 오프셋 매핑 일치 |
+| **TS-05** | `phonemeAnalysisUtils.ts` | 음소 분해·50바 파형 매핑·L1 한국인 혼동 음소 진단 | `"think right"` vs ASR 오인식 `"sink light"`, 저에너지 파형 vs 고에너지 파형 | 50개 파형 바 컬러 생성, `r->l`/`th->s` 치환 오류 `substitution` 검출 및 최소대립쌍(`sink`/`light`) 코칭 리포트 생성 |
+| **TS-06** | `studentGamificationService.ts` | 발음 콤보 경험치 누적·커스텀 이벤트·레벨/칭호(1~50) 계산 | 콤보 1~5단계 연속 호출, 콤보 상태 손상 입력, EXP 단계별 레벨 산출 | 콤보 보너스 누적(10/25/50/40/65) 및 `wordloop_pron_combo_exp_updated` 이벤트 발행, `sanitizePronunciationComboState` 범위 클램핑, 레벨 1~50 칭호·부스트 정확 산출 |
+
+---
+
+## 2. Phase 2: 확장·스토리지·음성·보안·7차 감사 회귀 시나리오 (`TS-07` ~ `TS-14`)
+
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-07** | `deviceStorageService.ts` | 콤팩트 V2 직렬화·FNV-1a 체크섬·백업 무결성 및 병합 | 단어/문장 데이터 콤팩트 압축·복원, 체크섬 검증, 중복 ID 및 `masteryLevel` 상향 병합 | 무손실 왕복 직렬화, 변조된 백업 JSON 거부, `applyBackupImport('merge')` 시 높은 숙련도/복습 횟수 보존 |
+| **TS-08** | `neuralVoices.ts` | 남/여 뉴럴 성우 카탈로그 균형 및 OS 성별 경계 추론·랭킹 | 전체 `ENGLISH_NEURAL_VOICES` & `KOREAN_NEURAL_VOICES`, `inferOsVoiceGender`, `scoreOsEnglishVoiceNaturalness` | 여성 5명 + 남성 5명 총 10명 영어 뉴럴 음성 및 한국어 남/여 음성(2종) 모두 허용 목록 포함, 단어 경계 정규식 기반 성별 오탐(`custom`→`tom`, `woman`→`man`) 방지, `Natural/Online` OS 음성 우선 랭킹 정확 |
+| **TS-09** | `cognitiveGameEngine.ts` | 인지 게임 3종(연상/구문/속독) 덱 생성 및 힌트·정답 판정 | 내장 어휘 목록, 난이도별 라운드 구성, 오답/정답 선택 | 중복 없는 4지선다 보기 생성, 문맥 힌트 문자열 유효, 빈 목록 입력 시 안전한 빈 덱 반환 |
+| **TS-10** | `petCompanionService.ts` | 펫 성장·진화·발음 콤보 보상·스트릭 보호막·일일 포만감 감쇠 | Stage 1~4 EXP 증가, `rewardPronunciationComboBonus`, 스트릭 2일 결석 + 보호막 보유 | 진화 가능 판별 및 진화 적용, 콤보 구간별 펫 EXP/코인 상승, 보호막 자동 소모 후 스트릭 유지 |
+| **TS-11** | `meaningUtils.ts` · `dateUtils.ts` · `audioWaveformUtils.ts` | 한국어 뜻 정제·날짜/연속일 유틸·음절 강세 및 웨이브폼 정규화 | 품사/괄호/예외 뜻 문자열, 날짜 차이, 음절 수 및 피크 배열 | 깔끔한 한국어 핵심 뜻 추출, KST/로컬 날짜 키 계산 정확, 50바 웨이브폼 `0~1` 정규화 유지 |
+| **TS-12** | `deviceStorageService.ts` · `serverHelpers.ts` | XSS·프로토타입 오염·CSV 수식 인젝션·SSML XML 이스케이프 방어 | `<script>`, `javascript:`, `onerror=`, `__proto__`, `=cmd\|...`, `<break>` 포함 입력 | 스크립트·이벤트 핸들러 제거(단 `lesson=2` 등 정상 단어 보존), `__proto__`/`constructor` 키 차단, CSV `= + - @` 선행 따옴표 이스케이프, XML 특수문자 완전 이스케이프 |
+| **TS-13** | `serverHelpers.ts` | 백엔드 순수 헬퍼(뉴럴 TTS 파라미터, OpenCode 키 형식, 날씨 WMO, AI JSON 파싱) | `rate`/`pitch` 극단값, 구두점 전용 TTS 문자열, OpenCode 키 문자열, WMO 코드 `0/63/95`, 마크다운 펜스 JSON | SSML `rate`/`pitch` 범위 클램핑, 구두점 전용 TTS 거절, 비유효 OpenCode 키 거절, 날씨 등급 정확한 분류, 펜스 JSON 안전 추출 |
+| **TS-14** | 7차 감사 회귀 검증 | 감사에서 수정된 결함 재발 방지 검증 | 선점 취소 콜백, OS 보이스 변경 알림, 혼합 언어 대소문자 검색, OpenCode 비유효 키 400 차단, `lesson=2` 무결성 | 수정된 모든 경계 조건이 회귀 없이 통과 |
+
+---
+
+## 3. Phase 3: 취약 단어 집중 복습 덱 & 가상 스크롤 검증 (`TS-15`)
+
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-15** | `srsEngineService.ts` · `virtualGridUtils.ts` | 취약 단어 판별·점수·사유 배지·보강 패딩 및 반응형 가상 행 분할 | 미학습(level 0, 이력 없음)·완벽암기(level 2)·오답/hard/저 ease/도래/학습 중 어휘, 1열/2열/홀수/비정상 열 수 및 3,210건 배열 | 순수 미학습·완벽암기 제외, 취약 우선순위 점수 및 한글 사유 배지(`오답 N회`, `재도전 필요`, `어려움 표시`, `기억 흔들림`, `복습 도래`, `학습 중`) 일치, 상한·미학습 보강 패딩 정확, 3,210건 2열(1,605행)/1열(3,210행) 무손실 분할 |
+
+---
+
+## 4. 실행 이력 요약 (Execution Summary)
+
+- **최종 실행 버전:** WordLoop `v4.23.0` (`42300`)
+- **실행 명령:** `npm test` (`tsx --test tests/*.test.ts`)
+- **최종 결과:** **15 suites / 45 tests / 45 pass / 0 fail** (소요 시간: `3,476.36ms`)
+
+| 단계 | 파일 | 포함 시나리오 | 테스트 수 | 결과 |
+| :--- | :--- | :--- | :---: | :---: |
+| Phase 1 (핵심 AI·SRS) | `tests/phase1-ai-srs.test.ts` | `TS-01` ~ `TS-03` | 10 | **10/10 PASS** |
+| Phase 1 (지시봉·음소·콤보) | `tests/phase1-speech-gamification.test.ts` | `TS-04` ~ `TS-06` | 8 | **8/8 PASS** |
+| Phase 2 (저장소·음성·게임·펫·유틸) | `tests/phase2-storage-voices-games.test.ts` | `TS-07` ~ `TS-11` | 13 | **13/13 PASS** |
+| Phase 2 (보안·서버헬퍼·7차 회귀) | `tests/phase2-security-audit-regression.test.ts` | `TS-12` ~ `TS-14` | 10 | **10/10 PASS** |
+| Phase 3 (취약 단어 덱·가상 스크롤) | `tests/phase3-weak-deck-virtual.test.ts` | `TS-15` | 4 | **4/4 PASS** |
+| **합계** | **5개 파일** | **`TS-01` ~ `TS-15`** | **45** | **45/45 PASS** |

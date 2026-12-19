@@ -11,8 +11,10 @@ import {
   getAiEngineMode,
   getAuthHeaders,
   getUserGeminiKey,
+  getUserOpenCodeKey,
 } from './apiClient';
 import { safeJsonParse, sanitizeDeepObject, sanitizeSafeText } from './deviceStorageService';
+import { DEFAULT_OPENCODE_FREE_MODELS, validateOpenCodeKeyHeader } from '../utils/serverHelpers';
 import type { FreeAiProviderId, FreeAiRegistrySnapshot } from '../types/freeAi';
 import {
   FREE_AI_DAILY_CHECK_INTERVAL_MS,
@@ -814,7 +816,7 @@ export async function generateBrowserFreeAiText(
   signal?: AbortSignal
 ): Promise<FreeAiGenerationResult> {
   const mode = preferredEngine || getAiEngineMode();
-  if (mode === 'gemini_byok' || mode === 'mlvoca' || mode === 'kilo_free') {
+  if (mode === 'gemini_byok' || mode === 'mlvoca' || mode === 'kilo_free' || mode === 'opencode_zen') {
     throw new Error('Selected engine runs via server proxy');
   }
 
@@ -869,7 +871,7 @@ async function generateBrowserFreeAiJson<T>(
   signal?: AbortSignal
 ): Promise<{ data: T; providerName: string }> {
   const mode = preferredEngine || getAiEngineMode();
-  if (mode === 'gemini_byok' || mode === 'mlvoca' || mode === 'kilo_free') {
+  if (mode === 'gemini_byok' || mode === 'mlvoca' || mode === 'kilo_free' || mode === 'opencode_zen') {
     throw new Error('Selected engine runs via server proxy');
   }
 
@@ -1096,7 +1098,9 @@ export async function runClientSideDailyCheckIfDue(): Promise<void> {
 function shouldPreferBrowserFreeAi(): boolean {
   const mode = getAiEngineMode();
   const hasGeminiKey = Boolean(getUserGeminiKey().trim());
-  if (mode === 'gemini_byok' || mode === 'mlvoca' || mode === 'kilo_free') return false;
+  if (mode === 'gemini_byok' || mode === 'mlvoca' || mode === 'kilo_free' || mode === 'opencode_zen') {
+    return false;
+  }
   if (
     mode === 'ovhcloud_free' ||
     mode === 'pollinations' ||
@@ -1186,6 +1190,34 @@ export async function testFreeAiConnection(
       };
     }
 
+    if (engine === 'opencode_zen') {
+      const userOpenCodeKey = getUserOpenCodeKey().trim();
+      const headers: Record<string, string> = { ...getAuthHeaders(), 'x-ai-engine': 'opencode_zen' };
+      if (userOpenCodeKey) {
+        headers['x-opencode-api-key'] = userOpenCodeKey;
+      }
+      const res = await fetch('/api/free-ai/opencode/test-key', {
+        method: 'POST',
+        headers,
+      });
+      const data = await safeParseApiJson(res);
+      const latencyMs = Date.now() - started;
+      if (res.ok && data?.success) {
+        return {
+          success: true,
+          providerName: data.providerName || 'OpenCode Zen',
+          latencyMs,
+          message: data.message || `연결 성공! [${data.providerName || 'OpenCode Zen'}] (${latencyMs}ms)`,
+        };
+      }
+      if (!data) {
+        throw new Error(
+          'OpenCode Zen은 보안 서버 프록시를 통해 동작합니다. 정적 호스팅에서는 브라우저 직결 무료 AI를 이용해 주세요.'
+        );
+      }
+      throw new Error(data?.error || 'OpenCode Zen 서버 연결 응답을 받지 못했습니다.');
+    }
+
     if (engine === 'kilo_free' || engine === 'mlvoca') {
       const label = engine === 'kilo_free' ? 'Kilo AI Gateway' : 'MLVoca Open Ollama';
       const res = await fetch('/api/ai/explain', {
@@ -1271,6 +1303,101 @@ export async function testFreeAiConnection(
       providerName: engine,
       latencyMs: Date.now() - started,
       message: err?.message || '무료 AI 연결 테스트에 실패했습니다. 잠시 후 다시 시도해 주세요.',
+    };
+  }
+}
+
+export interface OpenCodeModelsSnapshot {
+  models: string[];
+  syncedAt: string | null;
+  source: 'live' | 'cache' | 'default';
+  hasServerEnvKey: boolean;
+}
+
+export async function fetchOpenCodeFreeModels(
+  forceRefresh: boolean = false
+): Promise<OpenCodeModelsSnapshot> {
+  const fallbackModels = [...DEFAULT_OPENCODE_FREE_MODELS];
+  try {
+    const res = forceRefresh
+      ? await fetch('/api/free-ai/opencode/sync-models', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        })
+      : await fetch('/api/free-ai/opencode/models');
+    const data = await safeParseApiJson(res);
+    if (res.ok && data?.success && Array.isArray(data?.models)) {
+      if (data.registry) {
+        saveLocalFreeAiRegistry(normalizeRegistrySnapshot(data.registry), true);
+      }
+      return {
+        models: data.models.filter((m: unknown): m is string => typeof m === 'string' && m.length > 0),
+        syncedAt: typeof data.syncedAt === 'string' ? data.syncedAt : null,
+        source: data.source === 'live' || data.source === 'cache' ? data.source : 'default',
+        hasServerEnvKey: Boolean(data.hasServerEnvKey),
+      };
+    }
+  } catch {}
+  return {
+    models: fallbackModels,
+    syncedAt: null,
+    source: 'default',
+    hasServerEnvKey: false,
+  };
+}
+
+export async function testOpenCodeApiKey(
+  candidateKey: string
+): Promise<{ success: boolean; providerName: string; latencyMs: number; message: string; usedPersonalKey?: boolean }> {
+  const started = Date.now();
+  const keyCheck = validateOpenCodeKeyHeader(candidateKey);
+  if (keyCheck.provided && !keyCheck.valid) {
+    return {
+      success: false,
+      providerName: 'OpenCode Zen',
+      latencyMs: 0,
+      usedPersonalKey: false,
+      message: 'OpenCode API 키 형식이 올바르지 않습니다. (6~256자 영문·숫자·_-. 만 허용)',
+    };
+  }
+  const cleanKey = keyCheck.key;
+  try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'x-ai-engine': 'opencode_zen',
+    };
+    if (cleanKey) {
+      headers['x-opencode-api-key'] = cleanKey;
+    }
+    const res = await fetch('/api/free-ai/opencode/test-key', {
+      method: 'POST',
+      headers,
+    });
+    const data = await safeParseApiJson(res);
+    const latencyMs = Date.now() - started;
+    if (res.ok && data?.success) {
+      return {
+        success: true,
+        providerName: data.providerName || 'OpenCode Zen',
+        latencyMs,
+        usedPersonalKey: Boolean(data.usedPersonalKey),
+        message: data.message || `연결 성공! [${data.providerName || 'OpenCode Zen'}] (${latencyMs}ms)`,
+      };
+    }
+    return {
+      success: false,
+      providerName: 'OpenCode Zen',
+      latencyMs,
+      usedPersonalKey: false,
+      message: data?.error || 'OpenCode Zen API 키 검증에 실패했습니다.',
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      providerName: 'OpenCode Zen',
+      latencyMs: Date.now() - started,
+      usedPersonalKey: false,
+      message: err?.message || 'OpenCode Zen 연결 테스트 중 오류가 발생했습니다.',
     };
   }
 }
@@ -1618,7 +1745,7 @@ export async function generateCustomNagsWithFreeAi(params: {
   const customKey = (params.customGeminiKey || '').trim();
   const mode = getAiEngineMode();
 
-  if (!customKey && mode !== 'gemini_byok' && mode !== 'mlvoca' && mode !== 'kilo_free') {
+  if (!customKey && mode !== 'gemini_byok' && mode !== 'mlvoca' && mode !== 'kilo_free' && mode !== 'opencode_zen') {
     try {
       const prompt = `컨셉: "${safeDirection}"
 엄마(mom)와 아빠(dad)의 3가지 톤(tsundere, strict, affectionate) 한국어 구어체 대본을 3상황(study_start, study_complete, study_delay)에 대해 JSON으로만 생성하세요:

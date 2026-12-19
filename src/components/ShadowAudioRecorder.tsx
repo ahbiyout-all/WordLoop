@@ -71,16 +71,33 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
     return generateReferenceWaveform(targetText);
   }, [targetText]);
 
+  const recordingSessionRef = useRef<number>(0);
+  const isMountedRef = useRef<boolean>(true);
+  const userAudioUrlRef = useRef<string | null>(null);
+
+  const revokeUserAudioUrl = (nextUrl: string | null) => {
+    if (userAudioUrlRef.current && userAudioUrlRef.current !== nextUrl && userAudioUrlRef.current.startsWith('blob:')) {
+      try {
+        URL.revokeObjectURL(userAudioUrlRef.current);
+      } catch {}
+    }
+    userAudioUrlRef.current = nextUrl;
+  };
+
   // Clean up on unmount
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       cleanup();
+      revokeUserAudioUrl(null);
     };
   }, []);
 
   // Reset recording when targetText changes
   useEffect(() => {
     cleanup();
+    revokeUserAudioUrl(null);
     setUserAudioUrl(null);
     setUserWaveform([]);
     setVisualScore(null);
@@ -88,14 +105,21 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
     setIsAnalyzing(false);
   }, [targetText]);
 
-  const cleanup = () => {
+  const cleanup = (invalidateSession: boolean = true) => {
+    if (invalidateSession) {
+      recordingSessionRef.current += 1;
+    }
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+    if (mediaRecorderRef.current) {
       try {
-        mediaRecorderRef.current.stop();
+        mediaRecorderRef.current.ondataavailable = null;
+        mediaRecorderRef.current.onstop = null;
+        if (mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop();
+        }
       } catch {}
       mediaRecorderRef.current = null;
     }
@@ -229,25 +253,36 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
         }
       }
 
+      const sessionId = ++recordingSessionRef.current;
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {
+        if (sessionId !== recordingSessionRef.current) return;
         if (e.data && e.data.size > 0) {
           audioChunksRef.current.push(e.data);
         }
       };
 
       recorder.onstop = async () => {
+        if (!isMountedRef.current || sessionId !== recordingSessionRef.current) return;
         setIsAnalyzing(true);
         try {
           const blobType = mimeType || 'audio/webm';
           const audioBlob = new Blob(audioChunksRef.current, { type: blobType });
           const url = URL.createObjectURL(audioBlob);
+          if (!isMountedRef.current || sessionId !== recordingSessionRef.current) {
+            try {
+              URL.revokeObjectURL(url);
+            } catch {}
+            return;
+          }
+          revokeUserAudioUrl(url);
           setUserAudioUrl(url);
 
           // Extract 50-bin normalized waveform from user recording
           const segment = await decodeAndExtractVoiceSegment(audioBlob, 50);
+          if (!isMountedRef.current || sessionId !== recordingSessionRef.current) return;
           const rawWaveform = segment?.normalizedWaveform || Array(50).fill(0.2);
 
           // Phase-align user waveform to base snippet waveform
@@ -273,10 +308,13 @@ export const ShadowAudioRecorder: React.FC<ShadowAudioRecorderProps> = ({
             onScoreEvaluated(computedScore);
           }
         } catch (err) {
+          if (!isMountedRef.current || sessionId !== recordingSessionRef.current) return;
           console.warn('Waveform comparison error:', err);
           setVisualScore(75);
         } finally {
-          setIsAnalyzing(false);
+          if (isMountedRef.current && sessionId === recordingSessionRef.current) {
+            setIsAnalyzing(false);
+          }
         }
       };
 

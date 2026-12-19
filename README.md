@@ -1,6 +1,6 @@
-# 🔤 WordLoop (v4.19.1)
+# 🔤 WordLoop (v4.23.0)
 
-**WordLoop**는 초·중·고·수능 3,210개 필수 어휘(학년별 맞춤형 실전 예문 포함)와 **모바일 화면 비율 자동 인식·안전 영역(웹 & Android APK)**, **첫 사용자 4단계 인터랙티브 가이드**, **음성별 자동 속도 학습·무드리프트 단어 지시봉**, **레트로 아케이드 28종 SFX**, **확인 후 자동 셀프 교체 업데이터**, **API 키 없는 12종(활성 6대 + 예비 6대) 무료 AI 소프트 가중치 자동 로테이션 · 예비 풀 자동 교체 · 최근 30건 시스템 로그 탭**, **학습 연동 5단계 진화 펫 생츄어리**, **3계층 로컬 파일 시스템·IndexedDB 자동 저장 및 Gzip 동기화**, **TodayHub 3분 집중 루틴**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **학습과학 16종 인지게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 1인 전용 온디바이스 영어 학습 플랫폼입니다.
+**WordLoop**는 초·중·고·수능 3,210개 필수 어휘(반응형 윈도우 가상 스크롤·시작 시 랜덤 정렬·학년별 맞춤형 실전 예문 포함)와 **취약 단어 집중 복습 덱(오답 재큐잉·사유 배지·취약 필터)**, **스튜디오 뉴럴 원어민 남/여 영어 음성 10종(여성 5·남성 5, 한/영 성별 연동)**, **OpenCode Zen 직접 엔진·$0 무료 모델 자동 동기화**, **15개 스위트(45건) 단위테스트 검증**, **90점↑ 연속 발음 콤보 미터 & 학생 EXP·펫 보상 연동**, **발음 3단계 시각 피드백·3스텝 가이드 아이콘**, **모바일 화면 비율 자동 인식·안전 영역(웹 & Android APK)**, **첫 사용자 4단계 인터랙티브 가이드**, **음성별 자동 속도 학습·무드리프트 단어 지시봉**, **레트로 아케이드 28종 SFX**, **확인 후 자동 셀프 교체 업데이터**, **API 키 없는 12종(활성 6대 + 예비 6대) 무료 AI 소프트 가중치 자동 로테이션 · 예비 풀 자동 교체 · 최근 30건 시스템 로그 탭**, **학습 연동 5단계 진화 펫 생츄어리**, **3계층 로컬 파일 시스템·IndexedDB 자동 저장 및 Gzip 동기화**, **TodayHub 3분 집중 루틴**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **학습과학 16종 인지게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 100% 로컬 퍼스트(로그인 없음) 온디바이스 영어 학습 플랫폼입니다.
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -13,13 +13,13 @@
 - **🧭 미니멀 `TodayHub` & `FocusRoutinePlayer` 3분 루틴 (v4.1.0+)**:
   - 복잡한 다중 위젯 대신 **'오늘의 3분 루틴 시작'** CTA와 5개 우선순위 단어 스트립 중심으로 진입 동선을 단순화했습니다.
   - `듣고 뜻 확인 → 4지선다 회상 → 발음/자가 평가(SM-2)` 3단계 루틴을 방해 없이 완주하며, 루틴 시작 시점의 큐 스냅샷을 유지해 진행 도중 카드가 건너뛰지 않습니다.
-- **🧠 클라이언트 SM-2 간격 반복 엔진 (`srsEngineService.ts`)**:
-  - 기존 `masteryLevel (0/1/2)`과 무손실 호환되는 SM-2 알고리즘(`Again / Hard / Good / Easy`)으로 오늘 복습이 필요한 단어와 다음 복습 일정을 자동 스케줄링합니다.
-- **📚 전 학년 맞춤형 3,210개 커리큘럼 어휘 & 실전 예문 (v4.2.0+)**:
-  - 상용구 안내 문구를 전면 제거하고 초등·중학·고등/수능 눈높이에 맞춘 3,210개 고유 영어 예문 및 한국어 번역을 탑재했습니다.
-- **🎙️ AI 음소(Phoneme) 단위 발음 교정 리포트 & 구강 SVG 시각화 (v4.3.0+)**:
-  - 단순 0~100점 숫자 대신 각 음소의 IPA 변화(`/θ/→/s/`, `/r/→/l/`, 어말 자음 탈락 등), 구강 단면도 SVG 조음 위치(혀/치아/입술), 내 녹음 구간 슬라이스 재생, 최소대립쌍(`think ↔ sink`) 비교 드릴을 제공합니다.
-  - API 키 없이 무료 AI 음소 교정을 기본 지원하며, 개인 Gemini 키 등록 시 녹음 오디오 직접 청취 멀티모달 분석(`/api/ai/pronunciation-report`)까지 지원합니다.
+- **🧠 클라이언트 SM-2 간격 반복 & 취약 단어 집중 복습 덱 (`srsEngineService.ts`, v4.23.0)**:
+  - 기존 `masteryLevel (0/1/2)`과 무손실 호환되는 SM-2 알고리즘(`Again / Hard / Good / Easy`)으로 오늘 복습이 필요한 단어를 스케줄링하고, 오답 횟수·`again`/`hard` 평가·낮은 기억 지수 기준의 **취약 단어 집중 복습 덱**(사유 배지 및 오답 1회 자동 재큐잉)을 제공합니다.
+- **📚 전 학년 맞춤형 3,210개 커리큘럼 어휘 · 실전 예문 & 가상 스크롤 (`VocabList.tsx`, v4.23.0)**:
+  - `@tanstack/react-virtual` 반응형 윈도우 가상 스크롤로 3,210개 단어와 문장을 DOM 부하 없이 탐색하며, 초등·중학·고등/수능 눈높이에 맞춘 3,210개 고유 영어 예문 및 한국어 번역을 탑재했습니다.
+- **🎙️ 발음 3단계 시각 피드백 · 90점↑ 콤보 미터 & AI 음소 교정 리포트 (v4.3.0 ~ v4.21.1)**:
+  - `80점↑ 통과 / 50~79점 보완 / 50점↓ 재도전` 상태별 애니메이션·3스텝 가이드 아이콘·80점 합격선 마커·단어별 즉시 듣기 칩을 제공하며, **90점↑ 연속 발음 콤보** 달성 시 학생 EXP와 펫 코인·경험치·간식이 즉시 적립되고 3계층 백업에 안전 보관됩니다.
+  - 단순 0~100점 숫자 대신 각 음소의 IPA 변화(`/θ/→/s/`, `/r/→/l/`, 어말 자음 탈락 등), 구강 단면도 SVG 조음 위치(혀/치아/입술), 내 녹음 구간 슬라이스 재생, 최소대립쌍(`think ↔ sink`) 비교 드릴 및 멀티모달 오디오 정밀 진단(`/api/ai/pronunciation-report`)을 지원합니다.
 - **📱 모바일 화면 비율 자동 인식 & 상단 핀홀·하단 바 겹침 방지 (v4.19.0 ~ v4.19.1)**:
   - `deviceViewportService.ts`가 `visualViewport`·`env(safe-area-inset-*)` 프로브·방향별 기준 높이를 결합해 모바일 웹과 Android WebView/Standalone APK의 상단 카메라 핀홀(노치)·하단 제스처/내비게이션 바·가상 키보드를 자동 감지하고 `--wl-font-scale` 및 25종 모달·시트·전체화면 안전 여백을 보장합니다.
 - **🧭 첫 사용자 4단계 인터랙티브 가이드 & 라이브 지시봉 체험 (v4.18.0+)**:
@@ -49,10 +49,13 @@ npm install
 # 2. 개발 서버 실행 (Port 3000)
 npm run dev
 
-# 3. 타입 검사 (Strict Lint)
+# 3. 단위테스트 실행 (TS-01 ~ TS-15, 45 tests)
+npm test
+
+# 4. 타입 검사 (Strict Lint)
 npm run lint
 
-# 4. 웹 + 서버 프로덕션 빌드
+# 5. 웹 + 서버 프로덕션 빌드
 npm run build
 ```
 
@@ -60,7 +63,7 @@ npm run build
 
 ## 💻 기기별 빌드 및 GitHub 자동 배포 파이프라인
 
-WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.19.1`)으로 동기화합니다.
+WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.22.1`)으로 동기화합니다.
 
 - **Windows PC 데스크톱 앱 (`.exe`)**: `npm run build:pc` 또는 `build-pc.bat`
 - **안드로이드 모바일 앱 (`.apk`)**: `npm run build:android` 또는 `build-android.bat`
@@ -76,23 +79,25 @@ WordLoop/
 ├── .github/workflows/          # GitHub Actions CI/CD (Web/PC/Android/iOS 자동 빌드)
 ├── docs/                       # 프로젝트 표준 문서
 │   ├── README.md               # 프로젝트 핵심 기능 및 스택 요약
-│   ├── ARCHITECTURE.md         # v4.19.1 모바일 뷰포트·안전영역 · 무료 AI 풀 · 3계층 저장소 · 시스템 아키텍처
-│   ├── USER_GUIDE.md           # 첫 사용자 가이드 · 오늘 학습 · 무료 AI 상태판 · 펫 · 저장소 가이드
-│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서 (v4.19.1)
-│   ├── SELF_REFLECTION_AUDIT.md# 5차 자아성찰 및 심층 감사 보고서 (v4.19.1)
+│   ├── ARCHITECTURE.md         # v4.22.1 뉴럴 TTS·OpenCode·발음콤보·안전영역·무료AI·3계층 저장소 아키텍처
+│   ├── USER_GUIDE.md           # 첫 사용자 가이드 · 뉴럴 음성 · 발음 콤보 · 오늘 학습 · 무료 AI 상태판 · 펫 · 저장소 가이드
+│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서 (v4.22.1)
+│   ├── SELF_REFLECTION_AUDIT.md# 7차 자아성찰 및 심층 감사 보고서 (v4.22.1)
+│   ├── TEST_SCENARIOS.md       # 단위테스트 시나리오 및 41/41 통과 이력 (v4.22.1)
 │   ├── PATCH_NOTES.md          # 버전별 패치 노트
 │   └── WorkLog.md              # 마일스톤 작업 이력
 ├── electron/                   # PC 데스크톱 Electron 래퍼 및 샌드박스 FS IPC (main.cjs, preload.cjs)
 ├── scripts/                    # 멀티플랫폼 빌드 및 GitHub 동기화 스크립트
+├── tests/                      # node:test + tsx 단위테스트 스위트 (TS-01 ~ TS-14, 41건)
 ├── src/
-│   ├── components/             # TodayHub, FirstUserGuideModal, FreeAiStatusDashboard, PetSanctuaryModal 등
-│   ├── constants/              # version.ts (Single Source of Truth)
+│   ├── components/             # TodayHub, PronunciationModal, VoiceSelectorPanel, FirstUserGuideModal 등
+│   ├── constants/              # version.ts, neuralVoices.ts
 │   ├── data/                   # 3,210개 교육과정 어휘, 시나리오, 패치노트 데이터
-│   ├── services/               # deviceViewportService, freeAiRegistryCore, petCompanionService, persistentStorageEngine 등
-│   ├── utils/                  # phonemeAnalysisUtils, audioWaveformUtils, speechBatonUtils 등
+│   ├── services/               # speechService, freeAiService, deviceViewportService, petCompanionService 등
+│   ├── utils/                  # serverHelpers, vocabSearchUtils, phonemeAnalysisUtils, speechBatonUtils 등
 │   └── App.tsx                 # 메인 라우트 및 전역 상태/영속성 조율
-├── server.ts                   # Express 프록시 (/api/free-ai/*, /api/ai/*, 일일 점검·자동 교체 + Origin/Rate-Limit 보안)
-└── package.json                # 의존성 및 버전 정보 (v4.19.1)
+├── server.ts                   # Express 프록시 (/api/tts/neural, /api/free-ai/*, /api/ai/* + Origin/Rate-Limit 보안)
+└── package.json                # 의존성 및 버전 정보 (v4.22.1)
 ```
 
 ---

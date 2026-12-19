@@ -449,6 +449,7 @@ export const InlinePronunciationWaveform: React.FC<InlinePronunciationWaveformPr
       onStart: () => setIsPlayingTargetAudio(true),
       onEnd: () => setIsPlayingTargetAudio(false),
       onError: () => setIsPlayingTargetAudio(false),
+      onCancel: () => setIsPlayingTargetAudio(false),
     });
   };
 

@@ -1,18 +1,55 @@
 # WordLoop 자아성찰 및 심층 시스템 감사 보고서 (Self-Reflection & Deep Audit)
 
-**문서 작성일:** 2026-12-02  
-**대상 버전:** WordLoop v4.19.1 (`41901`)  
-**감사 범위:** 5차 전수 자아성찰 감사 (`deviceViewportService.ts`, `FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `Navbar.tsx`, `AudioPlayerBar.tsx`, `server.ts`, `/docs/*`), v4.19.0 모바일 화면 자동 인식·안전 영역(웹·APK), v4.18.0 첫 사용자 단계별 사용법 안내, v4.17.1 4차 지시봉·오디오 감사 및 3차 감사(v4.12.1)
+**문서 작성일:** 2026-12-18  
+**대상 버전:** WordLoop v4.23.0 (`42300`)  
+**감사 범위:** 7차 전수 자아성찰 감사 이력 및 v4.23.0 구조 부채 해소(3,210단어/문장 윈도우 가상 스크롤 도입 · 취약 단어 집중 복습 덱 · Phase 3 단위테스트 `TS-15`)
 
 ---
 
 ## Executive Summary (총괄 요약)
 
-v4.19.1 **5차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.18.0(첫 사용자 4단계 인터랙티브 가이드) 및 v4.19.0(모바일 화면 비율 자동 인식·폰트 스케일링·상단 핀홀/하단 바 안전 영역 보호) 신규 모듈과 `server.ts`·`ErrorBoundary.tsx`·`/docs` 전수 문서를 심층 점검했습니다. 그 결과 **(1) `index.html`(`interactive-widget=resizes-content`) 및 Capacitor `Keyboard.resize="body"` 환경에서 가상 키보드가 열릴 때 `layoutHeight`와 `visualHeight`가 함께 줄어 키보드 감지가 빗나가던 결함**, **(2) 가상 키보드 표시 중 `--wl-font-scale` 축소 점프 및 Android 독립 태블릿(`>=768px`) 상단 핀홀 폴백 누락**, **(3) `FirstUserGuideModal` 닫힘 상태 불필요 스토리지 읽기·단계 이동 시 키보드 미닫힘·`320px` 푸터 가로 넘침**, **(4) `ErrorBoundary` 오류 화면 안전 영역 미적용 및 전체 초기화 시 일부 설정 키(`wordloop_home_view`, `wordloop_baton_voice_calibration_v1`) 잔존**, **(5) `server.ts` 구버전 폴백 표기(`4.8.0`) 및 `apk-release.json` 정화 누락**, **(6) `/docs` 및 루트 `README.md` 버전 드리프트**를 발견해 모두 수정하고 `v4.19.1 (41901)` 기준으로 전체 문서를 현행화했습니다.
+v4.23.0에서는 기존 감사에서 주요 구조 개선 과제로 식별된 **(1) 3,210개 단어/문장 누적 append(`IntersectionObserver`) 렌더링 부채**를 `@tanstack/react-virtual` 반응형 윈도우 가상 스크롤(`useWindowVirtualizer`, 동적 `measureElement`, `groupIntoVirtualRows`)로 해소하고, **(2) 핵심 학습 루프·기억 정착 강화를 위한 취약 단어 집중 복습 덱**(오답 횟수·`again`/`hard` 평가·저 `easeFactor`·도래/학습 중 기반 우선순위, 사유 배지, 오답 1회 자동 재큐잉, `TodayHub`/`VocabList` 원터치 진입)을 100% 로컬 퍼스트(로그인 없음) 원칙 그대로 추가했습니다. Phase 3 단위테스트 `TS-15`를 포함해 **15개 스위트(45개 단위테스트) 전수 통과**를 유지합니다.
 
 ---
 
-## 0. 금번 v4.9.0 ~ v4.19.1 자아성찰 감사 및 수정 내역
+## 0. 금번 v4.9.0 ~ v4.23.0 자아성찰 감사 및 수정 내역
+
+### -0.10 v4.23.0 구조 개선 — 3,210단어/문장 가상 스크롤 전환 & 취약 단어 집중 복습 덱 (`VocabList.tsx`, `virtualGridUtils.ts`, `srsEngineService.ts`, `FocusRoutinePlayer.tsx`, `TodayHub.tsx`, `App.tsx`, `tests/phase3-weak-deck-virtual.test.ts`)
+- **해소한 구조적 한계:**
+  1. **3,210개 단어/문장 DOM 누적 증가:** 기존 `displayLimit` + `IntersectionObserver` 방식은 스크롤할수록 수백~수천 개의 카드 DOM 노드가 영구 누적되어 모바일 메모리·레이아웃 비용이 증가했습니다.
+  2. **취약 어휘 집중 재학습 동선 부재:** SM-2 `lapseCount`와 `again`/`hard` 평가 데이터가 존재해도 사용자가 오답·취약 단어만 즉시 모아 재도전하는 전용 덱과 세션 내 재큐잉 루프가 없었습니다.
+- **적용한 해결책:**
+  - `VocabList.tsx`를 `useWindowVirtualizer` + `groupIntoVirtualRows()`(모바일 1열 / 태블릿·데스크톱 2열) 기반으로 전면 전환하고 행 간격을 `pb-4` 내부 패딩으로 유지해 인라인 파형 확장 시에도 높이를 정확히 재측정하도록 설계했습니다(실제 DOM 카드 수 안내 + 안전 영역 위 `맨 위로` 버튼 포함).
+  - `srsEngineService.ts`에 `isWeakVocabItem`, `computeWeakWordScore`, `getWeakWordReasonLabel`, `getWeakWordStats`, `buildWeakWordReviewDeck`을 추가하고 `FocusRoutinePlayer`(`mode="weak"`, `again` 시 1회 자동 재큐잉), `TodayHub`(`취약 단어 집중 복습`), `VocabList`(`취약 단어만` 토글·바로가기), `App.tsx`에 연결했습니다.
+  - `tests/phase3-weak-deck-virtual.test.ts`(`TS-15`) 4건 검증을 추가해 **15개 스위트 / 45개 테스트 100% 통과**를 확보했습니다.
+
+### -0.9 7차 심층 감사 — 음성 선점 `onCancel` · OS 보이스 비동기/성별 경계 추론 · 혼합 언어 검색 · OpenCode 키/뉴럴 TTS 하드닝 · `serverHelpers` 분리 & 41개 단위테스트 (`speechService.ts`, `neuralVoices.ts`, `VocabList.tsx`, `vocabSearchUtils.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`, `serverHelpers.ts`, `server.ts`, `tests/*.test.ts`)
+- **발견한 결함:**
+  1. **음성 미리듣기/발화 선점 시 재생 UI 고착 (`speechService.ts`, `VoiceSelectorPanel.tsx`, `AudioSettingsModal.tsx`, `PronunciationModal.tsx`, `InlinePronunciationWaveform.tsx`, `SentenceShadowingGame.tsx`, `VocabList.tsx`):** 하나의 `speakWithCallbacks()` 재생 도중 다른 버튼이 새 발화를 시작하거나 `stop()`/`pause()`가 호출되면 이전 발화의 `onEnd`/`onError`가 호출되지 않아 버튼이 영구히 "재생 중" 상태로 남을 수 있었고, `VoiceSelectorPanel`에서 현재 미리듣기 중인 음성을 다시 눌러 정지할 수 없었습니다.
+  2. **비동기 OS 보이스 로딩 미통지 & 성별 추론 오탐 (`speechService.ts`, `AudioPlayerBar.tsx`, `neuralVoices.ts`):** `window.speechSynthesis.onvoiceschanged` 발생 시 `subscribe` 리스너에게 알리지 않아 비동기 로드된 OS 보이스가 UI에 반영되지 않았으며, `inferOsVoiceGender()`가 단순 `.includes()`를 사용해 `"Custom Generic Synthesizer"`가 `"tom"`에 매칭되어 남성으로 오분류되고 `"woman"`이 `"man"`에 오매칭될 위험이 있었습니다(단위테스트 `TS-08`에서 직접 검출).
+  3. **혼합 언어 검색 대소문자 불일치 & 정렬 null 안전성 (`VocabList.tsx`, `vocabSearchUtils.ts`):** 한글 뜻 속에 포함된 대문자 영문 약어(`AI`, `SNS`, `IT`)가 소문자 검색어와 불일치하거나 `null`/`undefined` 필드 정렬 시 런타임 오류가 발생할 수 있었습니다.
+  4. **OpenCode Zen 비유효 개인 키 처리 미흡 (`server.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`):** 잘못된 형식의 `x-opencode-api-key`가 들어와도 서버/클라이언트에서 사전 `400` 거절하지 않거나, 개인 키 인증이 실제로 사용되지 않은 응답에서도 개인 키가 저장될 수 있었습니다.
+  5. **뉴럴 TTS 프록시 중복 호출·메모리 상한 부재 & 입력 살균 경계 버그 (`server.ts`, `src/utils/serverHelpers.ts`):** `/api/tts/neural`에서 발음 불가 구두점 문자열(`"..."`)을 업스트림으로 넘기거나, 동시 동일 문장 요청이 중복 합성되며, MP3 캐시가 바이트 예산 없이 항목 수만 제한했습니다. 또한 `sanitizeInputText`의 인라인 핸들러 정규식에 단어 경계(`\b`)가 없어 `"lesson=2"` 같은 정상 학습 문구가 훼손될 수 있었고, 순수 서버 헬퍼들이 `server.ts`에 인라인 중복되어 단위테스트 재사용이 어려웠습니다.
+- **적용한 해결책:**
+  - `speechService.ts`에 `onCancel?: () => void`, `activeSpeakCancelCallback`, `flushCancelledSpeakCallback()`을 도입하고 `VoiceSelectorPanel`(재클릭 토글 정지 포함)·`AudioSettingsModal`·`PronunciationModal`·`InlinePronunciationWaveform`·`SentenceShadowingGame`·`VocabList` 호출부에 일괄 연동했습니다.
+  - `loadVoices(emitNotify = false)`와 `onvoiceschanged = () => this.loadVoices(true)`를 연결하고 `AudioPlayerBar`가 `subscribe` 시 보이스 목록을 갱신하도록 수정했으며, `neuralVoices.ts`의 `inferOsVoiceGender()`를 단어 경계 정규식 `hasHint()` 및 남/여 배제 규칙으로 교정했습니다.
+  - 공용 `src/utils/vocabSearchUtils.ts`(`matchesVocabSearchQuery`)를 신설해 `VocabList.tsx`의 검색과 null 안전 정렬을 통일했습니다.
+  - 공용 `src/utils/serverHelpers.ts`(15개 순수 헬퍼)를 분리해 `server.ts`와 테스트가 단일 소스를 공유하도록 정리하고, `sanitizeInputText`의 `\bon\w+\s*=` 경계 수정, OpenCode 키 형식 검증(`400` 응답 & 클라이언트 사전 검증·`usedPersonalKey` 저장 가드), `/api/tts/neural`의 `hasSpeakableTtsText`·단일비행(`neuralTtsInFlight`)·`24MB` 바이트 예산 LRU 캐시, `SERVER_APP_VERSION` 동적 계산(`computeVersionCodeFromSemver`)을 적용했습니다.
+  - `docs/TEST_SCENARIOS.md` 및 `tests/*.test.ts`로 Phase 1(`TS-01~TS-06`, 18건) → Phase 2(`TS-07~TS-14`, 23건) 총 **14개 스위트 / 41개 단위테스트 100% 통과**를 확보했습니다.
+
+### -0.8 6차 심층 감사 — 발음/녹음 수명주기 누수 · 마이크 권한 폴스루 · stale prop · 펫 콤보 기분/트렌드 누락 · 3계층 콤보/EXP 영속성 완결 & 전 문서 현행화 (`PronunciationModal.tsx`, `ShadowAudioRecorder.tsx`, `petCompanionService.ts`, `studentGamificationService.ts`, `deviceStorageService.ts`, `persistentStorageEngine.ts`, `ErrorBoundary.tsx`, `App.tsx`, `/docs/*`)
+- **발견한 결함:**
+  1. **음성인식·녹음·스트림·타이머·ObjectURL 언마운트/전환 누수 및 stale prop (`PronunciationModal.tsx`):** `App.tsx`가 모달 종료 시 조건부 언마운트(`pronunciationModalText !== null`)를 수행하지만 `[isOpen]` 클린업에 `SpeechRecognition.abort()`, `startRecoTimerRef`, `mediaRecorder.onstop=null` + `stop()`, `mediaStream` 트랙 해제, `repeatTimerRef` 해제가 빠져 있었고, `SpeechRecognition` 초기화가 `[targetText]`에 묶여 랜덤 퀴즈 전환 시 구 인스턴스를 해제하지 않고 재생성하고 있었습니다. 또한 `getUserMedia` 거부 `catch` 블록에 `return`이 없어 권한 거부 배너가 뜬 상태에서도 30ms 뒤 `recognition.start()`가 호출되었고, `<AudioWaveform>`에 `currentTargetText` 대신 초기 prop `targetText`가 전달되었으며, `URL.createObjectURL(audioBlob)` 로컬 녹음 스니펫 URL이 삭제/3건 초과 교체/언마운트 시 `revokeObjectURL`되지 않고 있었습니다.
+  2. **섀도우 녹음기 취소 후 비동기 평가 오작동 & ObjectURL 누수 (`ShadowAudioRecorder.tsx`):** `cleanup()`이 `mediaRecorder.onstop = null` 없이 `stop()`만 호출해 타깃 전환이나 언마운트 직후 `onstop`이 늦게 실행되며 `onScoreEvaluated`(발음 콤보 처리)를 잘못 호출하고 `blob:` URL을 회수하지 않는 문제가 있었습니다.
+  3. **펫 기분 지표·7일 트렌드 내 `pronunciation_combo` 누락 (`petCompanionService.ts`):** `getPetSentimentIndicator`의 `hasStudiedToday`와 최근 성취 배지에 `pronComboCount`/`'pronunciation_combo'` 분기가 없었고, `buildPetMoodTrend7Days`와 `rewardPetStudyAction`의 `todayActionsCount`에서도 `pronComboCount`가 빠져 콤보 달성일이 기분 차트에 충분히 반영되지 않았습니다.
+  4. **3계층 저장소·백업 복원·긴급 초기화에서 발음 콤보·보너스 EXP 누락 (`studentGamificationService.ts`, `deviceStorageService.ts`, `persistentStorageEngine.ts`, `ErrorBoundary.tsx`, `App.tsx`):** `pronunciationBonusExp`와 `pronunciationCombo`가 `localStorage`에만 저장되고 `WordLoopBackupPayload`(JSON v2/v3), `PrimaryStateRecord`(`primary_state_v3`), 일일 Gzip 스냅샷, 로컬 폴더 동기화, 부팅 자동 복구에 포함되지 않아 캐시 삭제 복구 및 백업 복원 시 유실되었습니다. 또한 `ErrorBoundary.handleClearCacheAndReload`와 `App.handleResetAllData`에 펫/콤보/발음기록/확인레벨 키 일부가 빠져 있었으며, `App.handleImportData`가 v3 압축 백업·`petState`·`useCallback` 의존성을 온전히 다루지 못했습니다.
+  5. **문서 드리프트 (`/docs/*`, `README.md`, `server.ts`):** `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `USER_GUIDE.md`, `docs/README.md`, `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, 루트 `README.md`가 `v4.19.1`에 머물러 있었습니다.
+- **적용한 해결책:**
+  - `PronunciationModal.tsx`에 `recognitionRef`/`startRecoTimerRef`/`localAudioBlobUrlsRef` 기반 단일 초기화 및 완전 클린업, `getUserMedia` 실패 시 즉시 `return`, `targetText={currentTargetText}`, 스니펫 삭제/축출/언마운트 `revokeObjectURL` 회수를 적용하고 콤보 저장 로직을 `studentGamificationService.ts` 공용 API로 통합했습니다.
+  - `ShadowAudioRecorder.tsx`에 `recordingSessionRef`/`isMountedRef`/`userAudioUrlRef` 가드와 `ondataavailable/onstop` 해제를 도입해 취소·언마운트 후 고아 평가 및 `blob:` 누수를 원천 차단했습니다.
+  - `petCompanionService.ts`의 `hasStudiedToday`, 최근 성취 배지(`'pronunciation_combo'`), `todayLedgerUnits`, `todayActionsCount`에 `pronComboCount`를 통합 반영했습니다.
+  - `studentGamificationService.ts`, `deviceStorageService.ts`, `persistentStorageEngine.ts` 전반에 `pronunciationBonusExp` 및 `pronunciationCombo` 정화·직렬화·스마트 병합·IndexedDB/폴더 복구 파이프라인을 통합하고, `ErrorBoundary` 및 `App.tsx`(`handleResetAllData`, `handleImportData` v1/v2/v3/.gz 통합 및 의존성 완결)를 보완했습니다.
+  - `/docs/*` 전 문서 및 루트 `README.md`, `server.ts` 폴백 버전을 `v4.21.1 (42101)` 기준으로 동기화했습니다.
 
 ### -0.7 5차 심층 감사 — 리사이즈 모드 가상 키보드 감지 · 태블릿 안전영역 · 온보딩 320px/스토리지 · 초기화 완결성 & 전 문서 현행화 (`deviceViewportService.ts`, `FirstUserGuideModal.tsx`, `ErrorBoundary.tsx`, `App.tsx`, `server.ts`, `/docs/*`)
 - **발견한 결함:**
@@ -176,13 +213,14 @@ v4.19.1 **5차 자아성찰(Self-Reflection & Deep Audit)**에서는 v4.18.0(첫
 
 ---
 
-## 3. 종합 품질 검증 지표 (v4.19.1 Verification)
+## 3. 종합 품질 검증 지표 (v4.22.1 Verification)
 
 | 검증 항목 | 상태 | 검증 근거 |
 | :--- | :---: | :--- |
-| **모바일 뷰포트·키보드·안전영역** | **Verified** | `deviceViewportService.ts` 방향별 기준 높이·`focusin/out` 키보드 감지, `--wl-font-scale` 안정화 및 Android 태블릿 폴백 적용 |
-| **온보딩 가이드·오류 복구·초기화** | **Verified** | `FirstUserGuideModal` 지연 조회·입력 블러·320px 푸터, `ErrorBoundary` 안전 여백 및 `App.tsx` 전체 초기화 키 완결 |
-| **지시봉 레이아웃·슬라이더 보정·콜백 경합** | **Verified** | `BatonTrackedText` singleLine 공백/스크롤, `speechService` 경과시간 보존·`speakCallbacksSeq` 가드·콜백 복구, `audioEngine` 실제 완료 대기 반영 |
-| **서버 프록시 · 입력 정화 · 레이트 리밋** | **Verified** | `server.ts` 고정 HTTPS 화이트리스트, 사설 IP 차단, `sanitizeObjectDeep()` 정화, 삼중 Rate Limit 및 `4.19.1` 동적 버전 응답 |
-| **TypeScript & Vite 프로덕션 빌드 (`compile_applet` + `lint_applet`)** | **Verified** | `tsc --noEmit` 0 에러 및 `vite build` + `dist/server.cjs`(`4.19.1` / `41901`) 빌드 검증 완료 |
-| **블로킹 다이얼로그(`alert`) & 위험 DOM 싱크 점검** | **Verified** | `src/` 및 `server.ts` 전역 `grep` 기준 실행 코드 0건 확인 |
+| **단위테스트 스위트 (`npm test`)** | **Verified** | `TS-01 ~ TS-14` 총 **14개 스위트 / 41개 테스트 전수 통과** (`0 fail`, `2,217.80ms`) |
+| **음성 선점 취소 · OS 보이스 비동기/성별 추론** | **Verified** | `onCancel`/`flushCancelledSpeakCallback()`, `onvoiceschanged` 리스너 통지 및 `inferOsVoiceGender()` 단어 경계 정규식 수정 완료 |
+| **혼합 언어 검색 · 정렬 null 안전성** | **Verified** | `vocabSearchUtils.ts`(`matchesVocabSearchQuery`) 적용으로 대소문자 혼합 검색 및 null 안전 정렬 보장 |
+| **뉴럴 TTS 단일비행·바이트예산 캐시 · OpenCode 키 검증** | **Verified** | `server.ts` `/api/tts/neural` 구두점 차단·`neuralTtsInFlight`·`24MB` LRU 퇴거 및 `/api/free-ai/opencode/test-key` 비유효 키 HTTP `400` 거절 |
+| **발음·녹음 수명주기 · 콤보 EXP · 3계층 복구** | **Verified** | `PronunciationModal`·`ShadowAudioRecorder` 자원 회수 및 `studentGamificationService`·`petCompanionService`·`persistentStorageEngine` 동기화 |
+| **공용 보안 헬퍼 · 정적 싱크 점검** | **Verified** | `src/utils/serverHelpers.ts` 분리, `sanitizeInputText` 단어 경계 수정(`lesson=2` 보존), `dangerouslySetInnerHTML`/`eval`/`window.alert` 0건 |
+| **TypeScript & Vite 프로덕션 빌드 (`compile_applet` + `lint_applet`)** | **Verified** | `v4.22.1` (`42201`) 기준 최종 빌드·린트 및 라이브 `/api/health`·`/api/free-ai/opencode/test-key` 검증 완료 |

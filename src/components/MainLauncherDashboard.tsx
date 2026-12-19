@@ -17,6 +17,7 @@ interface MainLauncherDashboardProps {
   onSwitchToListMode: () => void;
   onOpenProfileModal?: () => void;
   onStartFocusRoutine?: () => void;
+  onStartWeakWordDeck?: () => void;
   onOpenJsonBackup?: () => void;
   onChangeMastery?: (id: string, level: 0 | 1 | 2) => void;
   onOpenPetSanctuary?: () => void;

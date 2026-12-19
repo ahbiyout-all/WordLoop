@@ -1,8 +1,52 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
-**최종 작업 일시:** 2026-12-04  
-**현재 버전:** WordLoop v4.21.0 (`42100`)  
+**최종 작업 일시:** 2026-12-18  
+**현재 버전:** WordLoop v4.23.0 (`42300`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.23.0 — 취약 단어 집중 복습 덱 · 3,210단어/문장 가상 스크롤 도입 & 단위테스트 45건 통과
+- **취약 단어 집중 복습 덱 & 오답 1회 재큐잉 (`src/services/srsEngineService.ts`, `src/components/FocusRoutinePlayer.tsx`, `src/components/TodayHub.tsx`, `src/components/VocabList.tsx`, `src/App.tsx`)**:
+  - `isWeakVocabItem`, `computeWeakWordScore`, `getWeakWordReasonLabel`, `getWeakWordStats`, `buildWeakWordReviewDeck` 구현 및 순수 미학습 단어 제외 기준 확립.
+  - `FocusRoutinePlayer` `mode="weak"`(사유 배지 + `again` 시 1회 자동 재큐잉), `TodayHub` 히어로 진입 버튼, `VocabList` `취약 단어만` 토글·바로가기 연동 완료(100% 로컬 퍼스트, 로그인 없음).
+- **3,210단어·문장 반응형 윈도우 가상 스크롤 (`@tanstack/react-virtual`, `src/utils/virtualGridUtils.ts`, `src/components/VocabList.tsx`)**:
+  - 누적 append 방식 제거 후 `useWindowVirtualizer` + `measureElement` + `groupIntoVirtualRows`(모바일 1열 / 태블릿·데스크톱 2열) 전환, 렌더링 DOM 카드 수 표시 및 안전 영역 위 `맨 위로` 버튼 추가 완료.
+- **Phase 3 단위테스트(`TS-15`) 확장 & 버전/문서 동기화 (`tests/phase3-weak-deck-virtual.test.ts`, `/docs/*`)**:
+  - `npm test` 실행 결과 **15 suites / 45 tests / 45 pass / 0 fail**(`3,476.36ms`) 달성 및 전 버전/문서 `v4.23.0 (42300)` 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.22.1 — 7차 자아성찰 심층 감사 · 결함 수정 & Phase 1~2 단위테스트 41건 전수 통과
+- **음성 선점 취소(`onCancel`) · 비동기 OS 보이스 로딩 · 성별 경계 추론 수정 (`src/services/speechService.ts`, `src/constants/neuralVoices.ts`, `VoiceSelectorPanel.tsx`, `AudioSettingsModal.tsx`, `AudioPlayerBar.tsx`, `PronunciationModal.tsx`, `InlinePronunciationWaveform.tsx`, `SentenceShadowingGame.tsx`, `VocabList.tsx`)**:
+  - `flushCancelledSpeakCallback()` 도입 및 7개 호출부 `onCancel` 연동, `VoiceSelectorPanel` 재클릭 정지 토글, `onvoiceschanged` 리스너 통지, 단위테스트 `TS-08`에서 검출된 `inferOsVoiceGender()` 단어 경계 정규식(`hasHint`) 수정 완료.
+- **혼합 언어 검색 · OpenCode 키 검증 · 뉴럴 TTS 단일비행/바이트 예산 캐시 · `serverHelpers` 분리 (`src/utils/vocabSearchUtils.ts`, `src/utils/serverHelpers.ts`, `src/services/freeAiService.ts`, `src/components/ApiKeyModal.tsx`, `server.ts`)**:
+  - `matchesVocabSearchQuery` 및 null 안전 정렬 적용, OpenCode 비유효 키 서버 `400` 거절 및 클라이언트 사전 검증·`usedPersonalKey` 조건부 저장, `/api/tts/neural` 구두점 필터·단일비행 중복 합류·`24MB` LRU 캐시, `sanitizeInputText` 단어 경계 수정(`lesson=2` 보존) 완료.
+- **단위테스트 스위트 구축 & 전 `/docs` 동기화 (`docs/TEST_SCENARIOS.md`, `tests/*.test.ts`, `/docs/*`)**:
+  - Phase 1(`TS-01~TS-06`, 18건) 및 Phase 2(`TS-07~TS-14`, 23건) 확장 실행 결과 **14 suites / 41 tests / 41 pass / 0 fail**(`2,217.80ms`) 달성 및 전 버전/문서 `v4.22.1 (42201)` 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.22.0 — 스튜디오 뉴럴 남/여 영어 음성 10종 · OpenCode Zen 직접 연동 & 시작 시 랜덤 정렬
+- **원어민 뉴럴 TTS 엔진 & 남/여 10종 보이스 (`server.ts`, `src/constants/neuralVoices.ts`, `src/services/speechService.ts`, `src/components/VoiceSelectorPanel.tsx`, `AudioSettingsModal.tsx`, `AudioPlayerBar.tsx`, `VocabList.tsx`)**:
+  - `msedge-tts` 기반 `GET /api/tts/neural` 프록시(허용 보이스 화이트리스트, XML 이스케이프, 속도/피치 클램핑, LRU MP3 버퍼 캐시) 구축.
+  - 미국/영국/호주 여성 5종(`Ava`, `Aria`, `Jenny`, `Hollie`, `Natasha`) · 남성 5종(`Andrew`, `Brian`, `Guy`, `Oliver`, `William`)과 한국어 성별 매칭(`SunHi`/`InJoon`), 성별 필터 + 1-tap 미리듣기 UI 통합, OS 음성 자연스러움 점수 정렬 및 구형 기계음 기본값 자동 마이그레이션 완료.
+- **OpenCode Zen 직접 선택 · $0 무료 모델 자동 동기화 · 개인 키(BYOK) 지원 (`server.ts`, `src/services/apiClient.ts`, `src/services/freeAiService.ts`, `src/components/ApiKeyModal.tsx`, `src/components/ErrorBoundary.tsx`)**:
+  - OpenCode 공식 카탈로그 `$0` 모델 자동 동기화(`GET /api/free-ai/opencode/models`, `POST /api/free-ai/opencode/sync-models`), 키 연결 테스트(`POST /api/free-ai/opencode/test-key`), `x-opencode-api-key` 및 `OPENCODE_API_KEY` 우선순위 처리 구현.
+- **앱 시작 시 단어장·문장장 기본 랜덤 정렬 (`src/components/VocabList.tsx`)**:
+  - 세션 기본 정렬 모드 `'random'` 및 결정론적 `hashIdWithSeed` 안정화 적용.
+
+---
+
+## 📌 Milestone: v4.21.1 — 6차 자아성찰(Self-Reflection & Deep Audit) 심층 감사 · 음성/녹음 누수 및 3계층 콤보 영속성 수정 & `/docs` 전면 동기화
+- **발음 측정·섀도우 녹음기 수명주기 및 상태 동기화 수정 (`src/components/PronunciationModal.tsx`, `src/components/ShadowAudioRecorder.tsx`)**:
+  - `PronunciationModal`의 `SpeechRecognition` 단일 초기화·언마운트 정리, `startRecoTimerRef`/`repeatTimerRef`/`MediaRecorder`/`mediaStream`/로컬 `blob:` ObjectURL 회수, `getUserMedia` 실패 시 즉시 `return`, `<AudioWaveform targetText={currentTargetText} />` 교정 완료.
+  - `ShadowAudioRecorder`에 `recordingSessionRef`/`isMountedRef`/`userAudioUrlRef` 가드와 리스너 해제를 적용해 취소·언마운트 후 비동기 평가 오작동 및 `blob:` 누수 제거.
+- **펫 콤보 지표·3계층 영속성·초기화·가져오기 통합 (`src/services/petCompanionService.ts`, `src/services/studentGamificationService.ts`, `src/services/deviceStorageService.ts`, `src/services/persistentStorageEngine.ts`, `src/components/ErrorBoundary.tsx`, `src/App.tsx`)**:
+  - `petCompanionService`의 `hasStudiedToday`, 최근 성취 배지(`pronunciation_combo`), 7일 기분 차트, `todayActionsCount`에 `pronComboCount` 반영.
+  - `pronunciationCombo`/`pronunciationBonusExp`를 JSON v2/v3 백업, IndexedDB `primary_state_v3`·일일 스냅샷, 로컬 폴더 동기화/자동 복구에 통합하고, `ErrorBoundary` 및 `App.tsx`(`handleResetAllData`, `handleImportData` v1/v2/v3/.gz 통합 및 의존성 배열) 완결.
+- **`/docs` 전체 문서 및 버전 메타데이터 `v4.21.1 (42101)` 동기화**:
+  - `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `USER_GUIDE.md`, `PATCH_NOTES.md`, `WorkLog.md`, `docs/README.md`, `README.md` 및 `version.ts`/`package.json`/`metadata.json`/`index.html`/`server.ts`/`patchNotesData.ts` 일괄 현행화 완료.
 
 ---
 

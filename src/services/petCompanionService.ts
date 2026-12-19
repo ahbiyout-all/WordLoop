@@ -1061,6 +1061,7 @@ export function getPetSentimentIndicator(params: {
     state.dailyLedger.vocabIds.length > 0 ||
     state.dailyLedger.gameCount > 0 ||
     state.dailyLedger.pronCount > 0 ||
+    (state.dailyLedger.pronComboCount ?? 0) > 0 ||
     state.dailyLedger.focusCount > 0 ||
     state.dailyLedger.questClaimed;
 
@@ -1142,6 +1143,15 @@ export function getPetSentimentIndicator(params: {
         shortLabel: '발음 굿!',
         detail: '방금 통과한 멋진 영어 발음 실력에 감탄하고 있어요!',
         tone: 'emerald',
+      };
+    }
+    if (act.type === 'pronunciation_combo') {
+      return {
+        sentiment: 'happy',
+        emoji: '🔥',
+        shortLabel: '발음 콤보!',
+        detail: '연속 90점+ 발음 콤보 보너스에 펫도 신나서 환호하고 있어요!',
+        tone: 'amber',
       };
     }
     if (act.type === 'game_round' && (act.score ?? 0) >= 80) {
@@ -1319,6 +1329,7 @@ export function buildPetMoodTrend7Days(params: {
       ? state.dailyLedger.vocabIds.length +
         state.dailyLedger.gameCount +
         state.dailyLedger.pronCount +
+        (state.dailyLedger.pronComboCount ?? 0) +
         state.dailyLedger.focusCount * 2 +
         (state.dailyLedger.questClaimed ? 4 : 0)
       : 0;
@@ -1947,6 +1958,7 @@ export function rewardPetStudyAction(
     ledger.vocabIds.length +
     ledger.gameCount +
     ledger.pronCount +
+    (ledger.pronComboCount ?? 0) +
     ledger.focusCount * 2 +
     (ledger.questClaimed ? 4 : 0);
 

@@ -14,9 +14,112 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.21.0',
+    version: '4.23.0',
     date: '2026-12',
     isLatest: true,
+    tagline: '핵심 학습 루프 강화: 취약 단어 집중 복습 덱(오답 재큐잉·사유 배지·취약 필터) & 3,210단어/문장 반응형 윈도우 가상 스크롤(@tanstack/react-virtual) 도입 (100% 로컬 퍼스트)',
+    highlights: [
+      {
+        category: '🎯 취약 단어 집중 복습 덱 & 오답 재도전 루프 (srsEngineService · FocusRoutinePlayer · TodayHub · VocabList · App)',
+        items: [
+          '🧠 [취약도 우선순위 점수 및 사유 배지 (`srsEngineService.ts`)]: 오답 횟수(`lapseCount`), 최근 평가(`again`/`hard`), 낮은 기억 지수(`easeFactor < 2.2`), 복습 도래(`overdue`), 학습 중(`level 1`) 상태를 종합해 점수를 산출하며 순수 미학습 단어는 오답 통계에서 제외했습니다. 카드 상단에 `오답 N회`, `재도전 필요`, `어려움 표시`, `기억 흔들림`, `복습 도래`, `학습 중` 배지를 표시합니다.',
+          '🔁 [취약 모드 1회 자동 재큐잉 (`FocusRoutinePlayer.tsx`)]: 집중 복습 모드(`mode="weak"`)에서 `다시(Again)`를 선택하면 해당 단어가 큐 끝으로 1회 재삽입되어(`방금 놓친 단어 재도전` 안내) 같은 세션 안에서 즉시 재확인할 수 있습니다.',
+          '🏠 [홈·단어장 원터치 진입 & 취약 필터 (`TodayHub.tsx` · `VocabList.tsx`)]: `TodayHub` 히어로 카드의 `취약 단어 집중 복습 (N)` 버튼과 `VocabList` 필터 바의 `취약 단어만 (N)` 토글·`집중 복습 덱` 바로가기를 추가했습니다(미학습 상태에서도 바로 시작할 수 있도록 선택적 보강 패딩 지원).',
+        ],
+      },
+      {
+        category: '⚡ 3,210단어·문장 반응형 윈도우 가상 스크롤 도입 (`@tanstack/react-virtual` · `virtualGridUtils.ts` · `VocabList.tsx`)',
+        items: [
+          '🚀 [실제 렌더링 DOM 상수화 및 동적 높이 측정]: 기존 누적 append(`IntersectionObserver`) 방식을 `@tanstack/react-virtual` `useWindowVirtualizer`로 전면 교체해 3,210개 단어와 문장을 스크롤해도 화면 근처 행만 DOM에 유지하고, 인라인 발음 파형 확장·열 전환·탭 전환 시 높이를 정확히 재측정합니다.',
+          '📱 [반응형 1열/2열 분할 & 편의 UI]: `matchMedia` 기준 모바일 1열 / 태블릿·데스크톱 2열 그리드를 `groupIntoVirtualRows()`로 안정 분할하고, 전체 대비 현재 DOM 렌더링 카드 수 안내와 하단 안전 영역 위 `맨 위로` 플로팅 버튼을 제공합니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 3 단위테스트 확장(`TS-15`) & 문서 동기화',
+        items: [
+          '✅ [15개 스위트 · 45개 단위테스트 100% 통과 (`tests/phase3-weak-deck-virtual.test.ts`)]: 취약 단어 판별·우선순위 점수·사유 배지·통계·보강 패딩과 반응형 가상 그리드 행 분할(3,210건 포함)을 검증하고 `/docs/*` 및 버전을 `v4.23.0 (42300)`으로 현행화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.22.1',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '7차 자아성찰(Self-Reflection & Deep Audit) 심층 감사: 음성 선점 취소(onCancel) · OS 보이스 비동기·성별 추론 경계 · 혼합 언어 검색 · OpenCode 키 검증/단일비행 뉴럴 TTS 캐시 · 공용 serverHelpers 분리 & 14개 스위트(41개) 단위테스트 구축',
+    highlights: [
+      {
+        category: '🛠️ 7차 심층 감사(Deep Audit) 음성 재생 · 검색 · 뉴럴 TTS · OpenCode Zen · 보안 하드닝 (speechService · neuralVoices · VocabList · freeAiService · serverHelpers · server.ts)',
+        items: [
+          '🔇 [음성 미리듣기/발화 선점 시 UI 고착 방지 (`speechService` · 7개 컴포넌트)]: 다른 음성을 누르거나 정지할 때 이전 `speakWithCallbacks()`의 `onCancel` 콜백이 즉시 호출되도록 `flushCancelledSpeakCallback()`을 도입해 `VoiceSelectorPanel`(재클릭 정지 토글 포함)·`AudioSettingsModal`·`PronunciationModal`·`VocabList`·`InlinePronunciationWaveform`·`SentenceShadowingGame`의 재생 버튼 로딩 상태 고착을 해소했습니다.',
+          '🎙️ [비동기 OS 보이스 로딩 · 성별 단어 경계 추론 & 혼합 언어 검색 (`speechService` · `neuralVoices` · `AudioPlayerBar` · `VocabList` · `vocabSearchUtils`)]: `window.speechSynthesis.onvoiceschanged` 발생 시 `subscribe` 리스너에게 갱신을 통지하고, 단위테스트에서 적발된 `inferOsVoiceGender()`의 부분문자열 오탐(`custom`→`tom`, `woman`→`man`)을 단어 경계 정규식(`hasHint`)으로 교정했습니다. 또한 `VocabList` 한글 뜻 속 영문 약어(`AI`, `SNS`)와 소문자 검색어 대소문자 불일치·정렬 null 안전성을 해결했습니다.',
+          '🔑 [OpenCode Zen 개인 키 검증 · 뉴럴 TTS 단일비행 & 바이트 예산 캐시 · `serverHelpers` 분리 (`server.ts` · `serverHelpers.ts` · `ApiKeyModal` · `freeAiService`)]: 비유효 OpenCode 키 전송 시 서버 `400` 거절 및 클라이언트 사전 검증·`usedPersonalKey` 조건부 저장을 적용하고, `/api/tts/neural`에 `hasSpeakableTtsText` 가드·단일비행(`neuralTtsInFlight`) 중복 합류·`24MB` 바이트 예산 LRU 퇴거를 구현했습니다. 아울러 `sanitizeInputText`의 `lesson=2` 단어 경계 버그를 수정하고 서버 순수 헬퍼 15종을 `src/utils/serverHelpers.ts`로 분리했습니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 1~2 확장 단위테스트 스위트 구축 및 전 `/docs` 동기화 (`tests/*.test.ts` · `docs/TEST_SCENARIOS.md` · `/docs/*`)',
+        items: [
+          '✅ [14개 테스트 스위트 · 41개 단위테스트 100% 통과 (`npm test`)]: `TS-01~TS-06`(Phase 1 핵심 AI·SRS·지시봉·음소·콤보)에서 `TS-07~TS-14`(Phase 2 스토리지·성우 카탈로그·인지게임·펫·유틸·보안·7차 감사 회귀)까지 확장해 외부 의존성 없는 `node:test` 기반 41개 검증을 모두 통과했습니다.',
+          '📚 [전 `/docs` 문서 v4.22.1 현행화]: `TEST_SCENARIOS.md`, `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `USER_GUIDE.md`, `PATCH_NOTES.md`, `WorkLog.md`, `docs/README.md`, `README.md`를 `v4.22.1 (42201)` 기준으로 동기화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.22.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '스튜디오 뉴럴 원어민 남/여 영어 음성 10종(여성 5 · 남성 5 · 한/영 성별 자동 매칭), OpenCode Zen 직접 엔진 · $0 무료 모델 자동 동기화 · 개인 키 지원 & 앱 시작 시 랜덤 단어 정렬 적용',
+    highlights: [
+      {
+        category: '🗣️ 자연스러운 원어민 남/여 뉴럴 영어 음성 10종 & 지시봉·폴백 업그레이드 (server.ts · neuralVoices.ts · speechService.ts · VoiceSelectorPanel.tsx · AudioSettingsModal · VocabList · AudioPlayerBar)',
+        items: [
+          '🎙️ [고품질 뉴럴 음성 엔진 (`/api/tts/neural`) 및 남/여 10종 보이스]: 기존 기계적인 OS/단일 웹 음성 대신 Microsoft Edge Neural 고음질 MP3 합성을 안전 서버 프록시(엄격한 허용 보이스 목록·XML 이스케이프·메모리 LRU 캐싱)로 연결해 원어민 회화에 가까운 억양과 연음을 제공합니다.',
+          '👩👨 [여성 5종 + 남성 5종 & 원터치 미리듣기]: 미국·영국·호주 억양의 여성(`Ava`, `Aria`, `Jenny`, `Hollie`, `Natasha`) 및 남성(`Andrew`, `Brian`, `Guy`, `Oliver`, `William`) 음성을 성별 필터와 `▶ 들어보기` 미리듣기 버튼으로 고를 수 있으며, 한국어 뜻 읽기도 선택한 영어 성별에 맞춰 `SunHi`/`InJoon` 뉴럴 음성으로 자연스럽게 매칭됩니다.',
+          '🧭 [지능형 OS 음성 품질 랭킹 & 무중단 오프라인 폴백]: `Natural/Neural/Online/Enhanced/Google` 음성을 우선 배치하고 구형 기계음(`David`/`Zira`/`eSpeak`) 기본값은 자동으로 뉴럴 음성으로 업그레이드하며, 오프라인·정적 환경에서는 성별과 억양이 일치하는 기기 음성과 지시봉으로 매끄럽게 전환됩니다.',
+        ],
+      },
+      {
+        category: '🤖 OpenCode Zen 직접 엔진 선택 · $0 무료 모델 자동 동기화 · 개인 무료 키(BYOK) 지원 (server.ts · apiClient.ts · freeAiService.ts · ApiKeyModal.tsx)',
+        items: [
+          '⚡ [OpenCode Zen 전용 모드 & 실시간 무료 모델 자동 갱신]: OpenCode Zen 공식 카탈로그에서 무료(`$0`) 모델만 6시간 주기 및 수동 버튼(`무료 모델 자동 갱신`)으로 자동 감지·정렬(`big-pickle`, `mimo-v2.6-flash-free`, `deepseek-v4.1-flash-free` 등)하고, 8개 전체 AI 기능 라우트에 직접 연결합니다.',
+          '🔑 [(선택) OpenCode Zen 개인 무료 API 키 등록·검증]: 공용 키가 혼잡(429)할 때 개인 무료 OpenCode 키를 등록·테스트해 우선 사용할 수 있으며, 브라우저 로컬 저장소에만 보관되고 캐시 초기화 시에도 보존됩니다.',
+        ],
+      },
+      {
+        category: '🔀 앱 최초 실행 시 단어장·문장장 기본 랜덤 정렬 (VocabList.tsx)',
+        items: [
+          '🎲 [결정론적 세션 랜덤 정렬]: 앱을 처음 열면 단어장과 문장장이 자동으로 랜덤(`랜덤`) 모드로 체크되어 매 세션 새로운 순서로 학습하며, 북마크/숙달도 변경 시 카드 순서가 뒤섞이지 않도록 안정적으로 유지됩니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.21.1',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '6차 자아성찰(Self-Reflection & Deep Audit) 심층 감사: 발음 녹음·음성인식·Blob 메모리 누수 차단, 펫 콤보 지표·AudioWaveform 목표 문장 동기화, 3계층 백업·복구·초기화 통합 및 전 /docs 문서 현행화',
+    highlights: [
+      {
+        category: '🛠️ 6차 심층 감사(Deep Audit) 발음 오디오 생명주기 · Waveform · 펫 지표 · 3계층 영구 저장 안정화',
+        items: [
+          '🎙️ [발음 녹음·음성인식 생명주기 & Blob URL 누수 차단 (PronunciationModal · ShadowAudioRecorder)]: 모달 닫힘·언마운트·연습 문장 전환·마이크 권한 거부 시 `SpeechRecognition.abort()`, 타이머, `MediaRecorder` 리스너 분리 및 `MediaStream` 트랙 정리를 즉시 보장해 백그라운드 잔류 녹음과 언마운트 후 상태 업데이트를 방지했습니다. 또한 로컬 음성 파형 `blob:` URL을 레지스트리로 추적해 교체·삭제·닫힘 시 `URL.revokeObjectURL()`로 즉시 회수합니다.',
+          '🌊 [AudioWaveform 목표 문장 동기화 & SpeechRecognition 전체 결과 안정화 (PronunciationModal)]: 음성 파형 비교기(`AudioWaveform`)의 `targetText`가 초기 단어에 고정되던 stale prop을 현재 활성 단어·문장(`currentTargetText`)으로 교정하고, 음성 인식 인스턴스를 마운트 1회 초기화·안전 정리 구조로 전환해 최종 발화 판별 정확도를 높였습니다.',
+          '🐾 [펫 컴패니언 발음 콤보 지표 & 3계층 백업·복구·초기화 완전 통합 (petCompanionService · studentGamificationService · deviceStorageService · persistentStorageEngine · App · ErrorBoundary)]: `getPetSentimentIndicator`, `buildPetMoodTrend7Days`, `rewardPetStudyAction`이 `pronComboCount`를 일일 활동 지표로 반영하도록 수정하고, `pronunciationCombo`와 `pronunciationBonusExp`를 JSON/Gzip 백업·IndexedDB·로컬 폴더 동기화 및 전체 초기화·캐시 삭제에 통합했습니다. `App.tsx`의 `handleImportData`도 3계층 복원 파이프라인으로 통합해 콤보·펫·경험치가 손실 없이 복원됩니다.',
+        ],
+      },
+      {
+        category: '📚 전 /docs 기술·보안·자아성찰·출시가이드·DLL·사용자 문서 v4.21.1 동기화',
+        items: [
+          '📝 [전수 문서 현행화]: `SELF_REFLECTION_AUDIT.md`, `SECURITY_REPORT.md`, `ARCHITECTURE.md`, `DLL_SPECS.md`, `PLAYSTORE_LAUNCH_GUIDE.md`, `USER_GUIDE.md`, `PATCH_NOTES.md`, `WorkLog.md`, `docs/README.md` 및 루트 `README.md`를 v4.21.1(42101) 기준으로 일괄 동기화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.21.0',
+    date: '2026-12',
+    isLatest: false,
     tagline: '연속 90점↑ 발음 콤보 미터 애니메이션, 학생 경험치(EXP)·펫 코인·간식 보너스 실시간 연동 & FEVER 마일스톤 시스템 구현',
     highlights: [
       {

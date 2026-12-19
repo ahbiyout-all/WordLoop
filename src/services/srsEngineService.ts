@@ -268,3 +268,159 @@ export function buildTodayRoutineQueue(
 
   return queue;
 }
+
+export interface WeakWordStats {
+  totalWeakCount: number;
+  lapsedCount: number;
+  dueWeakCount: number;
+  learningCount: number;
+}
+
+/**
+ * Determine whether a vocabulary item belongs to the user's weak-word pool.
+ * Includes lapsed words, low-ease words, due/overdue items rated again/hard, and in-progress (level 1) items.
+ * Untouched brand-new (level 0 without SRS history) items are NOT counted as "weak" mistakes.
+ */
+export function isWeakVocabItem(item: VocabItem, nowMs: number = Date.now()): boolean {
+  const level = item.masteryLevel ?? (item.isLearned ? 2 : 0);
+  const srs = item.srs;
+  if (srs) {
+    if ((srs.lapseCount || 0) > 0) return true;
+    if (srs.lastRating === 'again' || srs.lastRating === 'hard') return true;
+    if (typeof srs.easeFactor === 'number' && srs.easeFactor < 2.2) return true;
+    const dueMs = new Date(srs.nextReviewAt).getTime();
+    if (!Number.isNaN(dueMs) && dueMs <= nowMs && level < 2) return true;
+  }
+  return level === 1;
+}
+
+/**
+ * Compute a deterministic weakness priority score (higher = needs urgent targeted review).
+ */
+export function computeWeakWordScore(item: VocabItem, nowMs: number = Date.now()): number {
+  const level = item.masteryLevel ?? (item.isLearned ? 2 : 0);
+  const srs = item.srs;
+  let score = 0;
+
+  if (srs) {
+    const lapses = Math.max(0, srs.lapseCount || 0);
+    score += lapses * 30;
+
+    if (srs.lastRating === 'again') score += 40;
+    else if (srs.lastRating === 'hard') score += 22;
+
+    if (typeof srs.easeFactor === 'number' && srs.easeFactor < 2.5) {
+      score += Math.round((2.5 - srs.easeFactor) * 40);
+    }
+
+    const dueMs = new Date(srs.nextReviewAt).getTime();
+    if (!Number.isNaN(dueMs) && dueMs <= nowMs) {
+      const overdueDays = Math.min(14, Math.max(0, Math.floor((nowMs - dueMs) / DAY_MS)));
+      score += 18 + overdueDays * 2;
+    }
+  }
+
+  if (level === 1) score += 12;
+  else if (level === 0 && srs) score += 16;
+
+  return score;
+}
+
+/**
+ * Return a concise Korean badge describing why a word is prioritized in the weak-word deck.
+ */
+export function getWeakWordReasonLabel(item: VocabItem, nowMs: number = Date.now()): string {
+  const srs = item.srs;
+  if (srs && (srs.lapseCount || 0) >= 2) return `오답 ${srs.lapseCount}회`;
+  if (srs?.lastRating === 'again') return '재도전 필요';
+  if (srs && (srs.lapseCount || 0) === 1) return '오답 1회';
+  if (srs?.lastRating === 'hard') return '어려움 표시';
+  if (srs && typeof srs.easeFactor === 'number' && srs.easeFactor < 2.2) return '기억 흔들림';
+  if (srs) {
+    const dueMs = new Date(srs.nextReviewAt).getTime();
+    if (!Number.isNaN(dueMs) && dueMs <= nowMs) return '복습 도래';
+  }
+  const level = item.masteryLevel ?? (item.isLearned ? 2 : 0);
+  if (level === 1) return '학습 중';
+  return '미암기 보강';
+}
+
+/**
+ * Summarize weak-word pool counts for TodayHub / VocabList badges.
+ */
+export function getWeakWordStats(vocabList: VocabItem[], nowMs: number = Date.now()): WeakWordStats {
+  let totalWeakCount = 0;
+  let lapsedCount = 0;
+  let dueWeakCount = 0;
+  let learningCount = 0;
+
+  for (const item of vocabList) {
+    if (!isWeakVocabItem(item, nowMs)) continue;
+    totalWeakCount += 1;
+    const srs = item.srs;
+    const level = item.masteryLevel ?? (item.isLearned ? 2 : 0);
+    if (srs && ((srs.lapseCount || 0) > 0 || srs.lastRating === 'again')) {
+      lapsedCount += 1;
+    }
+    if (srs) {
+      const dueMs = new Date(srs.nextReviewAt).getTime();
+      if (!Number.isNaN(dueMs) && dueMs <= nowMs) {
+        dueWeakCount += 1;
+      }
+    }
+    if (level === 1) {
+      learningCount += 1;
+    }
+  }
+
+  return { totalWeakCount, lapsedCount, dueWeakCount, learningCount };
+}
+
+/**
+ * Build a targeted weak-word review deck ordered by weakness score.
+ * If the user has fewer than `maxItems` tracked weak words, optionally pads with unlearned (level 0) words.
+ */
+export function buildWeakWordReviewDeck(
+  vocabList: VocabItem[],
+  maxItems: number = 10,
+  nowMs: number = Date.now(),
+  padWithUnlearned: boolean = false
+): VocabItem[] {
+  const limit = Math.max(1, maxItems);
+  const scoredWeak = vocabList
+    .filter((item) => isWeakVocabItem(item, nowMs))
+    .map((item) => ({ item, score: computeWeakWordScore(item, nowMs) }))
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const aLapse = a.item.srs?.lapseCount || 0;
+      const bLapse = b.item.srs?.lapseCount || 0;
+      if (bLapse !== aLapse) return bLapse - aLapse;
+      const aDue = a.item.srs ? new Date(a.item.srs.nextReviewAt).getTime() : 0;
+      const bDue = b.item.srs ? new Date(b.item.srs.nextReviewAt).getTime() : 0;
+      return aDue - bDue;
+    });
+
+  const deck: VocabItem[] = [];
+  const selectedIds = new Set<string>();
+
+  for (const entry of scoredWeak) {
+    if (deck.length >= limit) break;
+    if (!selectedIds.has(entry.item.id)) {
+      selectedIds.add(entry.item.id);
+      deck.push(entry.item);
+    }
+  }
+
+  if (padWithUnlearned && deck.length < limit) {
+    for (const item of vocabList) {
+      if (deck.length >= limit) break;
+      const level = item.masteryLevel ?? (item.isLearned ? 2 : 0);
+      if (level < 2 && !selectedIds.has(item.id)) {
+        selectedIds.add(item.id);
+        deck.push(item);
+      }
+    }
+  }
+
+  return deck;
+}

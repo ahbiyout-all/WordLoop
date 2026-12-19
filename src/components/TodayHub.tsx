@@ -26,7 +26,12 @@ import { ActiveTab, UserProfile, VocabItem, SentenceItem, Goal, DailyGoalHistory
 import { speechService } from '../services/speechService';
 import { getCleanKoreanMeaning } from '../utils/meaningUtils';
 import { calculateStudentLevel } from '../services/studentGamificationService';
-import { getDailySrsSummary, buildTodayRoutineQueue, formatNextReviewLabel } from '../services/srsEngineService';
+import {
+  getDailySrsSummary,
+  buildTodayRoutineQueue,
+  formatNextReviewLabel,
+  getWeakWordStats,
+} from '../services/srsEngineService';
 import { getDeviceStorageStats } from '../services/deviceStorageService';
 import {
   PetCompanionState,
@@ -55,6 +60,7 @@ interface TodayHubProps {
   onSwitchToListMode: () => void;
   onOpenProfileModal?: () => void;
   onStartFocusRoutine: () => void;
+  onStartWeakWordDeck?: () => void;
   onOpenJsonBackup?: () => void;
   onChangeMastery?: (id: string, level: 0 | 1 | 2) => void;
   onOpenPetSanctuary?: () => void;
@@ -75,6 +81,7 @@ export const TodayHub: React.FC<TodayHubProps> = ({
   onSwitchToListMode,
   onOpenProfileModal,
   onStartFocusRoutine,
+  onStartWeakWordDeck,
   onOpenJsonBackup,
   onChangeMastery,
   onOpenPetSanctuary,
@@ -84,6 +91,7 @@ export const TodayHub: React.FC<TodayHubProps> = ({
   const dailyWordGoal = userProfile?.dailyWordGoal || 10;
 
   const srsSummary = useMemo(() => getDailySrsSummary(vocabList), [vocabList]);
+  const weakStats = useMemo(() => getWeakWordStats(vocabList), [vocabList]);
   const todayQueue = useMemo(() => buildTodayRoutineQueue(vocabList, 5, 3), [vocabList]);
 
   const levelInfo = useMemo(
@@ -318,6 +326,21 @@ export const TodayHub: React.FC<TodayHubProps> = ({
               <Play className="w-4 h-4 fill-current" />
               <span>오늘의 3분 루틴 시작</span>
             </button>
+            {onStartWeakWordDeck && (
+              <button
+                type="button"
+                onClick={onStartWeakWordDeck}
+                className={`min-h-[44px] px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  weakStats.lapsedCount > 0
+                    ? 'border-amber-400 dark:border-amber-600/80 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                <span>취약 단어 집중 복습</span>
+                <span className="font-mono-tabular opacity-80">({weakStats.totalWeakCount})</span>
+              </button>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"

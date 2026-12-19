@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.19.1)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.23.0)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -13,7 +13,7 @@
 │     ▼              ▼               ▼                  ▼                    │
 │  TodayHub &     VocabList &     Pronunciation      StatsDashboard (3탭)    │
 │  FocusRoutine   Quiz / Games    Modal + AI         & PetSanctuaryModal     │
-│  (SM-2 SRS)     (React.lazy)    Phoneme Report     & JsonBackupModal       │
+│  (SM-2·취약덱)  (가상스크롤·Lazy) Phoneme Report     & JsonBackupModal       │
 │     │              │               │                  │                    │
 │     └──────────────┴───────┬───────┴──────────────────┘                    │
 │                            ▼                                               │
@@ -22,15 +22,19 @@
 │  │  • deviceViewportService.ts  (모바일 뷰포트·폰트 스케일·안전영역)   │  │
 │  │  • freeAiRegistryCore.ts     (가중치 로테이션·일일점검·예비풀 교체)  │  │
 │  │  • freeAiService.ts          (브라우저 직결·텔레메트리·정적폴백)    │  │
-│  │  • srsEngineService.ts       (SM-2 복습 간격 · Today 큐 생성)        │  │
+│  │  • srsEngineService.ts       (SM-2 복습 간격 · 취약 단어 집중 덱)    │  │
+│  │  • virtualGridUtils.ts       (3,210단어 반응형 가상 행 분할)         │  │
 │  │  • cognitiveGameEngine.ts    (ZPD 난이도 · JOL 보정 · 3단계 비계)     │  │
 │  │  • petCompanionService.ts    (5단계 펫·Hunger·Boost·Pokedex·스트릭)  │  │
 │  │  • petWeatherService.ts      (Open-Meteo·IP 기반 실시간 날씨 연동)    │  │
 │  │  • persistentStorageEngine.ts(IndexedDB Blob · Gzip · 로컬폴더 동기화)│  │
 │  │  • deviceStorageService.ts   (Compact v2 델타 · Schema v3 .json.gz)  │  │
 │  │  • autoSavePersistenceService.ts (종료 동기 델타 스냅샷 보호)         │  │
-│  │  • speechService.ts          (음성학습·무드리프트·시퀀스가드 TTS)    │  │
+│  │  • speechService.ts          (뉴럴TTS·onCancel·비동기OS·지시봉)     │  │
 │  │  • speechBatonUtils.ts       (음절·휴지 프로소디·음향가중치 매핑)   │  │
+│  │  • neuralVoices.ts           (남/여 10종 + 한/영·경계 성별추론)     │  │
+│  │  • vocabSearchUtils.ts       (혼합 언어 대소문자 무관 null안전 검색) │  │
+│  │  • serverHelpers.ts          (공용 정화·TTS·키·날씨·JSON 순수헬퍼)   │  │
 │  │  • BatonTrackedText.tsx      (O(1) sourceId·단일행/자동스크롤 UI)   │  │
 │  │  • audioEngine.ts            (DTW·완료콜백 기반 순차 발음 비교)     │  │
 │  │  • sfxEngine.ts              (레트로 아케이드 28종 SFX·5영역 제어)   │  │
@@ -46,7 +50,9 @@
 │                                                                            │
 │  • Security Middlewares: Origin/Referer 검증 · 삼중 티어 Rate Limiting     │
 │  • GET  /healthz · /api/health       (Cloud Run 헬스 & no-store live 버전) │
+│  • GET  /api/tts/neural              (뉴럴 10+2종·단일비행·24MB LRU)   │
 │  • GET/POST /api/free-ai/status|logs|health-check|report-telemetry|recover │
+│  • GET/POST /api/free-ai/opencode/models|sync-models|test-key          │
 │  • GET  /api/weather|/api/weather/search (사설 IP 차단·좌표 검증 날씨 프록시)│
 │  • GET  /api/apk/info                (디스크 검증 기반 live APK 메타)      │
 │  • GET  /api/dictionary/lookup       (FreeDictionary + Wiktionary + AI)    │
@@ -72,9 +78,10 @@
 - **`TodayHub.tsx` & `FocusRoutinePlayer.tsx`**:
   - 초기 진입 시 즉시 로드되는 초심자 친화형 홈 허브와 3단계 집중 루틴 플레이어(`듣고 뜻 확인 → 4지선다 회상 → 발음/자가 평가`).
   - 루틴 시작 시 `sessionQueue`를 스냅샷해 SM-2 등급 반영 중 카드가 밀리거나 누락되지 않습니다.
-- **`PronunciationModal.tsx` & `PronunciationCorrectionReport.tsx`**:
+- **`PronunciationModal.tsx`, `ShadowAudioRecorder.tsx` & `PronunciationCorrectionReport.tsx`**:
   - DTW 기반 실시간 파형 비교(`audioWaveformUtils.ts`), 음절 구간 슬라이스 즉시 재생(`readyState >= 1` 가드), 구강 단면도 SVG(`MouthArticulationDiagram`), 최소대립쌍 연속 듣기를 제공합니다.
-  - `AbortController` + 디바운스(`60ms`/`250ms`)를 통해 텍스트 결과와 지연 도착하는 `MediaRecorder` 오디오 Blob 간 이중 AI 요청 레이스를 방지합니다.
+  - **3단계 시각 피드백·3스텝 가이드 아이콘 & 90점↑ 발음 콤보 미터(v4.20.0~v4.21.1):** 점수 구간별 애니메이션(`>=80` 통과 팝 / `50~79` 보완 넛지 / `<50` 재도전 쉐이크), `듣기 → 따라 말하기 → 교정` 가이드 아이콘, 클릭 가능한 단어 칩, 그리고 90점↑ 연속 달성 시 단계별 콤보 미터(`1연속 점화 → 2연속 펫 연동 → 3연속↑ FEVER`)가 `studentGamificationService` 학생 EXP 및 `petCompanionService`(`pronunciation_combo`) 펫 보너스/기분 트렌드와 실시간 연동됩니다.
+  - `recognitionRef` 단일 초기화, `recordingSessionRef`/`isMountedRef` 가드, 언마운트/타깃 전환 시 `SpeechRecognition`/`MediaRecorder`/마이크/로컬 `blob:` URL 완전 회수, 그리고 `AbortController` + 디바운스(`60ms`/`250ms`) 기반 AI 음소 리포트 경합 방지를 보장합니다.
 - **`ShadowingQuizView.tsx`**:
   - `phaseRef`/`transcriptRef` 최신화로 음성 인식 콜백의 오래된 클로저 버그를 차단하고, 언마운트/세션 종료 시 타이머와 `blob:` ObjectURL을 모두 회수합니다.
 - **`StatsDashboard.tsx` & `JsonBackupModal.tsx`**:
@@ -89,7 +96,7 @@
   - **Tier 3 (로컬 폴더 & Electron 네이티브 FS IPC):** 브라우저 File System Access API 및 `electron/main.cjs`(`native:fs:*`) 샌드박스 핸들러를 통해 지정 폴더 내 `wordloop-sync-latest.json.gz`, `snapshots/wordloop-YYYY-MM-DD.json.gz`(7일 회전), `media/`에 체크섬 변경 감지(Dirty-Check) 기반으로 원자적(`.tmp -> rename`) 저장합니다.
   - **무손실 부팅 이전 & 캐시 초기화 복구:** `migrateAndHydrateOnBoot()`가 기존 `localStorage` Base64 이미지를 `media` Blob으로 추출·경량화하고, 캐시 초기화 감지 시 IndexedDB → 동기화 폴더 순으로 자동 복구하며 권한 재확인이 필요할 경우 1-클릭 복구 배너를 표시합니다.
 - **`deviceStorageService.ts` — Compact v2 델타 & Schema v3 Gzip 엔진**:
-  - `BUILT_IN_VOCAB_ID_PREFIXES` 및 `BUILT_IN_SENTENCE_ID_PREFIXES` 판별을 통해 기본 3,210단어는 진도 델타만 저장하고, `CompressionStream('gzip')` 기반 `.json.gz` 내보내기 및 `parseAndPreviewBackupBytes()`를 통해 Schema v1/v2/v3 백업을 모두 검증·병합합니다.
+  - `BUILT_IN_VOCAB_ID_PREFIXES` 및 `BUILT_IN_SENTENCE_ID_PREFIXES` 판별을 통해 기본 3,210단어는 진도 델타만 저장하고, `CompressionStream('gzip')` 기반 `.json.gz` 내보내기 및 `parseAndPreviewBackupBytes()`를 통해 Schema v1/v2/v3 백업(펫 상태, `pronunciationBonusExp`, `pronunciationCombo` 포함)을 모두 검증·병합하며, IndexedDB `primary_state_v3`·일일 스냅샷·로컬 폴더 복구까지 동일하게 영속화합니다.
 - **`autoSavePersistenceService.ts`**:
   - 페이지 이탈(`beforeunload`/`visibilitychange`) 긴급 스냅샷(`wordloop_emergency_exit_snapshot`) 저장 시에도 `DEFAULT_VOCAB`/`DEFAULT_SENTENCES`를 전달해 Compact v2 경량 포맷을 유지합니다.
 - **`srsEngineService.ts` & `cognitiveGameEngine.ts`**:
@@ -108,7 +115,8 @@
 - **선택적 개인 Gemini SDK (`@google/genai`) 및 엄격 BYOK 격리**:
   - `generateGeminiContent()`가 `["gemini-4-hydrogen", "gemini-3.1-flash-lite"]` 폴백 체인으로 호출하며, `gemini_byok` 모드에서는 개인 키 누락·인증 실패(`401`/`429`) 시 서버 키나 가짜 성공으로 우회하지 않습니다.
 - **동적 버전/APK 메타데이터 & 스키마 정규화**:
-  - `package.json`에서 버전(`4.19.1`)과 `SERVER_VERSION_CODE`(`41901`)를 동적 파싱해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`(`sanitizeObjectDeep` 정화 포함)에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `package.json`에서 버전(`4.22.1`)과 `computeVersionCodeFromSemver()` 기반 `SERVER_VERSION_CODE`(`42201`)를 동적 산출해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`(`sanitizeObjectDeep` 정화 포함)에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `src/utils/serverHelpers.ts`에 서버·단위테스트 공용 순수 헬퍼 15종을 분리해 `tests/*.test.ts`(14 suites / 41 tests)와 동일한 검증 로직을 재사용합니다.
   - 정적 웹 배포(GitHub Pages) 시 `vendor-react` 청크(`react`, `react-dom`, `scheduler`) 통합으로 ESM 순환 참조 부팅 오류를 차단하며, `/api/*` HTML 404 응답 시 `safeParseApiJson()`으로 안전 폴백합니다.
 
 ### 4. 레트로 아케이드 Web Audio 효과음(SFX) 아키텍처 (`sfxEngine.ts`)

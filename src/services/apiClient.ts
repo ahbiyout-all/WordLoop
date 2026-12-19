@@ -1,5 +1,6 @@
 export type AiEngineMode =
   | 'auto_free'
+  | 'opencode_zen'
   | 'kilo_free'
   | 'ovhcloud_free'
   | 'pollinations'
@@ -11,9 +12,11 @@ export type AiEngineMode =
 
 const ENGINE_STORAGE_KEY = 'wordloop_ai_engine_mode';
 const GEMINI_KEY_STORAGE_KEY = 'wordloop_gemini_api_key';
+const OPENCODE_KEY_STORAGE_KEY = 'wordloop_opencode_api_key';
 
 const VALID_AI_ENGINES = new Set<AiEngineMode>([
   'auto_free',
+  'opencode_zen',
   'kilo_free',
   'ovhcloud_free',
   'pollinations',
@@ -62,8 +65,28 @@ export function setUserGeminiKey(key: string): void {
   window.dispatchEvent(new Event('wordloop_api_key_changed'));
 }
 
+export function getUserOpenCodeKey(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return localStorage.getItem(OPENCODE_KEY_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setUserOpenCodeKey(key: string): void {
+  if (typeof window === 'undefined') return;
+  if (key.trim()) {
+    localStorage.setItem(OPENCODE_KEY_STORAGE_KEY, key.trim());
+  } else {
+    localStorage.removeItem(OPENCODE_KEY_STORAGE_KEY);
+  }
+  window.dispatchEvent(new Event('wordloop_api_key_changed'));
+}
+
 export function getAuthHeaders(): Record<string, string> {
   const userKey = getUserGeminiKey().trim();
+  const openCodeKey = getUserOpenCodeKey().trim();
   const engineMode = getAiEngineMode();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -71,6 +94,9 @@ export function getAuthHeaders(): Record<string, string> {
   };
   if (userKey) {
     headers['x-gemini-api-key'] = userKey;
+  }
+  if (openCodeKey) {
+    headers['x-opencode-api-key'] = openCodeKey;
   }
   return headers;
 }
@@ -80,6 +106,11 @@ export const AI_ENGINE_LABELS: Record<AiEngineMode, { title: string; subtitle: s
     title: '무료 AI 자동 로테이션 · 자가 치유 풀 (API 키 불필요)',
     subtitle: '잔여 사용량·응답속도 가중치 로테이션 · 3회 연속 실패/24시간 장애 시 예비 풀 자동 교체',
     badge: '무료 자동',
+  },
+  opencode_zen: {
+    title: 'OpenCode Zen (MiMo V2.6 · DeepSeek V4.1 · Nemotron · Big Pickle)',
+    subtitle: 'OpenCode 무료 모델 목록 자동 동기화 · 공용(public) 또는 개인 무료 OpenCode 키 사용 (서버 프록시)',
+    badge: 'OpenCode Zen',
   },
   kilo_free: {
     title: 'Kilo AI Gateway (Nemotron 550B · 무료 프록시)',

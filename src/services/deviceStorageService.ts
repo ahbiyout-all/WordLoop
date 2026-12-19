@@ -7,6 +7,14 @@ import {
   restorePetStateFromBackup,
   sanitizePetState,
 } from './petCompanionService';
+import {
+  PronunciationComboState,
+  getPronunciationBonusExp,
+  setPronunciationBonusExp,
+  loadPronunciationComboState,
+  savePronunciationComboState,
+  sanitizePronunciationComboState,
+} from './studentGamificationService';
 
 export const STORAGE_KEYS = {
   USER_PROFILE: 'wordloop_user_profile',
@@ -66,6 +74,8 @@ export interface WordLoopBackupPayload {
   history?: DailyGoalHistory[];
   totalRepeatsCount?: number;
   petState?: PetCompanionState;
+  pronunciationBonusExp?: number;
+  pronunciationCombo?: PronunciationComboState;
 }
 
 export interface VersionedBackupManifest {
@@ -269,6 +279,9 @@ const KEY_LABELS: Record<string, string> = {
   wordloop_pre_import_rollback: '가져오기 직전 롤백 본',
   wordloop_ai_engine_mode: 'AI 엔진 모드',
   wordloop_first_run_guide_completed_v1: '첫 사용자 가이드 완료 상태',
+  wordloop_pet_companion_v1: '학습 펫 파트너 상태',
+  wordloop_pronunciation_combo_v1: '발음 콤보 기록',
+  wordloop_pron_combo_bonus_exp_v1: '발음 콤보 보너스 EXP',
 };
 
 export interface CompactVocabProgress {
@@ -839,6 +852,8 @@ export function buildVersionedJsonBackup(data: {
     history: data.history,
     totalRepeatsCount: data.totalRepeatsCount,
     petState: typeof window !== 'undefined' ? exportPetStateForBackup() : undefined,
+    pronunciationBonusExp: typeof window !== 'undefined' ? getPronunciationBonusExp() : 0,
+    pronunciationCombo: typeof window !== 'undefined' ? loadPronunciationComboState() : undefined,
   };
 
   const masteredCount = data.vocabList.filter((v) => (v.masteryLevel ?? (v.isLearned ? 2 : 0)) === 2).length;
@@ -1155,6 +1170,13 @@ export async function parseAndPreviewBackupBytes(
       history: backupHistory,
       totalRepeatsCount: backupRepeats,
       petState: sanitized.petState ? sanitizePetState(sanitized.petState) : undefined,
+      pronunciationBonusExp:
+        typeof sanitized.pronunciationBonusExp === 'number' && Number.isFinite(sanitized.pronunciationBonusExp)
+          ? Math.max(0, Math.min(1_000_000, Math.floor(sanitized.pronunciationBonusExp)))
+          : undefined,
+      pronunciationCombo: sanitized.pronunciationCombo
+        ? sanitizePronunciationComboState(sanitized.pronunciationCombo)
+        : undefined,
     },
     diff: {
       addedVocabCount,
@@ -1231,6 +1253,21 @@ export function applyBackupImport(
 
   if (mode === 'overwrite') {
     const restoredPet = p.petState ? restorePetStateFromBackup(p.petState) : undefined;
+    if (typeof window !== 'undefined') {
+      if (typeof p.pronunciationBonusExp === 'number') {
+        setPronunciationBonusExp(p.pronunciationBonusExp);
+      }
+      if (p.pronunciationCombo) {
+        const sanitizedCombo = sanitizePronunciationComboState(p.pronunciationCombo);
+        if (typeof p.pronunciationBonusExp === 'number') {
+          sanitizedCombo.totalStudentExpEarned = Math.max(
+            sanitizedCombo.totalStudentExpEarned,
+            p.pronunciationBonusExp
+          );
+        }
+        savePronunciationComboState(sanitizedCombo);
+      }
+    }
     return {
       userProfile: p.userProfile && p.userProfile.name ? p.userProfile : currentState.userProfile,
       vocabList: p.vocabList && p.vocabList.length > 0 ? p.vocabList : currentState.vocabList,
@@ -1346,6 +1383,21 @@ export function applyBackupImport(
       unlockedCostumes: Array.from(new Set([...currPet.unlockedCostumes, ...incPet.unlockedCostumes])),
     };
     restorePetStateFromBackup(mergedPet);
+  }
+
+  if (typeof window !== 'undefined' && (typeof p.pronunciationBonusExp === 'number' || p.pronunciationCombo)) {
+    const currBonus = getPronunciationBonusExp();
+    const nextBonus = Math.max(currBonus, p.pronunciationBonusExp ?? 0);
+    setPronunciationBonusExp(nextBonus);
+    const currCombo = loadPronunciationComboState();
+    const incCombo = p.pronunciationCombo ? sanitizePronunciationComboState(p.pronunciationCombo) : currCombo;
+    savePronunciationComboState({
+      currentCombo: Math.max(currCombo.currentCombo, incCombo.currentCombo),
+      bestCombo: Math.max(currCombo.bestCombo, incCombo.bestCombo),
+      totalStudentExpEarned: Math.max(nextBonus, currCombo.totalStudentExpEarned, incCombo.totalStudentExpEarned),
+      totalPetExpEarned: Math.max(currCombo.totalPetExpEarned, incCombo.totalPetExpEarned),
+      totalPetCoinsEarned: Math.max(currCombo.totalPetCoinsEarned, incCombo.totalPetCoinsEarned),
+    });
   }
 
   return {
