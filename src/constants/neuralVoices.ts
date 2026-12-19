@@ -66,8 +66,8 @@ export const ENGLISH_NEURAL_VOICES: readonly NeuralVoiceOption[] = [
 
   // === Male English Neural Voices (5) ===
   {
-    voiceURI: 'neural:en-US-AndrewMultilingualNeural',
-    shortName: 'en-US-AndrewMultilingualNeural',
+    voiceURI: 'neural:en-US-AndrewNeural',
+    shortName: 'en-US-AndrewNeural',
     name: 'Andrew (미국 남성 · 자연스러운 회화)',
     lang: 'en-US',
     accentLabel: '미국 US',
@@ -120,15 +120,26 @@ export const KOREAN_NEURAL_VOICES = {
 
 export const DEFAULT_ENGLISH_NEURAL_VOICE_URI = 'neural:en-US-AvaMultilingualNeural';
 
+export const LEGACY_NEURAL_VOICE_ALIASES: Readonly<Record<string, string>> = {
+  'en-US-AndrewMultilingualNeural': 'en-US-AndrewNeural',
+};
+
+export function resolveCanonicalNeuralShortName(shortName: string): string {
+  return LEGACY_NEURAL_VOICE_ALIASES[shortName] || shortName;
+}
+
 export const ALLOWED_NEURAL_VOICE_SHORT_NAMES: ReadonlySet<string> = new Set<string>([
   ...ENGLISH_NEURAL_VOICES.map((v) => v.shortName),
+  ...Object.keys(LEGACY_NEURAL_VOICE_ALIASES),
   KOREAN_NEURAL_VOICES.female,
   KOREAN_NEURAL_VOICES.male,
 ]);
 
 export function findNeuralVoiceOption(voiceURI: string | null | undefined): NeuralVoiceOption | null {
   if (!voiceURI || !voiceURI.startsWith(NEURAL_VOICE_PREFIX)) return null;
-  return ENGLISH_NEURAL_VOICES.find((v) => v.voiceURI === voiceURI) || null;
+  const rawShortName = voiceURI.slice(NEURAL_VOICE_PREFIX.length);
+  const canonicalShortName = resolveCanonicalNeuralShortName(rawShortName);
+  return ENGLISH_NEURAL_VOICES.find((v) => v.shortName === canonicalShortName) || null;
 }
 
 export function isNeuralVoiceURI(voiceURI: string | null | undefined): boolean {

@@ -14,9 +14,103 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.23.0',
+    version: '4.25.1',
     date: '2026-12',
     isLatest: true,
+    tagline: '새 브랜드 앱 아이콘 적용: 종이 수첩 & 에메랄드 루프 리본 (파비콘 · PWA/iOS 홈 화면 아이콘 · 상단 네비게이션 로고 · 테마 컬러 통일)',
+    highlights: [
+      {
+        category: '🎨 새 브랜드 앱 아이콘 일괄 적용 (`favicon.svg` · `icons/*.png` · `manifest.json` · `index.html` · `Navbar.tsx`)',
+        items: [
+          '📒 [수첩 & 루프 리본 모티프 벡터 파비콘]: 기존 단색 `W` 배지를 딥 포레스트 슬레이트 배경 위의 따뜻한 아이보리 스프링 수첩(접힌 모서리)과 에메랄드 실크 루프 리본 화살표 디자인으로 전면 교체했습니다.',
+          '📱 [PWA · iOS · Android 홈 화면 전용 아이콘 & 테마 컬러]: 192×192 / 512×512 풀블리드 PNG 마스크 가능 아이콘과 180×180 Apple Touch 아이콘을 추가하고, 매니페스트·브라우저 `theme-color`를 `#132a26` / `#0d1e1c` 톤으로 맞췄습니다.',
+          '🧭 [상단 네비게이션 로고 통합]: 데스크톱·모바일 상단 바의 기존 보라색 `W` 텍스트 박스를 새 `./favicon.svg` 아이콘으로 교체해 브라우저 탭·앱 설치 화면·실내 UI 전반의 시각 정체성을 일원화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.25.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '읽기 영어 발음 대폭 개선: 96kbps 스튜디오 뉴럴 TTS · 실제 WordBoundary 지시봉 정밀 동기화 · 영어 발음 정제기 · 장문 자동 청킹 · 다음 장 프리페치 · 웜 연결 풀',
+    highlights: [
+      {
+        category: '🎙️ 96kbps 스튜디오 음질 & 웜 연결 풀 · 실제 WordBoundary (`server.ts` · `englishSpeechUtils.ts`)',
+        items: [
+          '🔊 [비트레이트 2배 향상 (`48kbps → 96kbps`)]: `/api/tts/neural` 합성을 `AUDIO_24KHZ_96KBITRATE_MONO_MP3`로 상향해 영어 치찰음(`/s/`, `/θ/`, `/f/`, `/ʃ/`, `/tʃ/`)과 끝음 명료도를 개선하고, 성우별 WebSocket 웜 연결 풀(유휴 45초 유지·장애 시 자동 재연결)로 반복 재생 지연을 줄였습니다.',
+          '🎯 [실제 음절/단어 타임스탬프 동기화 (`wordBoundaryEnabled`)]: Microsoft Neural 엔진이 반환하는 실제 `WordBoundary` 밀리초 좌표를 오디오와 단일 패스로 캐싱(`?format=json`)해 지시봉(`BatonTrackedText`)이 축약형(`Don\'t`)·쉼표·강세 단어까지 오차 없이 따라갑니다.',
+        ],
+      },
+      {
+        category: '📖 영어 발음 정제기 · 장문 자동 청킹 · 프리페치 (`englishSpeechUtils.ts` · `speechService.ts` · `NotebookFlashcardModal.tsx`)',
+        items: [
+          '✨ [`cleanEnglishForSpeech` 신설]: `(n.)`/`[formal]` 문법 태그, `___`/`[ ? ]` 빈칸, 마크다운 기호, 한글 병기, 슬래시(`he/she`, `a/an`), 약어(`e.g.`, `vs.`), 스마트 따옴표를 읽기용 문장으로 정제하고 `APPLE` 같은 일반 대문자 단어는 소문자로 완화(단 `NASA`, `API`, `AI`, `USA` 등 약어는 유지)합니다.',
+          '📚 [360자 초과 장문 기계음 폴백 제거 & 다음 장 프리페치]: 긴 영어 지문·롤플레잉 문장도 문장 경계 단위로 자동 분할해 끝까지 96kbps 뉴럴 음성으로 재생하며, 다음 청크와 수첩 다음 장 예문·단어를 백그라운드 프리페치해 지연 없이 즉시 재생합니다.',
+          '🛠️ [추천 남성 음성 `Andrew` 502 장애 수정 (`neuralVoices.ts`)]: 응답이 끊기던 구형 `en-US-AndrewMultilingualNeural`을 정상 `en-US-AndrewNeural`로 교체(기존 저장 설정 자동 호환 별칭 유지)해 전체 남/여 10종 + 한국어 2종 모두 96kbps로 정상 재생됩니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 5 단위테스트(`TS-17`) 추가 & 전 문서 `v4.25.0` 동기화',
+        items: [
+          '✅ [17개 스위트 · 56개 단위테스트 전수 통과 (`tests/phase5-english-pronunciation.test.ts`)]: 영어 발음 정제·약어 보존·장문 청킹·`WordBoundary` 정렬·피치 안전 범위를 검증하고 버전 및 문서를 `v4.25.0 (42500)`으로 현행화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.24.1',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '단어 수첩 넘기기 물리적 탄성(Spring Physics · 플릭 속도 관성 · 끝장 고무줄 저항) 및 다층 그림자·스페큘러 깊이감 고도화',
+    highlights: [
+      {
+        category: '🌀 감쇠 조화 진동자 스프링 물리 & 모서리 리프트 (`notebookTurnUtils.ts` · `NotebookFlashcardModal.tsx`)',
+        items: [
+          '⚙️ [실시간 `requestAnimationFrame` 스프링 엔진 (`stepPageSpring`)]: 고정 CSS `cubic-bezier` 대신 반암시적 오일러 적분(`stiffness`/`damping`, `dt <= 32ms` 클램핑)으로 실제 종이의 탄성 오버슈트·안착을 구현하고, 드래그 놓음 시의 플릭 속도를 커밋/복귀 스프링에 그대로 전달해 손끝 관성이 자연스럽게 이어집니다.',
+          '↕️ [끝장 쌍곡선 고무줄 저항 & 세로 모서리 틸트]: 첫/마지막 페이지에서 더 넘기려 하면 쌍곡선 저항(`computeRubberBandResistance`)과 탄성 반동(`edge-prev`/`edge-next`)이 작동하며, 위·아래를 잡는 위치(`grabOffsetY`)와 오른쪽 하단 접힌 모서리 클릭 시 미세한 상하 비틀림(`rotateX ±2.2°`)과 들림 스케일(`1.034`)을 더했습니다.',
+        ],
+      },
+      {
+        category: '🌘 다층 이동 그림자 · 책상 스포트라이트 · 스페큘러 광원 (`index.css` · `NotebookFlashcardModal.tsx`)',
+        items: [
+          '💡 [각도 연동 이동 캐스트 그림자 & 제본 홈 음영 (`computePageLighting`)]: 넘어가는 페이지의 진행률에 따라 아래 종이 위를 이동하는 부드러운 그림자 띠, 왼쪽 스프링 옆 상시 홈(Gutter) 음영, 종이 가장자리 `drop-shadow`, 앞면 스치는 음영과 따뜻한 반사광(Specular glint), 뒷면 음영을 실시간으로 합성합니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 4 단위테스트(`TS-16`) 확장 & 전 문서 `v4.24.1` 동기화',
+        items: [
+          '✅ [16개 스위트 · 51개 단위테스트 전수 통과 (`tests/phase4-notebook-flashcard.test.ts`)]: 스프링 수렴 및 `dt` 폭주 차단, 고무줄 저항 상한, 동적 그림자·모서리 틸트 계산을 추가 검증하고 버전·문서를 `v4.24.1 (42401)`으로 현행화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.24.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '전체 화면 실제 수첩 넘기기(3D 드래그·스와이프 낱말카드 · 스프링 제본 · 종이 스택 두께 · 종이 넘김 효과음 · 하단 모서리 접힘 버튼) 도입',
+    highlights: [
+      {
+        category: '📒 실제 수첩 질감의 전체 화면 낱말카드 모드 (NotebookFlashcardModal · notebookTurnUtils · VocabList · VocabCard · index.css)',
+        items: [
+          '📖 [3D 페이지 넘김 물리 & 직접 드래그/스와이프 (`NotebookFlashcardModal.tsx` · `notebookTurnUtils.ts`)]: 왼쪽 스프링 바인딩을 축(`transform-origin: left center`)으로 실제 수첩처럼 페이지를 밀어 넘기고(오른쪽→왼쪽 다음 장, 왼쪽→오른쪽 이전 장), 드래그 거리(22%) 또는 플릭 속도(0.42 px/ms) 임계값에 따라 자연스럽게 넘어가거나 제자리로 복귀합니다.',
+          '🎨 [종이 수첩 디테일 & 리얼 종이 넘김 SFX (`index.css` · `sfxEngine.ts`)]: 아이보리 줄 노트·붉은 여백선·금속 스프링 링·남은 장 수에 비례하는 옆면 종이 스택(0~4겹)·접힌 오른쪽 하단 모서리 버튼·실크 북마크 리본·숙련도 잉크 스탬프·캐스트 그림자와 함께 Web Audio 필터 노이즈 기반 `paper_flip` 효과음을 제공합니다.',
+          '⌨️ [편의 기능 & 완벽 동기화 (`VocabList.tsx` · `VocabCard.tsx`)]: 단어장 상단 `수첩 넘기기` 버튼 및 각 카드 우측 상단 확대 아이콘으로 즉시 진입하고, 키보드 단축키(`←`/`→`/`Space`, `Enter`/`M` 뜻 가림막 열기, `A`/`S` 발음 듣기, `Esc` 닫기), `자동 발음`, 하단 페이지 스크러버, `임의 페이지` 이동을 지원합니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 4 단위테스트(`TS-16`) & 전 문서 `v4.24.0` 동기화',
+        items: [
+          '✅ [16개 스위트 · 49개 단위테스트 전수 통과 (`tests/phase4-notebook-flashcard.test.ts`)]: 페이지 인덱스 안전 클램핑, 드래그 진행률 정규화, 거리/플릭 속도 임계값 및 끝장 경계, 종이 스택 두께 계산을 검증하고 버전·문서를 `v4.24.0 (42400)`으로 현행화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.23.0',
+    date: '2026-12',
+    isLatest: false,
     tagline: '핵심 학습 루프 강화: 취약 단어 집중 복습 덱(오답 재큐잉·사유 배지·취약 필터) & 3,210단어/문장 반응형 윈도우 가상 스크롤(@tanstack/react-virtual) 도입 (100% 로컬 퍼스트)',
     highlights: [
       {

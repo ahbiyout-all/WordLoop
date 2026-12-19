@@ -1,8 +1,48 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
 **최종 작업 일시:** 2026-12-18  
-**현재 버전:** WordLoop v4.23.0 (`42300`)  
+**현재 버전:** WordLoop v4.25.1 (`42501`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.25.1 — 새 브랜드 앱 아이콘 적용 (종이 수첩 & 에메랄드 루프 리본)
+- **아이콘 에셋 리뉴얼 (`public/favicon.svg`, `public/icons/icon-512.png`, `public/icons/icon-192.png`, `public/icons/apple-touch-icon.png`)**:
+  - 사용자가 선택한 1안(종이 수첩 & 에메랄드 실크 루프 리본)을 벡터 SVG 파비콘 및 외곽 테두리·헤일로 없는 풀블리드 고해상도 PNG(512/192/180)로 제작·적용 완료.
+- **웹 · PWA · 상단 바 통합 (`public/manifest.json`, `index.html`, `src/components/Navbar.tsx`)**:
+  - `manifest.json` 마스크 가능 PNG 아이콘 등록, `theme-color` `#132a26` / `background_color` `#0d1e1c` 동기화, `index.html` `apple-touch-icon` 및 메타 설명 현행화, 상단 바 `W` 배지를 `./favicon.svg`로 교체 완료.
+- **버전 및 전 문서 `v4.25.1 (42501)` 동기화 완료**.
+
+---
+
+## 📌 Milestone: v4.25.0 — 읽기 영어 발음 대폭 개선 (96kbps 뉴럴 TTS · `WordBoundary` 정밀 동기화 · 정제기 · 장문 청킹 · 프리페치)
+- **서버 96kbps 뉴럴 음질 & 웜 연결 풀 · 실제 `WordBoundary` (`server.ts`)**:
+  - `AUDIO_24KHZ_96KBITRATE_MONO_MP3` 상향, `wordBoundaryEnabled: true` 타임스탬프 수집/캐싱(`?format=json` + 기존 `audio/mpeg` 하위 호환), 성우별 WebSocket 웜 풀(유휴 45초, 자동 재연결) 구현 완료.
+- **영어 발음 정제기 · 장문 청킹 · 프리페치 · 정확한 지시봉 연동 (`src/utils/englishSpeechUtils.ts`, `src/services/speechService.ts`, `src/components/NotebookFlashcardModal.tsx`)**:
+  - `cleanEnglishForSpeech()`, `splitEnglishTextForNeuralTts()`, `mapNeuralBoundariesToTokens()`, `findMappedBoundaryAtTimeMs()`, `clampNaturalNeuralPitch()`, `prefetchNeuralAudio()` 및 `activeNeuralCleanup` 구현 완료.
+  - 응답이 끊기던 추천 남성 음성 `en-US-AndrewMultilingualNeural`을 정상 `en-US-AndrewNeural`(기존 설정 자동 별칭 호환)로 교체 완료.
+- **Phase 5 단위테스트(`TS-17`) 추가 & 전 문서 `v4.25.0 (42500)` 동기화**:
+  - `npm test` 실행 결과 **17 suites / 56 tests / 56 pass / 0 fail**(`5,792.82ms`) 달성 및 전 버전/문서 `v4.25.0 (42500)` 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.24.1 — 단어 수첩 넘기기 스프링 물리(Spring Physics) & 다층 그림자 깊이감 고도화
+- **감쇠 조화 진동자 스프링 엔진 & 끝장 저항 (`src/utils/notebookTurnUtils.ts`, `src/components/NotebookFlashcardModal.tsx`)**:
+  - `stepPageSpring()`(`requestAnimationFrame`, 반암시적 오일러 적분, `dt <= 32ms` 클램핑)으로 교체해 커밋/복귀 스프링에 드래그 플릭 속도를 전달하고, `computeRubberBandResistance()` 끝장 쌍곡선 저항·반동 및 `grabOffsetY`/모서리 클릭 기반 `rotateX ±2.2°` 들림 틸트 구현 완료.
+- **다층 이동 그림자 · 제본 홈 음영 · 광원 고도화 (`src/index.css`, `src/components/NotebookFlashcardModal.tsx`)**:
+  - `computePageLighting()`으로 이동 캐스트 그림자 띠, 왼쪽 스프링 홈 음영, `drop-shadow`, 앞면 음영·스페큘러 반사광, 뒷면 음영 및 책상 스포트라이트 그라데이션 정교화 완료.
+- **Phase 4 단위테스트(`TS-16`) 확장 & 전 문서 `v4.24.1 (42401)` 동기화**:
+  - `npm test` 실행 결과 **16 suites / 51 tests / 51 pass / 0 fail**(`3,236.03ms`) 달성 및 전 버전/문서 `v4.24.1 (42401)` 동기화 완료.
+
+---
+
+## 📌 Milestone: v4.24.0 — 전체 화면 3D 단어 수첩 넘기기 낱말카드 모드 & 종이 넘김 SFX
+- **전체 화면 실제 수첩 넘기기 구현 (`src/components/NotebookFlashcardModal.tsx`, `src/utils/notebookTurnUtils.ts`, `src/index.css`)**:
+  - 왼쪽 스프링 제본 축 기반 3D `rotateY` 드래그·스와이프 페이지 턴(거리 22% / 플릭 0.42 px/ms 임계값), 뒷면 줄 노트·동적 그림자·접힌 오른쪽 하단 모서리 버튼, 종이 스택 두께(0~4겹), 실크 북마크 리본, 숙련도 잉크 스탬프, 뜻 가림막, 하단 스크러버, `자동 발음`, `임의 페이지`, 단축키 및 `prefers-reduced-motion` 폴백 구현 완료.
+- **리얼 종이 넘김 SFX & 단어장 연동 (`src/services/sfxEngine.ts`, `src/components/VocabList.tsx`, `src/components/VocabCard.tsx`)**:
+  - 대역통과 필터 노이즈 3겹 `paper_flip` 효과음 추가(`card` 카테고리 준수), `VocabList` 상단 `수첩 넘기기` 버튼 및 각 `VocabCard` 확대 아이콘 연동 완료.
+- **Phase 4 단위테스트(`TS-16`) & 전 문서 `v4.24.0 (42400)` 동기화**:
+  - `npm test` 실행 결과 **16 suites / 49 tests / 49 pass / 0 fail**(`3,517.06ms`) 달성 및 전 버전/문서 `v4.24.0 (42400)` 동기화 완료.
 
 ---
 

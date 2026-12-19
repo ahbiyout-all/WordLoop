@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, VolumeX, RotateCcw, Bookmark, Mic, Sparkles, Check, GraduationCap, Activity } from 'lucide-react';
+import { Volume2, VolumeX, RotateCcw, Bookmark, Mic, Sparkles, Check, GraduationCap, Activity, Maximize2 } from 'lucide-react';
 import { VocabItem } from '../types';
 import { speechService } from '../services/speechService';
 import { formatEduVocabMeaning, formatEduSentenceMeaning } from '../utils/meaningUtils';
@@ -21,6 +21,7 @@ interface VocabCardProps {
   onOpenAIExplain?: (text: string) => void;
   isWaveformExpanded?: boolean;
   onToggleWaveform?: () => void;
+  onOpenNotebook?: (id: string) => void;
 }
 
 export const VocabCard: React.FC<VocabCardProps> = React.memo(({
@@ -36,6 +37,7 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
   onOpenAIExplain,
   isWaveformExpanded,
   onToggleWaveform,
+  onOpenNotebook,
 }) => {
   const [showMeaningState, setShowMeaningState] = React.useState(!hideMeaning);
   const [localWaveformOpen, setLocalWaveformOpen] = React.useState(false);
@@ -150,6 +152,20 @@ export const VocabCard: React.FC<VocabCardProps> = React.memo(({
         </div>
 
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          {onOpenNotebook && (
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('paper_flip');
+                onOpenNotebook(item.id);
+              }}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-amber-600 dark:hover:text-amber-300 transition-colors cursor-pointer"
+              title="전체 화면 단어 수첩으로 보기"
+              aria-label="전체 화면 단어 수첩으로 보기"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+          )}
           <button
             id={`bookmark-btn-${item.id}`}
             onClick={() => {

@@ -220,9 +220,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="min-h-[44px] px-1 flex items-center gap-2 text-left cursor-pointer"
               title="WordLoop 오늘 학습 허브로 이동"
             >
-              <span className="w-7 h-7 rounded-lg bg-indigo-600 text-white font-display font-extrabold text-sm flex items-center justify-center">
-                W
-              </span>
+              <img
+                src="./favicon.svg"
+                alt="WordLoop"
+                width={28}
+                height={28}
+                referrerPolicy="no-referrer"
+                className="w-7 h-7 rounded-lg shrink-0 shadow-sm"
+              />
               <span className="font-display text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
                 WordLoop
               </span>

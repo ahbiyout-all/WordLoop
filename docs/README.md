@@ -1,15 +1,15 @@
-# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.23.0)
+# WordLoop - 1인 전용 온디바이스 영어 학습 & 발음 교정 플랫폼 (v4.25.1)
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
 - **📦 GitHub Releases:** [https://github.com/ahbiyout-all/WordLoop/releases](https://github.com/ahbiyout-all/WordLoop/releases)
 
 ## 📌 프로젝트 개요
-**WordLoop**는 **취약 단어 집중 복습 덱(오답 재큐잉·사유 배지)**, **3,210단어/문장 반응형 윈도우 가상 스크롤(`@tanstack/react-virtual`)**, **스튜디오 뉴럴 원어민 남/여 영어 음성 10종(여성 5·남성 5, 한/영 성별 연동)**, **OpenCode Zen 직접 엔진·$0 무료 모델 자동 동기화**, **앱 시작 시 랜덤 단어 정렬**, **15개 스위트(45건) 단위테스트 검증**, **4단계 인터랙티브 첫 사용자 가이드**, **TodayHub 3분 집중 루틴**, **90점↑ 발음 콤보·학생 EXP/펫 보상 연동**, **학습 연동 5단계 진화 펫 키우기**, **SM-2 간격 반복(SRS) 알고리즘**, **학습과학 기반 16종 인지게임 엔진**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **3계층 로컬 파일 시스템·IndexedDB 자동 동기화 엔진**, 그리고 **오프라인 오디오 루프**를 결합한 100% 로컬 퍼스트(로그인 없음) 온디바이스 영단어·문장 학습 웹앱입니다.
+**WordLoop**는 **새 종이 수첩·에메랄드 루프 리본 브랜드 아이콘(파비콘·PWA/iOS 홈 화면·상단 로고)**, **96kbps 스튜디오 뉴럴 TTS(실제 WordBoundary 지시봉 정밀 동기화·영어 발음 정제기·장문 자동 청킹·다음 장 프리페치·웜 연결 풀)**, **전체 화면 3D 단어 수첩 넘기기(스프링 탄성 물리·다층 그림자 깊이감·종이 넘김 효과음)**, **취약 단어 집중 복습 덱(오답 재큐잉·사유 배지)**, **3,210단어/문장 반응형 윈도우 가상 스크롤(`@tanstack/react-virtual`)**, **OpenCode Zen 직접 엔진·$0 무료 모델 자동 동기화**, **앱 시작 시 랜덤 단어 정렬**, **17개 스위트(56건) 단위테스트 검증**, **4단계 인터랙티브 첫 사용자 가이드**, **TodayHub 3분 집중 루틴**, **90점↑ 발음 콤보·학생 EXP/펫 보상 연동**, **학습 연동 5단계 진화 펫 키우기**, **SM-2 간격 반복(SRS) 알고리즘**, **학습과학 기반 16종 인지게임 엔진**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **3계층 로컬 파일 시스템·IndexedDB 자동 동기화 엔진**, 그리고 **오프라인 오디오 루프**를 결합한 100% 로컬 퍼스트(로그인 없음) 온디바이스 영단어·문장 학습 웹앱입니다.
 
 ---
 
-## 🔥 핵심 기능 (v4.23.0 기준)
+## 🔥 핵심 기능 (v4.25.1 기준)
 1. **모바일 화면 자동 인식 스케일링 & 상단 핀홀·하단 바 안전 영역 (`deviceViewportService.ts`, `index.css`, `Navbar.tsx`, `AudioPlayerBar.tsx`)**
    - `visualViewport`·`env(safe-area-inset-*)` 프로브와 방향별 기준 높이 추적으로 스마트폰·태블릿·PC 해상도와 소프트 키보드(`resizes-content`/`Keyboard.resize="body"` 포함)·Android APK WebView까지 자동 인식해 전체 화면·모달·글자 크기(`--wl-font-scale`)를 안정적으로 조정합니다.
    - 상단 카메라 핀홀(노치)과 모바일 하단 4탭 바·오디오 플레이어 바 위로 모든 모달·시트·전체화면 퀴즈/게임이 겹치지 않도록 안전 여백을 자동 보장합니다.
@@ -63,16 +63,16 @@
     - 라이브 서버(`/api/health`, `no-store`)·GitHub Releases·Service Worker 다중 감지 후 상단 배너로 사전 알림 (`[나중에]` 미루기 지원)
     - 사용자 **`[확인]`** 시에만 학습 데이터 안전 백업 후 웹/PWA 무캐시 재부팅·Electron 인스톨러/캐시 자동 교체·실시간 스트리밍 APK 검증을 자동 실행
 
-12. **스튜디오 뉴럴 남/여 영어 음성 10종 · OpenCode Zen 직접 연동 & 단위테스트 검증 (`neuralVoices.ts`, `serverHelpers.ts`, `tests/*.test.ts`)**
-    - 미국·영국·호주 억양 여성 5·남성 5 총 10종 영어 뉴럴 음성과 한국어 성별 연동(`SunHi`/`InJoon`), 단일비행·`24MB` LRU 캐시, 선점 `onCancel` 취소, 단어 경계 성별 추론을 제공합니다.
-    - `OpenCode Zen` 직접 모드($0 무료 모델 자동 동기화, 비유효 개인 키 `400` 거절 및 조건부 저장)와 `npm test` 기반 14개 스위트(41건) 자동 검증을 지원합니다.
+12. **96kbps 스튜디오 뉴럴 남/여 영어 음성 10종 · OpenCode Zen 직접 연동 & 단위테스트 검증 (`neuralVoices.ts`, `englishSpeechUtils.ts`, `serverHelpers.ts`, `tests/*.test.ts`)**
+    - 미국·영국·호주 억양 여성 5·남성 5 총 10종 `96kbps` 뉴럴 음성과 한국어 성별 연동(`SunHi`/`InJoon`), 웜 연결 풀·실제 `WordBoundary` 정밀 동기화·영어 발음 정제·장문 청킹·프리페치·`24MB` LRU 캐시를 제공합니다.
+    - `OpenCode Zen` 직접 모드($0 무료 모델 자동 동기화, 비유효 개인 키 `400` 거절 및 조건부 저장)와 `npm test` 기반 17개 스위트(56건) 자동 검증을 지원합니다.
 
 ---
 
 ## 🛠 기술 스택
 - **Frontend:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4 (`@custom-variant dark`), Lucide Icons, Recharts (지연 로딩)
 - **Backend / Proxy Server:** Node.js, Express 4, `tsx`, `esbuild`, `msedge-tts`
-- **Testing:** Node.js 내장 `node:test` + `node:assert/strict` (`npm test`, `TS-01 ~ TS-14` 41/41 통과)
+- **Testing:** Node.js 내장 `node:test` + `node:assert/strict` (`npm test`, `TS-01 ~ TS-17` 56/56 통과)
 - **AI Integration:** Weighted Keyless Free AI Pool (6 Active + 6 Standby Auto-Replacement) + OpenCode Zen 직접 모드 + 선택적 BYOK `@google/genai`
 - **Audio & Speech:** Studio Neural TTS (`/api/tts/neural`) + Web Speech API (TTS & SpeechRecognition), 싱글톤 `AudioContext` 기반 레트로 아케이드 SFX(`sfxEngine.ts`), `MediaRecorder` 오디오 분석
 - **Persistence:** 3-Tier Local Persistence (`localStorage` Bootstrap Cache · IndexedDB `wordloop_state_db` Blobs/Gzip Snapshots · Local File System / Electron FS IPC · Schema v3 `.json.gz`)

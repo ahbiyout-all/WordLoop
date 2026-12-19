@@ -678,4 +678,87 @@ html {
   animation: petWeatherCloud 9s ease-in-out infinite;
 }
 
+/* Full-Screen Real Paper Notebook Flashcard Surfaces */
+.wl-notebook-paper {
+  background-color: #fcf7ec;
+  background-image:
+    radial-gradient(ellipse at 72% 18%, rgba(255, 253, 245, 0.55), transparent 58%),
+    linear-gradient(90deg, transparent 0, transparent 42px, rgba(217, 108, 108, 0.24) 42px, rgba(217, 108, 108, 0.24) 43.5px, transparent 43.5px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 35px,
+      rgba(91, 132, 168, 0.14) 35px,
+      rgba(91, 132, 168, 0.14) 36px
+    );
+  background-position: 0 0, 0 0, 0 24px;
+  color: #1c1917;
+  box-shadow:
+    inset 24px 0 32px -18px rgba(56, 38, 16, 0.28),
+    inset 6px 0 10px -6px rgba(32, 20, 8, 0.22),
+    inset -2px 0 0 rgba(214, 200, 173, 0.7),
+    inset 0 -1px 0 rgba(190, 173, 143, 0.45),
+    0 24px 54px -18px rgba(0, 0, 0, 0.62);
+}
 
+.dark .wl-notebook-paper {
+  background-color: #f0e6d2;
+  background-image:
+    radial-gradient(ellipse at 72% 18%, rgba(255, 250, 236, 0.36), transparent 58%),
+    linear-gradient(90deg, transparent 0, transparent 42px, rgba(185, 86, 86, 0.22) 42px, rgba(185, 86, 86, 0.22) 43.5px, transparent 43.5px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 35px,
+      rgba(74, 107, 138, 0.15) 35px,
+      rgba(74, 107, 138, 0.15) 36px
+    );
+  background-position: 0 0, 0 0, 0 24px;
+  color: #1c1917;
+}
+
+.wl-notebook-paper-back {
+  background-color: #ece0c7;
+  background-image:
+    radial-gradient(ellipse at 28% 22%, rgba(255, 249, 235, 0.26), transparent 60%),
+    linear-gradient(270deg, transparent 0, transparent 42px, rgba(185, 86, 86, 0.12) 42px, rgba(185, 86, 86, 0.12) 43.5px, transparent 43.5px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 35px,
+      rgba(74, 107, 138, 0.09) 35px,
+      rgba(74, 107, 138, 0.09) 36px
+    );
+  background-position: 0 0, 0 0, 0 24px;
+  box-shadow:
+    inset -28px 0 36px -18px rgba(42, 27, 10, 0.38),
+    inset -4px 0 8px -4px rgba(24, 14, 4, 0.28),
+    0 20px 42px -14px rgba(0, 0, 0, 0.5);
+}
+
+.wl-notebook-stage {
+  perspective: 1750px;
+  perspective-origin: 46% 48%;
+}
+
+.wl-notebook-turn-leaf {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.wl-notebook-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.wl-notebook-face-back {
+  transform: rotateY(180deg);
+}
+
+.wl-notebook-desk {
+  background:
+    radial-gradient(ellipse at 58% 22%, rgba(168, 132, 88, 0.22), transparent 56%),
+    radial-gradient(ellipse at 20% 88%, rgba(48, 36, 24, 0.35), transparent 52%),
+    linear-gradient(180deg, #1f1b17 0%, #14110e 100%);
+}

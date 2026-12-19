@@ -1,8 +1,8 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "4.23.0",
-  "description": "WordLoop English Vocabulary & Sentence Learning App with Weak-Word Targeted Review Deck, Virtualized 3,210-Word Scrolling (@tanstack/react-virtual), Studio Neural Male/Female English & Korean TTS (10 Curated HD Voices + Ranked OS Fallback), OpenCode Zen Direct Engine & Live Free Model Sync, Random-Default Vocabulary Mode, 90+ Pronunciation Combo Meter & Pet/EXP Bonuses, Adaptive Mobile Viewport Safe-Area Protection, Speech Baton, Confirm-First Auto-Updater, Retro Arcade SFX, 5-Stage Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Free AI Pool",
+  "version": "4.25.1",
+  "description": "WordLoop English Vocabulary & Sentence Learning App with Paper Notebook & Emerald Loop Ribbon Brand Icon (Favicon, PWA/Apple Icons & Top Bar Logo), 96kbps Studio Neural TTS (Warm Connection Pool, Exact WordBoundary Baton Sync, English Speech Normalizer, Seamless Long-Text Chunking & Next-Card Prefetch), Full-Screen 3D Paper Notebook Flashcard Mode (Damped Spring Physics, Multi-Layer Shadows & Paper-Flip SFX), Weak-Word Targeted Review Deck, Virtualized 3,210-Word Scrolling (@tanstack/react-virtual), OpenCode Zen Direct Engine & Live Free Model Sync, Random-Default Vocabulary Mode, 90+ Pronunciation Combo Meter & Pet/EXP Bonuses, Adaptive Mobile Viewport Safe-Area Protection, Confirm-First Auto-Updater, Retro Arcade SFX, 5-Stage Pet Sanctuary, Cognitive Game Engine, 3-Tier Local Storage, and Soft-Weighted Free AI Pool",
   "author": "WordLoop Team",
   "type": "module",
   "main": "electron/main.cjs",

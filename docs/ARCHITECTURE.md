@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.23.0)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.25.0)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -12,7 +12,7 @@
 │     │              │               │                  │                    │
 │     ▼              ▼               ▼                  ▼                    │
 │  TodayHub &     VocabList &     Pronunciation      StatsDashboard (3탭)    │
-│  FocusRoutine   Quiz / Games    Modal + AI         & PetSanctuaryModal     │
+│  FocusRoutine   수첩/Quiz/Games Modal + AI         & PetSanctuaryModal     │
 │  (SM-2·취약덱)  (가상스크롤·Lazy) Phoneme Report     & JsonBackupModal       │
 │     │              │               │                  │                    │
 │     └──────────────┴───────┬───────┴──────────────────┘                    │
@@ -24,13 +24,15 @@
 │  │  • freeAiService.ts          (브라우저 직결·텔레메트리·정적폴백)    │  │
 │  │  • srsEngineService.ts       (SM-2 복습 간격 · 취약 단어 집중 덱)    │  │
 │  │  • virtualGridUtils.ts       (3,210단어 반응형 가상 행 분할)         │  │
+│  │  • notebookTurnUtils.ts      (스프링 물리·고무줄 저항·그림자 광원)   │  │
 │  │  • cognitiveGameEngine.ts    (ZPD 난이도 · JOL 보정 · 3단계 비계)     │  │
 │  │  • petCompanionService.ts    (5단계 펫·Hunger·Boost·Pokedex·스트릭)  │  │
 │  │  • petWeatherService.ts      (Open-Meteo·IP 기반 실시간 날씨 연동)    │  │
 │  │  • persistentStorageEngine.ts(IndexedDB Blob · Gzip · 로컬폴더 동기화)│  │
 │  │  • deviceStorageService.ts   (Compact v2 델타 · Schema v3 .json.gz)  │  │
 │  │  • autoSavePersistenceService.ts (종료 동기 델타 스냅샷 보호)         │  │
-│  │  • speechService.ts          (뉴럴TTS·onCancel·비동기OS·지시봉)     │  │
+│  │  • speechService.ts          (96k뉴럴·청킹·프리페치·WordBoundary) │  │
+│  │  • englishSpeechUtils.ts     (영어정제·장문청킹·타임스탬프 정렬)   │  │
 │  │  • speechBatonUtils.ts       (음절·휴지 프로소디·음향가중치 매핑)   │  │
 │  │  • neuralVoices.ts           (남/여 10종 + 한/영·경계 성별추론)     │  │
 │  │  • vocabSearchUtils.ts       (혼합 언어 대소문자 무관 null안전 검색) │  │
@@ -50,7 +52,7 @@
 │                                                                            │
 │  • Security Middlewares: Origin/Referer 검증 · 삼중 티어 Rate Limiting     │
 │  • GET  /healthz · /api/health       (Cloud Run 헬스 & no-store live 버전) │
-│  • GET  /api/tts/neural              (뉴럴 10+2종·단일비행·24MB LRU)   │
+│  • GET  /api/tts/neural              (96k뉴럴·웜풀·WordBoundary·24MB)  │
 │  • GET/POST /api/free-ai/status|logs|health-check|report-telemetry|recover │
 │  • GET/POST /api/free-ai/opencode/models|sync-models|test-key          │
 │  • GET  /api/weather|/api/weather/search (사설 IP 차단·좌표 검증 날씨 프록시)│

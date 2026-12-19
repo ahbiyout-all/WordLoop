@@ -6,7 +6,8 @@ import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import type { FreeAiProviderId, FreeAiRegistrySnapshot } from "./src/types/freeAi.ts";
-import { ALLOWED_NEURAL_VOICE_SHORT_NAMES } from "./src/constants/neuralVoices.ts";
+import { ALLOWED_NEURAL_VOICE_SHORT_NAMES, resolveCanonicalNeuralShortName } from "./src/constants/neuralVoices.ts";
+import { cleanEnglishForSpeech, type NeuralWordBoundary } from "./src/utils/englishSpeechUtils.ts";
 import {
   FREE_AI_DAILY_CHECK_INTERVAL_MS,
   VALID_FREE_PROVIDER_IDS,
@@ -1460,62 +1461,214 @@ app.post("/api/free-ai/opencode/test-key", async (req, res) => {
   }
 });
 
-// High-Fidelity Neural TTS Proxy (Microsoft Edge Neural Male & Female Voices, strict allowlist + SSML XML escape)
-const neuralTtsCache = new Map<string, { buf: Buffer; createdAt: number }>();
-const neuralTtsInFlight = new Map<string, Promise<Buffer>>();
+// High-Fidelity Neural TTS Proxy (Microsoft Edge Neural 96kbps MP3, Warm Pool, WordBoundary Metadata, strict allowlist + SSML XML escape)
+interface NeuralTtsCacheEntry {
+  buf: Buffer;
+  boundaries: NeuralWordBoundary[];
+  createdAt: number;
+}
+interface NeuralTtsPoolEntry {
+  tts: MsEdgeTTS;
+  ready: Promise<void>;
+  activeCount: number;
+  lastUsedAt: number;
+  idleTimer: ReturnType<typeof setTimeout> | null;
+}
+
+const neuralTtsCache = new Map<string, NeuralTtsCacheEntry>();
+const neuralTtsInFlight = new Map<string, Promise<NeuralTtsCacheEntry>>();
+const neuralTtsPool = new Map<string, NeuralTtsPoolEntry>();
 const NEURAL_TTS_CACHE_MAX = 160;
 const NEURAL_TTS_CACHE_MAX_BYTES = 24 * 1024 * 1024;
+const NEURAL_TTS_POOL_IDLE_MS = 45_000;
+const NEURAL_TTS_ENGINE_TAG = "edge-neural-96k";
 let neuralTtsCacheBytes = 0;
 
-async function synthesizeEdgeNeuralMp3(
+function evictNeuralTtsPoolEntry(voice: string) {
+  const entry = neuralTtsPool.get(voice);
+  if (!entry) return;
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+  neuralTtsPool.delete(voice);
+  try {
+    entry.tts.close();
+  } catch {}
+}
+
+function getOrCreateNeuralTtsPoolEntry(voice: string): NeuralTtsPoolEntry {
+  const existing = neuralTtsPool.get(voice);
+  if (existing) {
+    if (existing.idleTimer) {
+      clearTimeout(existing.idleTimer);
+      existing.idleTimer = null;
+    }
+    existing.lastUsedAt = Date.now();
+    return existing;
+  }
+
+  const tts = new MsEdgeTTS({ connectionTimeoutMs: 6500, synthesisTimeoutMs: 9000 });
+  const ready = tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3, {
+    wordBoundaryEnabled: true,
+  });
+  const entry: NeuralTtsPoolEntry = {
+    tts,
+    ready,
+    activeCount: 0,
+    lastUsedAt: Date.now(),
+    idleTimer: null,
+  };
+  neuralTtsPool.set(voice, entry);
+  return entry;
+}
+
+function scheduleNeuralTtsPoolIdleClose(voice: string, entry: NeuralTtsPoolEntry) {
+  if (entry.idleTimer) {
+    clearTimeout(entry.idleTimer);
+    entry.idleTimer = null;
+  }
+  entry.lastUsedAt = Date.now();
+  if (entry.activeCount > 0) return;
+  entry.idleTimer = setTimeout(() => {
+    const current = neuralTtsPool.get(voice);
+    if (current === entry && entry.activeCount === 0) {
+      evictNeuralTtsPoolEntry(voice);
+    }
+  }, NEURAL_TTS_POOL_IDLE_MS);
+}
+
+function parseWordBoundaryChunk(rawChunk: string, target: NeuralWordBoundary[]) {
+  const trimmed = rawChunk.trim();
+  if (!trimmed) return;
+  const pushFromObject = (obj: any) => {
+    const items = Array.isArray(obj?.Metadata) ? obj.Metadata : [];
+    for (const item of items) {
+      if (item?.Type !== "WordBoundary") continue;
+      const offsetTicks = Number(item?.Data?.Offset);
+      const durationTicks = Number(item?.Data?.Duration);
+      const wordText = typeof item?.Data?.text?.Text === "string" ? item.Data.text.Text : "";
+      if (!wordText || !Number.isFinite(offsetTicks)) continue;
+      target.push({
+        text: wordText,
+        offsetMs: Math.max(0, Math.round(offsetTicks / 10000)),
+        durationMs: Math.max(0, Number.isFinite(durationTicks) ? Math.round(durationTicks / 10000) : 0),
+      });
+    }
+  };
+  try {
+    pushFromObject(JSON.parse(trimmed));
+  } catch {
+    // Handle rare coalesced JSON packets cleanly
+    const matches = trimmed.match(/\{[\s\S]*?\}\s*(?=\{|$)/g);
+    if (!matches) return;
+    for (const part of matches) {
+      try {
+        pushFromObject(JSON.parse(part));
+      } catch {}
+    }
+  }
+}
+
+async function synthesizeEdgeNeuralWithBoundaries(
   voice: string,
   escapedText: string,
   rateStr: string,
-  pitchStr: string
-): Promise<Buffer> {
-  let tts: MsEdgeTTS | null = null;
+  pitchStr: string,
+  forceFreshSocket: boolean = false
+): Promise<{ buf: Buffer; boundaries: NeuralWordBoundary[] }> {
+  if (forceFreshSocket) {
+    evictNeuralTtsPoolEntry(voice);
+  }
+  const entry = getOrCreateNeuralTtsPoolEntry(voice);
+  entry.activeCount += 1;
+
   try {
-    tts = new MsEdgeTTS({ connectionTimeoutMs: 6500, synthesisTimeoutMs: 9000 });
-    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(escapedText, {
+    await entry.ready;
+    const { audioStream, metadataStream } = entry.tts.toStream(escapedText, {
       rate: rateStr,
       pitch: pitchStr,
     });
 
-    return await new Promise<Buffer>((resolve, reject) => {
+    const boundaries: NeuralWordBoundary[] = [];
+    const buf = await new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
+      let settled = false;
       const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
         try {
           audioStream.destroy();
         } catch {}
         reject(new Error("Neural TTS synthesis timeout"));
-      }, 9000);
+      }, 9500);
+
+      if (metadataStream) {
+        metadataStream.on("data", (chunk: Buffer | string) => {
+          parseWordBoundaryChunk(Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk), boundaries);
+        });
+        metadataStream.on("error", () => {});
+      }
 
       audioStream.on("data", (chunk: Buffer) => {
         chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
       });
       audioStream.on("end", () => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timeout);
         resolve(Buffer.concat(chunks));
       });
       audioStream.on("error", (err: Error) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timeout);
         reject(err);
       });
     });
+
+    boundaries.sort((a, b) => a.offsetMs - b.offsetMs);
+    return { buf, boundaries };
+  } catch (err) {
+    evictNeuralTtsPoolEntry(voice);
+    throw err;
   } finally {
-    try {
-      tts?.close();
-    } catch {}
+    entry.activeCount = Math.max(0, entry.activeCount - 1);
+    if (neuralTtsPool.get(voice) === entry) {
+      scheduleNeuralTtsPoolIdleClose(voice, entry);
+    }
   }
+}
+
+function sendNeuralTtsResponse(
+  res: express.Response,
+  entry: NeuralTtsCacheEntry,
+  wantJson: boolean
+) {
+  res.setHeader("X-TTS-Engine", NEURAL_TTS_ENGINE_TAG);
+  res.setHeader("Cache-Control", "public, max-age=86400");
+  if (wantJson) {
+    return res.json({
+      mimeType: "audio/mpeg",
+      audioBase64: entry.buf.toString("base64"),
+      boundaries: entry.boundaries,
+      engine: NEURAL_TTS_ENGINE_TAG,
+    });
+  }
+  res.setHeader("Content-Type", "audio/mpeg");
+  return res.send(entry.buf);
 }
 
 app.get("/api/tts/neural", async (req, res) => {
   const rawText = typeof req.query.text === "string" ? req.query.text : "";
-  const cleanText = sanitizeInputText(rawText, 380).replace(/[\r\n]+/g, " ").trim();
-  const rawVoice = typeof req.query.voice === "string" ? req.query.voice.trim() : "en-US-AvaMultilingualNeural";
+  const requestedVoice = typeof req.query.voice === "string" ? req.query.voice.trim() : "en-US-AvaMultilingualNeural";
+  const rawVoice = resolveCanonicalNeuralShortName(requestedVoice);
+  const isEnglishVoice = rawVoice.toLowerCase().startsWith("en-");
+  const sanitizedBase = sanitizeInputText(rawText, 380).replace(/[\r\n]+/g, " ").trim();
+  const cleanText = isEnglishVoice ? cleanEnglishForSpeech(sanitizedBase) : sanitizedBase;
   const rateNum = Number(req.query.rate ?? 1.0);
   const pitchNum = Number(req.query.pitch ?? 1.0);
+  const wantJson = req.query.format === "json";
 
   if (!cleanText) {
     return res.status(400).json({ error: "합성할 텍스트가 필요합니다." });
@@ -1535,9 +1688,7 @@ app.get("/api/tts/neural", async (req, res) => {
   if (cached) {
     neuralTtsCache.delete(cacheKey);
     neuralTtsCache.set(cacheKey, cached);
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    return res.send(cached.buf);
+    return sendNeuralTtsResponse(res, cached, wantJson);
   }
 
   const escapedText = escapeXmlForSsml(cleanText);
@@ -1548,16 +1699,21 @@ app.get("/api/tts/neural", async (req, res) => {
     let inFlight = neuralTtsInFlight.get(cacheKey);
     if (!inFlight) {
       inFlight = (async () => {
-        let buf: Buffer;
+        let result: { buf: Buffer; boundaries: NeuralWordBoundary[] };
         try {
-          buf = await synthesizeEdgeNeuralMp3(rawVoice, escapedText, rateStr, pitchStr);
+          result = await synthesizeEdgeNeuralWithBoundaries(rawVoice, escapedText, rateStr, pitchStr, false);
         } catch {
-          await new Promise((r) => setTimeout(r, 180));
-          buf = await synthesizeEdgeNeuralMp3(rawVoice, escapedText, rateStr, "+0Hz");
+          await new Promise((r) => setTimeout(r, 150));
+          result = await synthesizeEdgeNeuralWithBoundaries(rawVoice, escapedText, rateStr, "+0Hz", true);
         }
-        if (!buf || buf.length === 0) {
+        if (!result.buf || result.buf.length === 0) {
           throw new Error("EMPTY_NEURAL_AUDIO");
         }
+        const newEntry: NeuralTtsCacheEntry = {
+          buf: result.buf,
+          boundaries: result.boundaries,
+          createdAt: Date.now(),
+        };
         const existing = neuralTtsCache.get(cacheKey);
         if (existing) {
           neuralTtsCacheBytes -= existing.buf.length;
@@ -1565,7 +1721,7 @@ app.get("/api/tts/neural", async (req, res) => {
         }
         while (
           neuralTtsCache.size >= NEURAL_TTS_CACHE_MAX ||
-          (neuralTtsCache.size > 0 && neuralTtsCacheBytes + buf.length > NEURAL_TTS_CACHE_MAX_BYTES)
+          (neuralTtsCache.size > 0 && neuralTtsCacheBytes + newEntry.buf.length > NEURAL_TTS_CACHE_MAX_BYTES)
         ) {
           const oldestKey = neuralTtsCache.keys().next().value;
           if (!oldestKey) break;
@@ -1573,19 +1729,17 @@ app.get("/api/tts/neural", async (req, res) => {
           neuralTtsCache.delete(oldestKey);
           if (evicted) neuralTtsCacheBytes -= evicted.buf.length;
         }
-        neuralTtsCache.set(cacheKey, { buf, createdAt: Date.now() });
-        neuralTtsCacheBytes += buf.length;
-        return buf;
+        neuralTtsCache.set(cacheKey, newEntry);
+        neuralTtsCacheBytes += newEntry.buf.length;
+        return newEntry;
       })().finally(() => {
         neuralTtsInFlight.delete(cacheKey);
       });
       neuralTtsInFlight.set(cacheKey, inFlight);
     }
 
-    const audioBuffer = await inFlight;
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.setHeader("Cache-Control", "public, max-age=86400");
-    return res.send(audioBuffer);
+    const cacheEntry = await inFlight;
+    return sendNeuralTtsResponse(res, cacheEntry, wantJson);
   } catch (err: any) {
     if (err?.message === "EMPTY_NEURAL_AUDIO") {
       return res.status(502).json({ error: "음성 데이터가 비어 있습니다." });

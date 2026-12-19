@@ -16,6 +16,7 @@ export type SfxActionId =
   | 'goal_complete'
   // 2. 단어 · 문장 카드
   | 'card_flip'
+  | 'paper_flip'
   | 'bookmark_on'
   | 'bookmark_off'
   | 'mastery_step'
@@ -110,6 +111,7 @@ const ACTION_CATEGORY_MAP: Record<SfxActionId, SfxCategory> = {
   quiz_combo: 'quiz',
   goal_complete: 'quiz',
   card_flip: 'card',
+  paper_flip: 'card',
   bookmark_on: 'card',
   bookmark_off: 'card',
   mastery_step: 'card',
@@ -143,6 +145,7 @@ const ACTION_COOLDOWN_MS: Partial<Record<SfxActionId, number>> = {
   ui_click: 45,
   timer_tick: 220,
   card_flip: 50,
+  paper_flip: 90,
   game_pop: 35,
 };
 
@@ -764,6 +767,14 @@ export function playSfx(action: SfxActionId, options?: PlaySfxOptions): boolean 
         // Gentle dual notification ping
         scheduleTone(ctx, bus, now, { freq: 880, offset: 0, dur: 0.055, type: 'sine', gain: 0.1 });
         scheduleTone(ctx, bus, now, { freq: 1174.66, offset: 0.055, dur: 0.12, type: 'triangle', gain: 0.1 });
+        break;
+      }
+
+      case 'paper_flip': {
+        // Tactile layered bandpass-filtered paper brush rustle
+        scheduleNoiseSnap(ctx, bus, now, { offset: 0, dur: 0.095, bandpassHz: 1450, gain: 0.14 });
+        scheduleNoiseSnap(ctx, bus, now, { offset: 0.045, dur: 0.11, bandpassHz: 2350, gain: 0.09 });
+        scheduleNoiseSnap(ctx, bus, now, { offset: 0.09, dur: 0.06, bandpassHz: 980, gain: 0.06 });
         break;
       }
 

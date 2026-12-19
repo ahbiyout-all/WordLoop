@@ -42,6 +42,8 @@ import { SentenceCard } from './SentenceCard';
 import { BatonTrackedText } from './BatonTrackedText';
 import { CurriculumExplorerModal } from './CurriculumExplorerModal';
 import { VoiceSelectorPanel } from './VoiceSelectorPanel';
+import { NotebookFlashcardModal } from './NotebookFlashcardModal';
+import { playSfx } from '../services/sfxEngine';
 import {
   RankedOsVoice,
   speechService,
@@ -145,6 +147,9 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
   const [showCurriculumModal, setShowCurriculumModal] = useState<boolean>(Boolean(initialOpenCurriculum));
   // Active Inline Waveform Comparison Card ID (단어 or 문장 카드 인라인 파형 펼침 관리)
   const [expandedWaveformCardId, setExpandedWaveformCardId] = useState<string | null>(null);
+  // Full-screen real paper notebook flashcard state
+  const [notebookOpen, setNotebookOpen] = useState<boolean>(false);
+  const [notebookStartIndex, setNotebookStartIndex] = useState<number>(0);
 
   // Startup Random Launch Settings State
   const [startupRandomConfig, setStartupRandomConfig] = useState<StartupRandomConfig>(() =>
@@ -894,19 +899,37 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
           </div>
         ) : (
           <>
-            <div className="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
               <span>
                 전체 <strong className="font-mono-tabular text-slate-800 dark:text-slate-200">{filteredVocab.length.toLocaleString()}개</strong> 단어 · 가상 스크롤 DOM <strong className="font-mono-tabular text-emerald-600 dark:text-emerald-400">{renderedCardCount}개</strong> 유지
               </span>
-              {onlyWeakWords && (
+              <div className="flex items-center gap-2">
+                {onlyWeakWords && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyWeakWords(false)}
+                    className="text-amber-600 dark:text-amber-400 hover:underline font-semibold cursor-pointer"
+                  >
+                    취약 필터 해제
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setOnlyWeakWords(false)}
-                  className="text-amber-600 dark:text-amber-400 hover:underline font-semibold cursor-pointer"
+                  onClick={() => {
+                    const loopIdx = activeLoopItemId
+                      ? filteredVocab.findIndex((w) => w.id === activeLoopItemId)
+                      : -1;
+                    playSfx('paper_flip');
+                    setNotebookStartIndex(loopIdx >= 0 ? loopIdx : 0);
+                    setNotebookOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-900 hover:bg-amber-800 text-amber-50 dark:bg-amber-300 dark:hover:bg-amber-200 dark:text-stone-950 font-bold text-xs shadow-sm transition-all active:scale-95 cursor-pointer"
+                  title="화면 가득 실제 수첩처럼 한 장씩 넘기며 학습하기"
                 >
-                  취약 필터 해제
+                  <BookOpen className="w-3.5 h-3.5" />
+                  <span>수첩 넘기기</span>
                 </button>
-              )}
+              </div>
             </div>
 
             <div
@@ -951,6 +974,11 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
                           onToggleWaveform={() =>
                             setExpandedWaveformCardId((prev) => (prev === item.id ? null : item.id))
                           }
+                          onOpenNotebook={(id) => {
+                            const idx = filteredVocab.findIndex((w) => w.id === id);
+                            setNotebookStartIndex(idx >= 0 ? idx : 0);
+                            setNotebookOpen(true);
+                          }}
                         />
                       ))}
                     </div>
@@ -1186,6 +1214,21 @@ export const VocabList: React.FC<VocabListProps> = React.memo(({
           <span>맨 위로</span>
         </button>
       )}
+
+      {/* Full-Screen Real Paper Notebook Flashcard Mode */}
+      <NotebookFlashcardModal
+        isOpen={notebookOpen}
+        items={filteredVocab}
+        initialIndex={notebookStartIndex}
+        initialHideMeanings={hideMeanings}
+        showEduTag={showEduTag}
+        activeLoopItemId={activeLoopItemId}
+        onClose={() => setNotebookOpen(false)}
+        onToggleBookmark={onToggleBookmarkVocab}
+        onChangeMastery={onChangeMasteryVocab}
+        onOpenPronunciationModal={onOpenPronunciationModal}
+        onOpenAIExplain={onOpenAIExplain}
+      />
 
       {/* Add Custom Word/Sentence Modal */}
       {showAddModal && (

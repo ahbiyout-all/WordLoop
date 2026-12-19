@@ -1,8 +1,8 @@
 # WordLoop 단위 테스트 시나리오 (Unit Test Scenarios)
 
-**문서 버전:** `v4.23.0` (`42300` — Phase 1 ~ Phase 3 전수 통과)  
+**문서 버전:** `v4.25.0` (`42500` — Phase 1 ~ Phase 5 전수 통과)  
 **테스트 러너:** Node.js 내장 `node:test` + `node:assert/strict` (`npx tsx --test`)  
-**테스트 구성:** Phase 1 핵심 엔진 검증 (`TS-01` ~ `TS-06`) -> Phase 2 확장·보안·회귀 검증 (`TS-07` ~ `TS-14`) -> Phase 3 취약 단어 덱 & 가상 스크롤 검증 (`TS-15`)
+**테스트 구성:** Phase 1 핵심 엔진 검증 (`TS-01` ~ `TS-06`) -> Phase 2 확장·보안·회귀 검증 (`TS-07` ~ `TS-14`) -> Phase 3 취약 단어 덱 & 가상 스크롤 검증 (`TS-15`) -> Phase 4 단어 수첩 3D 넘김 물리 검증 (`TS-16`) -> Phase 5 읽기 영어 발음 정제·청킹·`WordBoundary` 검증 (`TS-17`)
 
 ---
 
@@ -42,11 +42,27 @@
 
 ---
 
-## 4. 실행 이력 요약 (Execution Summary)
+## 4. Phase 4: 전체 화면 단어 수첩 넘기기 물리·경계 검증 (`TS-16`)
 
-- **최종 실행 버전:** WordLoop `v4.23.0` (`42300`)
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-16** | `notebookTurnUtils.ts` | 페이지 클램핑·진행률·플릭 커밋·스택 두께·스프링 수렴·고무줄 저항·광원/그림자 계산 | 빈/음수/초과/`NaN`/소수 인덱스, `deltaX` 및 플릭 속도(`px/ms`), 끝장 경계, `stepPageSpring` 대량 `dt`, `computeRubberBandResistance`, `computePageLighting` | 안전한 `[0, total-1]` 보정, `[-1, 1]` 정규화 진행률, 거리 22%/속도 `0.42 px/ms` 임계 판정, 스택 두께 `0~4`, 스프링 목표 수렴 및 `dt` 폭주 차단, 저항 상한 및 이동 그림자·`rotateX` 틸트 정확 산출 |
+
+---
+
+## 5. Phase 5: 읽기 영어 발음 정제 · 장문 청킹 · 뉴럴 `WordBoundary` 검증 (`TS-17`)
+
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-17** | `englishSpeechUtils.ts` | 영어 발음 정제·약어 보존·장문 무손실 청킹·`WordBoundary` 매핑·피치 클램핑 | 문법 태그(`(n.)`, `[formal]`), 빈칸(`___`, `[ ? ]`), 마크다운, 한글 병기, 슬래시, 약어(`e.g.`, `vs.`), 일반 대문자(`APPLE`) vs 약어(`NASA`, `API`, `AI`, `USA`), 340자↑ 지문, `Don't forget your umbrella today!` 경계 배열 | 자연스러운 읽기 텍스트 정제 및 약어 보존, `<= maxChars` 문장 경계 무손실 청킹, 축약형·구두점 포함 타임스탬프 정확 정렬, 단일 단어 판별 및 피치 `[0.85, 1.15]` 클램핑 |
+
+---
+
+## 6. 실행 이력 요약 (Execution Summary)
+
+- **최종 실행 버전:** WordLoop `v4.25.0` (`42500`)
 - **실행 명령:** `npm test` (`tsx --test tests/*.test.ts`)
-- **최종 결과:** **15 suites / 45 tests / 45 pass / 0 fail** (소요 시간: `3,476.36ms`)
+- **최종 결과:** **17 suites / 56 tests / 56 pass / 0 fail** (소요 시간: `5,792.82ms`)
 
 | 단계 | 파일 | 포함 시나리오 | 테스트 수 | 결과 |
 | :--- | :--- | :--- | :---: | :---: |
@@ -55,4 +71,6 @@
 | Phase 2 (저장소·음성·게임·펫·유틸) | `tests/phase2-storage-voices-games.test.ts` | `TS-07` ~ `TS-11` | 13 | **13/13 PASS** |
 | Phase 2 (보안·서버헬퍼·7차 회귀) | `tests/phase2-security-audit-regression.test.ts` | `TS-12` ~ `TS-14` | 10 | **10/10 PASS** |
 | Phase 3 (취약 단어 덱·가상 스크롤) | `tests/phase3-weak-deck-virtual.test.ts` | `TS-15` | 4 | **4/4 PASS** |
-| **합계** | **5개 파일** | **`TS-01` ~ `TS-15`** | **45** | **45/45 PASS** |
+| Phase 4 (단어 수첩 스프링 물리·광원) | `tests/phase4-notebook-flashcard.test.ts` | `TS-16` | 6 | **6/6 PASS** |
+| Phase 5 (읽기 영어 발음 정제·청킹·경계) | `tests/phase5-english-pronunciation.test.ts` | `TS-17` | 5 | **5/5 PASS** |
+| **합계** | **7개 파일** | **`TS-01` ~ `TS-17`** | **56** | **56/56 PASS** |

@@ -2,7 +2,55 @@
 
 ---
 
-## 🚀 Version 4.23.0 (최신 업데이트)
+## 🚀 Version 4.25.1 (최신 업데이트)
+
+### 🎨 새 브랜드 앱 아이콘 적용: 종이 수첩 & 에메랄드 루프 리본 (`public/favicon.svg`, `public/icons/*.png`, `public/manifest.json`, `index.html`, `Navbar.tsx`)
+- **📒 파비콘 · 상단 로고 리뉴얼**: 기존 단색 보라색 `W` 아이콘을 딥 포레스트 슬레이트 배경의 아이보리 스프링 수첩과 에메랄드 실크 루프 리본 화살표 디자인으로 교체했습니다.
+- **📱 PWA · iOS 홈 화면 아이콘 및 테마 통일**: 외곽 테두리 없는 풀블리드 `192×192`·`512×512` PNG(`purpose: "any maskable"`)와 `180×180` Apple Touch 아이콘을 추가하고, `manifest.json` 및 `index.html`의 `theme-color`/`background_color`를 `#132a26`·`#0d1e1c`로 통일했습니다.
+- **✅ 버전 및 문서 동기화**: `v4.25.1 (42501)` 기준으로 `package.json`, `src/constants/version.ts`, `metadata.json`, 인앱 패치노트, `docs/` 전반을 갱신했습니다.
+
+---
+
+## 🚀 Version 4.25.0
+
+### 🎙️ 읽기 영어 발음 대폭 개선: 96kbps 뉴럴 TTS · 실제 `WordBoundary` 동기화 · 발음 정제기 · 장문 청킹 · 프리페치 (`server.ts`, `englishSpeechUtils.ts`, `speechService.ts`, `NotebookFlashcardModal.tsx`, `tests/phase5-english-pronunciation.test.ts`)
+- **🔊 96kbps 스튜디오 음질 & 성우별 웜 연결 풀 · 실제 `WordBoundary` (`server.ts`)**:
+  - `/api/tts/neural` 출력 포맷을 `AUDIO_24KHZ_96KBITRATE_MONO_MP3`(기존 48kbps의 2배)로 상향해 영어 치찰음(`/s/`, `/θ/`, `/f/`, `/ʃ/`, `/tʃ/`)과 어말 자음 명료도를 높이고, 성우별 WebSocket 웜 풀(유휴 45초·오류 시 자동 재연결)로 합성 지연을 줄였습니다.
+  - `wordBoundaryEnabled: true`로 실제 단어 타임스탬프(`offsetMs`, `durationMs`, `text`)를 오디오와 단일 패스로 캐싱하고 `?format=json`(기존 `audio/mpeg` 기본 응답과 100% 하위 호환) 및 `X-TTS-Engine: edge-neural-96k` 헤더를 제공합니다.
+- **✨ 영어 발음 정제기 · 360자 초과 장문 자동 청킹 · 다음 장 프리페치 (`englishSpeechUtils.ts`, `speechService.ts`, `NotebookFlashcardModal.tsx`)**:
+  - `cleanEnglishForSpeech()`가 `(n.)`/`[formal]` 태그, `___`/`[ ? ]` 빈칸, 마크다운, 한글 병기, 슬래시(`he/she`, `a/an`), 약어(`e.g.`, `vs.`), 스마트 따옴표와 일반 대문자 단어(`APPLE` → `apple`)를 자연스럽게 정제합니다(`NASA`, `API`, `AI`, `USA` 등 약어 보존).
+  - 360자 초과 장문이 OS 기계음으로 떨어지던 문제를 문장 경계 분할 청킹(`splitEnglishTextForNeuralTts`)과 다음 청크 자동 프리페치로 해결했고, `NotebookFlashcardModal`에서 현재 예문과 다음 카드 단어를 백그라운드 프리페치합니다.
+  - `activeNeuralCleanup`으로 일시정지·정지·선점 시 폴링 타이머가 즉시 정리되도록 보장했고, 응답이 끊기던 추천 남성 음성 `en-US-AndrewMultilingualNeural`을 정상 `en-US-AndrewNeural`(기존 설정 자동 별칭 호환)로 교체해 12종 전체 정상 합성을 확인했습니다.
+- **🧪 Phase 5 단위테스트(`TS-17`) 5건 추가(전체 17 suites / 56 tests 통과) & 전 문서 `v4.25.0 (42500)` 동기화**.
+
+---
+
+## 🚀 Version 4.24.1
+
+### 🌀 단어 수첩 넘기기 물리적 탄성(Spring Physics) · 다층 그림자 깊이감 고도화 (`NotebookFlashcardModal.tsx`, `notebookTurnUtils.ts`, `index.css`, `tests/phase4-notebook-flashcard.test.ts`)
+- **⚙️ 감쇠 조화 진동자 스프링 물리 & 플릭 속도 관성 (`notebookTurnUtils.ts`, `NotebookFlashcardModal.tsx`)**:
+  - 고정 CSS `cubic-bezier` 전환을 `requestAnimationFrame` 기반 반암시적 오일러 스프링(`stepPageSpring`, `dt <= 32ms` 클램핑)으로 교체해 종이 탄성 오버슈트·자연스러운 안착을 구현하고, 드래그 릴리스 속도를 커밋/복귀 스프링에 전달합니다.
+  - 첫/마지막 페이지 초과 드래그 시 쌍곡선 고무줄 저항(`computeRubberBandResistance`)과 탄성 반동(`edge-prev`/`edge-next`), 잡은 높이(`grabOffsetY`) 및 모서리 클릭에 반응하는 `rotateX ±2.2°` 들림 틸트를 추가했습니다.
+- **🌘 각도 연동 이동 그림자 · 제본 홈 음영 · 따뜻한 스페큘러 광원 (`index.css`, `NotebookFlashcardModal.tsx`)**:
+  - `computePageLighting()`으로 진행률에 따라 바닥 페이지 위를 이동하는 캐스트 그림자 띠, 왼쪽 스프링 옆 제본 홈 음영(Gutter AO), 종이 가장자리 `drop-shadow`, 앞면 음영·반사광, 뒷면 음영을 실시간 합성하고 책상 스포트라이트 배경 그라데이션을 정교화했습니다.
+- **🧪 Phase 4 단위테스트(`TS-16`) 6건으로 확장(전체 16 suites / 51 tests 통과) & 전 문서 `v4.24.1 (42401)` 동기화**.
+
+---
+
+## 🚀 Version 4.24.0
+
+### 📒 전체 화면 실제 수첩 넘기기 낱말카드 모드 & 종이 넘김 SFX (`NotebookFlashcardModal.tsx`, `notebookTurnUtils.ts`, `VocabList.tsx`, `VocabCard.tsx`, `sfxEngine.ts`, `index.css`, `tests/phase4-notebook-flashcard.test.ts`)
+- **📖 3D 드래그·스와이프 페이지 넘김 & 실제 수첩 제본 (`NotebookFlashcardModal.tsx`, `notebookTurnUtils.ts`, `index.css`)**:
+  - 왼쪽 스프링 바인딩을 축으로 페이지를 직접 밀거나 쓸어 넘기는 3D `rotateY` 페이지 턴과 뒷면 줄 노트·동적 그림자·오른쪽 하단 접힌 모서리(dog-ear) 클릭 넘김을 구현했습니다.
+  - 아이보리 줄 노트 텍스처, 붉은 여백선, 금속 스프링 링, 남은 단어 수에 비례하는 종이 스택(0~4겹), 실크 북마크 리본, 숙련도 잉크 스탬프(`미암기/학습중/완벽암기`), 뜻 가림막 덮기/걷기, 하단 페이지 스크러버, `자동 발음` 토글, `임의 페이지` 이동 및 `prefers-reduced-motion` 폴백을 지원합니다.
+- **🔊 리얼 종이 넘김 효과음 & 단어장·카드 진입 연동 (`sfxEngine.ts`, `VocabList.tsx`, `VocabCard.tsx`)**:
+  - `sfxEngine.ts`에 대역통과 필터 노이즈 3겹 기반 `paper_flip` 효과음을 추가(`card` 카테고리·볼륨 설정 준수)했습니다.
+  - `VocabList` 상단 `수첩 넘기기` 버튼 및 각 `VocabCard` 우측 상단 확대 아이콘으로 현재 필터·정렬 그대로 즉시 열리며 북마크/숙련도 변경이 실시간 반영됩니다(필터 축소 시에도 현재 장 위치 유지).
+- **🧪 Phase 4 단위테스트(`TS-16`) 추가 & 전 문서 `v4.24.0 (42400)` 동기화**.
+
+---
+
+## 🚀 Version 4.23.0
 
 ### 🎯 취약 단어 집중 복습 덱 · 3,210단어/문장 가상 스크롤 도입 & Phase 3 단위테스트 확장 (`srsEngineService.ts`, `virtualGridUtils.ts`, `FocusRoutinePlayer.tsx`, `TodayHub.tsx`, `VocabList.tsx`, `App.tsx`, `tests/phase3-weak-deck-virtual.test.ts`)
 - **🧠 취약 단어 집중 복습 덱 & 오답 1회 자동 재큐잉 (`srsEngineService.ts`, `FocusRoutinePlayer.tsx`, `TodayHub.tsx`, `VocabList.tsx`, `App.tsx`)**:
