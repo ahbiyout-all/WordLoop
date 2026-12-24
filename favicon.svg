@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1e3834" />
+      <stop offset="100%" stop-color="#0b1d1b" />
+    </linearGradient>
+    <linearGradient id="paperGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fdf7ea" />
+      <stop offset="65%" stop-color="#f3e9d2" />
+      <stop offset="100%" stop-color="#e5d7b8" />
+    </linearGradient>
+    <linearGradient id="ribbonGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="55%" stop-color="#059669" />
+      <stop offset="100%" stop-color="#046c4e" />
+    </linearGradient>
+    <linearGradient id="curlGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fffdf8" />
+      <stop offset="100%" stop-color="#d8c8a6" />
+    </linearGradient>
+    <linearGradient id="brassGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f7df9d" />
+      <stop offset="50%" stop-color="#c99a3b" />
+      <stop offset="100%" stop-color="#8d651d" />
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#040c0b" flood-opacity="0.5" />
+    </filter>
+    <filter id="ribbonShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#04261c" flood-opacity="0.35" />
+    </filter>
+  </defs>
+
+  <!-- Deep forest-slate rounded square background -->
+  <rect width="512" height="512" rx="116" fill="url(#bgGrad)" />
+
+  <!-- Subtle stacked page thickness -->
+  <g filter="url(#softShadow)">
+    <rect x="136" y="102" width="252" height="318" rx="22" fill="#d9cbb0" />
+    <!-- Main warm ivory notebook page -->
+    <path d="M 136 94 H 362 A 22 22 0 0 1 384 116 V 330 Q 384 398 310 412 H 158 A 22 22 0 0 1 136 390 Z" fill="url(#paperGrad)" />
+    <!-- Curled bottom-right corner -->
+    <path d="M 384 330 Q 332 332 316 346 Q 308 354 310 412 Q 368 400 384 330 Z" fill="url(#curlGrad)" />
+    <path d="M 310 412 Q 336 382 356 364 Q 372 348 384 330" fill="none" stroke="#c8b796" stroke-width="2" opacity="0.7" />
+  </g>
+
+  <!-- Left spine punch holes -->
+  <g fill="#122724" opacity="0.88">
+    <circle cx="156" cy="134" r="7" />
+    <circle cx="156" cy="176" r="7" />
+    <circle cx="156" cy="218" r="7" />
+    <circle cx="156" cy="260" r="7" />
+    <circle cx="156" cy="302" r="7" />
+    <circle cx="156" cy="344" r="7" />
+    <circle cx="156" cy="382" r="7" />
+  </g>
+
+  <!-- Gold-brass spiral binding coils -->
+  <g fill="none" stroke="url(#brassGrad)" stroke-width="9" stroke-linecap="round">
+    <path d="M 114 134 C 118 122 146 122 154 134" />
+    <path d="M 114 176 C 118 164 146 164 154 176" />
+    <path d="M 114 218 C 118 206 146 206 154 218" />
+    <path d="M 114 260 C 118 248 146 248 154 260" />
+    <path d="M 114 302 C 118 290 146 290 154 302" />
+    <path d="M 114 344 C 118 332 146 332 154 344" />
+    <path d="M 114 382 C 118 370 146 370 154 382" />
+  </g>
+
+  <!-- Emerald silk bookmark ribbon curving into a bold loop arrow -->
+  <g filter="url(#ribbonShadow)">
+    <!-- Vertical ribbon strap from top edge -->
+    <path d="M 192 92 H 222 V 292 C 222 332 252 356 286 350 C 316 344 334 318 330 288 C 326 260 302 242 276 246 C 254 250 238 268 238 290 H 208 C 208 250 236 220 278 216 C 322 212 360 244 362 290 C 364 338 330 378 282 382 C 228 386 192 346 192 294 Z" fill="url(#ribbonGrad)" />
+    <!-- Crisp highlight sheen along ribbon top -->
+    <rect x="200" y="92" width="6" height="196" fill="#6ee7b7" opacity="0.28" />
+    <!-- Loop arrow head pointing upward-right -->
+    <path d="M 284 220 L 328 248 L 288 274 L 296 248 Z" fill="#047857" />
+    <path d="M 284 220 L 326 248 L 294 248 Z" fill="#10b981" />
+  </g>
+</svg>

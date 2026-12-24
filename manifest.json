@@ -1,0 +1,30 @@
+{
+  "name": "WordLoop - 영단어 & 자기계발",
+  "short_name": "WordLoop",
+  "description": "1인 전용 단일 프로필 락 영단어 학습 & 자기계발 어플리케이션",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0d1e1c",
+  "theme_color": "#132a26",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
