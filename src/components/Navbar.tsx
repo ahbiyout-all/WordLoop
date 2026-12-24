@@ -26,6 +26,7 @@ import {
   ChevronDown,
   Heart,
   HelpCircle,
+  Ear,
 } from 'lucide-react';
 import { ActiveTab, UserProfile } from '../types';
 import {
@@ -73,6 +74,7 @@ interface NavbarProps {
   onOpenJsonBackup?: () => void;
   onOpenPetSanctuary?: () => void;
   onOpenFirstUserGuide?: () => void;
+  onStartDictationDrill?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -101,6 +103,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenJsonBackup,
   onOpenPetSanctuary,
   onOpenFirstUserGuide,
+  onStartDictationDrill,
 }) => {
   const [hasCustomKey, setHasCustomKey] = useState<boolean>(() => Boolean(getUserGeminiKey()));
   const [engineMode, setEngineMode] = useState<AiEngineMode>(() => getAiEngineMode());
@@ -181,7 +184,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     sub: string;
     icon: React.ComponentType<{ className?: string }>;
   }> = [
-    { id: 'quiz', label: '8종 실전 퀴즈', sub: '취약 복습 · 망각곡선', icon: Trophy },
+    { id: 'quiz', label: '9종 실전 퀴즈', sub: '취약 복습 · 망각곡선', icon: Trophy },
     { id: 'game', label: '16종 인지 · 아케이드 게임', sub: '메타인지 결투 · 문맥추론', icon: Gamepad2 },
     { id: 'roleplay', label: 'AI 원어민 롤플레잉', sub: '상황별 실전 회화', icon: MessageSquare },
     { id: 'ai-gen', label: 'AI 맞춤 단어 생성', sub: '주제별 단어장 빌드', icon: Sparkles },
@@ -290,6 +293,27 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {isExploreMenuOpen && (
                 <div className="absolute left-0 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-1.5 z-50">
+                  {onStartDictationDrill && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsExploreMenuOpen(false);
+                          onStartDictationDrill();
+                        }}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl text-left flex items-center gap-2.5 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 transition-colors cursor-pointer mb-1"
+                      >
+                        <Ear className="w-4 h-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">96k 영어 듣기 받아쓰기</div>
+                          <div className="text-[11px] text-indigo-600/80 dark:text-indigo-300/80 truncate">
+                            뉴럴 원어민 음성 철자 드릴
+                          </div>
+                        </div>
+                      </button>
+                      <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                    </>
+                  )}
                   {exploreDestinations.map((dest) => {
                     const Icon = dest.icon;
                     const active = activeTab === dest.id;
@@ -426,25 +450,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
               {isToolsMenuOpen && (
                 <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-1.5 z-50 space-y-0.5">
-                  <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400">학습 루틴 & 오디오</div>
-                  {onOpenPetSanctuary && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenPetSanctuary();
-                        setIsToolsMenuOpen(false);
-                      }}
-                      className="w-full min-h-[40px] px-3 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Heart className="w-4 h-4 text-rose-500" />
-                        <span>{petState.name} 키우기 방</span>
-                      </span>
-                      <span className="text-[11px] font-mono-tabular text-indigo-600 dark:text-indigo-400">
-                        Lv.{petState.stage}
-                      </span>
-                    </button>
-                  )}
+                  <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400">음성 · 빠른 루틴</div>
                   {onOpenDailyQuest && (
                     <button
                       type="button"
@@ -695,6 +701,26 @@ export const Navbar: React.FC<NavbarProps> = ({
             <div className="p-4 overflow-y-auto space-y-5">
               <div>
                 <div className="text-[11px] font-semibold text-slate-400 mb-2">학습 모드</div>
+                {onStartDictationDrill && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileSheetOpen(false);
+                      onStartDictationDrill();
+                    }}
+                    className="w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/35 text-left flex items-center gap-2.5 mb-2 cursor-pointer"
+                  >
+                    <Ear className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-indigo-900 dark:text-indigo-100 truncate">
+                        96k 영어 듣기 받아쓰기 드릴
+                      </div>
+                      <div className="text-[10.5px] text-indigo-700/80 dark:text-indigo-300/80 truncate">
+                        뉴럴 원어민 음성 듣고 철자 입력
+                      </div>
+                    </div>
+                  </button>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   {exploreDestinations.map((dest) => {
                     const Icon = dest.icon;

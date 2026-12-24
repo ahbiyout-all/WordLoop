@@ -2,7 +2,34 @@
 
 ---
 
-## 🚀 Version 4.26.2 (최신 업데이트)
+## 🚀 Version 4.28.1 (최신 업데이트)
+
+### 🛡️ 8차 자아성찰 심층 감사 · 오류 수정 · 전 문서/버전(`42801`) 전면 동기화 (`studyFilterUtils.ts`, `QuizMode.tsx`, `DictationDrillModal.tsx`, `StudyOptionsDrawerModal.tsx`, `VocabList.tsx`, `roomAmbienceService.ts`, `Navbar.tsx`, `TodayHub.tsx`, `App.tsx`, `server.ts`, `tests/phase9-audit-regression.test.ts`, `/docs/*`)
+- **🔒 데이터 안전성 · 비편향 셔플 · CSV/압축 가져오기 개선**: `sanitizeLeitnerBoxes`(예약 키/`null`/비숫자 차단, `1~5` 정수 클램핑), `parseSafeNonNegativeInt`(최고점 `NaN`/음수 방지), `shuffleArrayFisherYates`(퀴즈 편향 제거), `parseCsvRow`(쉼표·`""` 인용 필드 정확한 파싱)를 적용하고 `VocabList` 파일 선택기에 `.json.gz`/`.gz`를 추가했습니다.
+- **🧹 타이머·음성·Web Audio 수명주기 & 상태/라벨 정합**: `DictationDrillModal`·`StudyOptionsDrawerModal`·`App.tsx`의 타이머/미리듣기 정리와 `roomAmbienceService` 동적 노드 `onended` disconnect, `전체 초기화` 시 `showEduTag` 동반 초기화(배지 `0` 복원), `homeViewMode` 저장소 동기화, `CurriculumExplorerModal` 태그 연동, 전체 초기화 누락 키 보강, `Navbar`/`TodayHub` `9종 실전 퀴즈` 라벨 정합화 및 `server.ts` 폴백(`4.28.1`) 수정을 마쳤습니다.
+- **🧪 Phase 9 회귀 테스트(`TS-21`) 5건 신설(전체 21 suites / 77 tests) · `bun audit` 338개 패키지 취약점 0건 · `docs/` 10종 문서 및 `README.md` 전면 현행화**.
+
+---
+
+## 🚀 Version 4.28.0
+
+### 🎛️ 단어장·퀴즈 탭 UI 대정리 & 통합 학습 설정 드로어 (`StudyOptionsDrawerModal.tsx`, `studyFilterUtils.ts`, `VocabList.tsx`, `QuizMode.tsx`, `TodayHub.tsx`, `tests/phase8-ui-streamline-drawer.test.ts`)
+- **🗂️ 슬라이드오버 학습 설정 드로어 신설 & 양방향 동기화**: `VocabList` 내부에 400줄 넘게 내장되어 있던 옵션 모달과 필터 UI를 `StudyOptionsDrawerModal`(`필터·정렬` · `발음·속도` · `자동 실행` · `백업·복원`)로 분리하고 `TodayHub` 유틸리티 스트립에서도 즉시 열 수 있게 연결했습니다(`studyFilterUtils.ts` 공유 상태 및 `wordloop_show_edu_tag` 호환 유지).
+- **🧹 `VocabList` & `QuizMode` 시각적 과잉 정리**: `VocabList`의 중복 그라데이션 인사 배너, 점멸 상태 점, 중첩 A~Z 바를 걷어내 단일 툴바와 `·` 구분 필터 요약으로 정리했고, `QuizMode`를 이모지·배지 샌드위치 없는 단일 카드 2그룹(`핵심 실전 훈련` · `음성 회상 · 망각 관리`)과 접이식 `필터·순서` 토글로 간소화했습니다.
+- **🧪 Phase 8 단위테스트(`TS-20`) 5건 신설(전체 20 suites / 72 tests) & 전 문서 `v4.28.0 (42800)` 동기화**.
+
+---
+
+## 🚀 Version 4.27.0
+
+### 🎧 96kbps 뉴럴 TTS 영어 듣기 받아쓰기 드릴 & TodayHub/내비게이션 진입 동선 간소화 (`DictationDrillModal.tsx`, `dictationUtils.ts`, `TodayHub.tsx`, `Navbar.tsx`, `App.tsx`, `tests/phase7-dictation-drill.test.ts`)
+- **✍️ 96kbps 원어민 음성 받아쓰기 드릴 신설**: `단어 (SRS 우선)` · `문장 받아쓰기` · `취약 단어` 3트랙으로 사지선다 없이 들리는 영어를 직접 타이핑하는 능동 청해·철자 훈련 모드를 추가했습니다(`0.75x ~ 1.15x` 로컬 속도 제어, 다음 문제 오디오 프리페치, 2단계 점진 힌트, 단어/문장 토큰별 `정확/오타/누락` 정밀 피드백, SM-2 SRS & 루미 코인 자동 적립).
+- **🧭 TodayHub & 상단 내비게이션 동선 최적화**: `TodayHub` 히어로 우측을 `오늘의 3분 루틴` + `96k 듣기 받아쓰기` + `취약 단어` 중심으로 재정비하고 3스텝 루틴을 `01 복습 인출 → 02 청해 철자 → 03 습관 완성`으로 직관화했으며, `Navbar` 탐색·도구 메뉴에서 중복 항목을 제거하고 받아쓰기 즉시 진입 동선을 추가했습니다.
+- **🧪 Phase 7 단위테스트(`TS-19`) 5건 신설(전체 19 suites / 67 tests) & 전 문서 `v4.27.0 (42700)` 동기화**.
+
+---
+
+## 🚀 Version 4.26.2
 
 ### 🦗 루미의 학습 방 밤하늘 풀벌레 소리 · 모닥불 개선 & 0~100% 볼륨 조절 (`roomAmbienceService.ts`, `roomAtmosphereUtils.ts`, `PetSanctuaryModal.tsx`, `tests/phase6-lumi-study-room.test.ts`)
 - **🌌 `풀벌레` 오프라인 사운드스케이프 신설 & `모닥불` 고도화**: 밤공기 대역통과 배경과 부드러운 3~4음절 이중 음색 귀뚜라미/풀벌레 합성을 추가하고, 기존 `fireplace` 프리셋 라벨을 `모닥불`로 정비해 간헐적 장작불 크래클 효과를 더했습니다(전환·종료 시 타이머 및 노드 완전 해제).

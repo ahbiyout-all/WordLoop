@@ -1,8 +1,41 @@
 # WordLoop 프로젝트 작업 로그 (WorkLog)
 
-**최종 작업 일시:** 2026-12-18  
-**현재 버전:** WordLoop v4.26.2 (`42602`)  
+**최종 작업 일시:** 2026-12-24  
+**현재 버전:** WordLoop v4.28.1 (`42801`)  
 **GitHub 리포지토리:** https://github.com/ahbiyout-all/WordLoop
+
+---
+
+## 📌 Milestone: v4.28.1 — 8차 자아성찰 심층 감사 · 오류 수정 · 전 문서/버전(`42801`) 동기화
+- **순수 안전 헬퍼 & 퀴즈/CSV 하드닝 (`src/utils/studyFilterUtils.ts`, `src/components/QuizMode.tsx`, `src/components/VocabList.tsx`, `src/App.tsx`)**:
+  - `shuffleArrayFisherYates`, `sanitizeLeitnerBoxes`(예약 키 및 `null`/`undefined`/`boolean`/빈 문자열 차단 + `1~5` 클램핑), `parseSafeNonNegativeInt`, `parseCsvRow`(RFC-4180 인용 필드 파싱) 구현·적용 완료.
+  - `VocabList` 파일 선택기 `.json,.json.gz,.gz,.csv` 확장, 외부 랜덤 시드 갱신, `featuredRandomSentence` 필터 풀 동기화, `전체 초기화` 시 `showEduTag` 동반 초기화(배지 `0` 복원) 완료.
+- **타이머·오디오 누수 정리 & 상태/라벨 정합 (`DictationDrillModal.tsx`, `StudyOptionsDrawerModal.tsx`, `roomAmbienceService.ts`, `Navbar.tsx`, `TodayHub.tsx`, `App.tsx`, `server.ts`)**:
+  - 받아쓰기 모달 중첩 `focusTimerRef` 및 언마운트 음성 정지, 드로어 닫힘/언마운트 테스트 음성 정지 및 `hasOwnProperty` 가드, 환경음 동적 노드 `onended` disconnect, `App.tsx` 토스트 타이머·`handleSetHomeViewMode('list')`·`CurriculumExplorerModal` 태그 연동·전체 초기화 누락 키 보강, `9종 실전 퀴즈` 라벨 정합화, `server.ts` 폴백(`4.28.1`) 갱신 완료.
+- **Phase 9 회귀 테스트(`TS-21`) 신설 (`tests/phase9-audit-regression.test.ts` — 21 suites / 77 tests 전수 통과), `bun audit` 338개 패키지 취약점 0건 및 `/docs/*`·`README.md` 동기화 완료**.
+
+---
+
+## 📌 Milestone: v4.28.0 — 단어장·퀴즈 탭 UI 대정리 & 통합 학습 설정 드로어 (`TodayHub` · `VocabList` 연동)
+- **공유 필터 유틸리티 & 슬라이드오버 드로어 (`src/utils/studyFilterUtils.ts`, `src/components/StudyOptionsDrawerModal.tsx`)**:
+  - `StudyDeckFilterState` 정규화·`localStorage` 동기화(`wordloop_show_edu_tag` 호환)·활성 필터 카운트·교집합 필터링·`·` 요약 포맷·`QUIZ_CATALOG_GROUPS` 구현 완료.
+  - 4개 탭(`필터·정렬` · `발음·속도` · `자동 실행` · `백업·복원`), `#toggle-edu-tag-option-btn` 보존, `TodayHub` 빠른 학습 실행 버튼(`단어장/3D 수첩/받아쓰기/취약 복습`) 제공 완료.
+- **`VocabList.tsx` & `QuizMode.tsx` 시각적 복잡도 해소 + `TodayHub.tsx` 연동 (`src/components/VocabList.tsx`, `src/components/QuizMode.tsx`, `src/components/TodayHub.tsx`, `src/components/MainLauncherDashboard.tsx`, `src/App.tsx`)**:
+  - `VocabList` 상단 중복 배너·점멸 점·중첩 필터 바·400줄대 내장 모달 제거 후 1줄 툴바 + `·` 요약 줄로 재정비 완료.
+  - `QuizMode` 히어로 배너·이모지·배지 샌드위치 제거, `핵심 실전 훈련` / `음성 회상 · 망각 관리` 2단 단일 클릭 카드 및 전체화면 1줄 헤더 + 접이식 `필터·순서` 토글 구현 완료.
+  - `TodayHub` 유틸리티 스트립의 `학습 필터 · 설정`(`#todayhub-open-study-drawer-btn`) 및 `App.tsx` 양방향 동기화·사운드 카운트 연동 완료.
+- **Phase 8 단위테스트(`TS-20`) 신설 (`tests/phase8-ui-streamline-drawer.test.ts`), 전 문서 `v4.28.0 (42800)` 동기화 및 실브라우저 검증 완료**.
+
+---
+
+## 📌 Milestone: v4.27.0 — 96kbps 뉴럴 TTS 영어 듣기 받아쓰기 드릴 & TodayHub/내비게이션 간소화
+- **능동 청해·철자 받아쓰기 엔진 & 모달 (`src/utils/dictationUtils.ts`, `src/components/DictationDrillModal.tsx`)**:
+  - `buildDictationQueue()`, `evaluateDictationAnswer()`(따옴표/구두점/축약형 정규화 + 레벤슈타인 거리 & 동적 정렬 토큰 Diff), `buildDictationLetterHint()`(2단계 마스킹 힌트), `resolveDictationSrsRating()`, `summarizeDictationSession()` 구현 완료.
+  - `단어 (SRS 우선)` · `문장 받아쓰기` · `취약 단어` 3트랙 모달, `0.75x ~ 1.15x` 로컬 속도 제어, 다음 문제 오디오 프리페치, `BatonTrackedText` 단어 재청취, SM-2/습관/루미 보상 연동 구현 완료.
+- **TodayHub & Navbar 진입 동선 최적화 (`src/components/TodayHub.tsx`, `src/components/MainLauncherDashboard.tsx`, `src/components/Navbar.tsx`, `src/App.tsx`)**:
+  - `TodayHub` 히어로 우측을 `오늘의 3분 루틴` + `96k 듣기 받아쓰기` + `취약 단어` 중심으로 간소화하고 3스텝 루틴을 `01 복습 인출 → 02 청해 철자 → 03 습관 완성`으로 직관화 완료.
+  - `Navbar` 탐색 팝오버/모바일 시트 최상단 받아쓰기 드릴 진입 추가 및 도구 팝오버 중복 항목 제거 완료.
+- **Phase 7 단위테스트(`TS-19`) 신설 (`tests/phase7-dictation-drill.test.ts`), 전 문서 `v4.27.0 (42700)` 동기화 및 실브라우저 검증 완료**.
 
 ---
 

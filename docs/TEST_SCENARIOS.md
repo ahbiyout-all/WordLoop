@@ -1,8 +1,8 @@
 # WordLoop 단위 테스트 시나리오 (Unit Test Scenarios)
 
-**문서 버전:** `v4.26.2` (`42602` — Phase 1 ~ Phase 6 전수 통과)  
+**문서 버전:** `v4.28.1` (`42801` — Phase 1 ~ Phase 9 전수 통과)  
 **테스트 러너:** Node.js 내장 `node:test` + `node:assert/strict` (`npx tsx --test`)  
-**테스트 구성:** Phase 1 핵심 엔진 검증 (`TS-01` ~ `TS-06`) -> Phase 2 확장·보안·회귀 검증 (`TS-07` ~ `TS-14`) -> Phase 3 취약 단어 덱 & 가상 스크롤 검증 (`TS-15`) -> Phase 4 단어 수첩 3D 넘김 물리 검증 (`TS-16`) -> Phase 5 읽기 영어 발음 정제·청킹·`WordBoundary` 검증 (`TS-17`) -> Phase 6 루미의 학습 방 조명·배치·환경음·볼륨·간식 보상 검증 (`TS-18`)
+**테스트 구성:** Phase 1 핵심 엔진 검증 (`TS-01` ~ `TS-06`) -> Phase 2 확장·보안·회귀 검증 (`TS-07` ~ `TS-14`) -> Phase 3 취약 단어 덱 & 가상 스크롤 검증 (`TS-15`) -> Phase 4 단어 수첩 3D 넘김 물리 검증 (`TS-16`) -> Phase 5 읽기 영어 발음 정제·청킹·`WordBoundary` 검증 (`TS-17`) -> Phase 6 루미의 학습 방 조명·배치·환경음·볼륨·간식 보상 검증 (`TS-18`) -> Phase 7 96kbps 듣기 받아쓰기 정규화·오타 채점·힌트·큐 검증 (`TS-19`) -> Phase 8 통합 학습 설정 필터·요약·스토리지 동기화·퀴즈 그룹핑 검증 (`TS-20`) -> Phase 9 8차 자아성찰 감사 회귀 검증 (`TS-21`)
 
 ---
 
@@ -66,11 +66,35 @@
 
 ---
 
-## 7. 실행 이력 요약 (Execution Summary)
+## 7. Phase 7: 96kbps 듣기 받아쓰기 정규화 · 오타/토큰 Diff 채점 · 힌트 · 큐 검증 (`TS-19`)
 
-- **최종 실행 버전:** WordLoop `v4.26.2` (`42602`)
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-19** | `dictationUtils.ts` | 받아쓰기 텍스트 정규화·레벤슈타인/DP 오타 채점·점진 힌트·트랙별 큐·세션 보상 집계 | 스마트 따옴표/구두점/축약형 생략 입력, 1글자 철자 오타 및 부분 누락 문장, 0~2단계 힌트, 단어/취약/문장 트랙, 4라운드 결과 배열 | 공정한 대소문자·축약형 정답 판정, 근접 오타(`close`) 및 토큰별 `correct/typo/missing/extra` 식별, 3단계 마스킹 힌트 및 SM-2 등급(`good`/`hard`/`again`) 분기, 중복 없는 우선순위 큐 및 정확도·스트릭·EXP·코인 산출 일치 |
+
+---
+
+## 8. Phase 8: 통합 학습 설정 필터 · 요약 포맷 · 스토리지 동기화 · 퀴즈 그룹핑 검증 (`TS-20`)
+
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-20** | `studyFilterUtils.ts` | 학습 필터 정규화·활성 카운트·교집합 필터링·`·` 요약 포맷·`localStorage` 레거시 동기화·퀴즈 2그룹 카탈로그 | 비유효 `masteryFilter`/`selectedAlphabet` 입력, 북마크+취약+숙련도+알파벳 조합, 커스텀 `isWeakFn`, 모의 `window.localStorage` (`wordloop_show_edu_tag`), `QUIZ_CATALOG_GROUPS` | 안전한 기본값 정규화, 표시 옵션과 덱 축소 필터 분리 카운트, 다중 조건 교집합 정확 일치, `·` 구분 요약 생성, `wordloop_show_edu_tag` 양방향 동기화 및 9개 고유 퀴즈 모드 2그룹 무중복 분류 검증 |
+
+---
+
+## 9. Phase 9: 8차 자아성찰 감사 회귀 검증 (`TS-21`)
+
+| ID | 대상 모듈 | 시나리오명 | 사전 조건 & 입력 | 기대 결과 |
+| :--- | :--- | :--- | :--- | :--- |
+| **TS-21** | `studyFilterUtils.ts` | 비편향 Fisher-Yates 셔플 · 라이트너 프로토타입 방어 · 안전 정수 파서 · RFC-4180 CSV 파싱 · 전체 필터 초기화 | 결정론적 PRNG, `__proto__`/`constructor`/`prototype`/`null`/`99`/`-4` 포함 객체, `NaN`/음수/소수 문자열, 쉼표·`""` 포함 CSV 행, `showEduTag: true` 활성 상태 | 원본 비변형 순열 생성, 예약 키·`null` 제외 및 `1~5` 정수 클램핑, 비유효 점수 폴백 복원, 인용 필드 정확한 분리, 초기화 시 활성 필터 수 `0` 도달 및 `sortOrder` 유지 |
+
+---
+
+## 10. 실행 이력 요약 (Execution Summary)
+
+- **최종 실행 버전:** WordLoop `v4.28.1` (`42801`)
 - **실행 명령:** `npm test` (`tsx --test tests/*.test.ts`)
-- **최종 결과:** **18 suites / 62 tests / 62 pass / 0 fail** (소요 시간: `6,854.95ms`)
+- **최종 결과:** **21 suites / 77 tests / 77 pass / 0 fail**
 
 | 단계 | 파일 | 포함 시나리오 | 테스트 수 | 결과 |
 | :--- | :--- | :--- | :---: | :---: |
@@ -82,4 +106,7 @@
 | Phase 4 (단어 수첩 스프링 물리·광원) | `tests/phase4-notebook-flashcard.test.ts` | `TS-16` | 6 | **6/6 PASS** |
 | Phase 5 (읽기 영어 발음 정제·청킹·경계) | `tests/phase5-english-pronunciation.test.ts` | `TS-17` | 5 | **5/5 PASS** |
 | Phase 6 (루미의 학습 방 조명·배치·환경음·간식 보상) | `tests/phase6-lumi-study-room.test.ts` | `TS-18` | 6 | **6/6 PASS** |
-| **합계** | **8개 파일** | **`TS-01` ~ `TS-18`** | **62** | **62/62 PASS** |
+| Phase 7 (96kbps 듣기 받아쓰기 드릴) | `tests/phase7-dictation-drill.test.ts` | `TS-19` | 5 | **5/5 PASS** |
+| Phase 8 (학습 설정 드로어 · 필터 · 퀴즈 그룹핑) | `tests/phase8-ui-streamline-drawer.test.ts` | `TS-20` | 5 | **5/5 PASS** |
+| Phase 9 (8차 감사 회귀 검증) | `tests/phase9-audit-regression.test.ts` | `TS-21` | 5 | **5/5 PASS** |
+| **합계** | **11개 파일** | **`TS-01` ~ `TS-21`** | **77** | **77/77 PASS** |

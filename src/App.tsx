@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense } from 'react';
 import { ActiveTab, VocabItem, SentenceItem, Goal, DailyGoalHistory, UserProfile } from './types';
+import { DictationTrackMode } from './utils/dictationUtils';
 import { DEFAULT_VOCAB, DEFAULT_SENTENCES } from './data/defaultVocab';
 import { DEFAULT_GOALS, generateSampleHistory } from './data/defaultGoals';
 import { speechService, initMobileAudioUnlock, playBreakStartChime, playBreakEndChime } from './services/speechService';
@@ -83,6 +84,16 @@ import {
 import { Sparkles, X, Shuffle, ShieldCheck, Coffee, FolderSync } from 'lucide-react';
 import { InAppBrowserBanner } from './components/InAppBrowserBanner';
 import { playSfx } from './services/sfxEngine';
+import {
+  DEFAULT_STUDY_DECK_FILTER,
+  STUDY_FILTER_STORAGE_KEY,
+  STUDY_FILTER_UPDATED_EVENT,
+  StudyDeckFilterState,
+  countActiveStudyFilters,
+  loadStudyDeckFilterState,
+  parseCsvRow,
+  saveStudyDeckFilterState,
+} from './utils/studyFilterUtils';
 
 // Route-level & Modal-level Code Splitting (Reduces initial entry bundle dramatically)
 const VocabList = React.lazy(() => import('./components/VocabList').then((m) => ({ default: m.VocabList })));
@@ -145,6 +156,12 @@ const PetSanctuaryModal = React.lazy(() =>
 const FirstUserGuideModal = React.lazy(() =>
   import('./components/FirstUserGuideModal').then((m) => ({ default: m.FirstUserGuideModal }))
 );
+const DictationDrillModal = React.lazy(() =>
+  import('./components/DictationDrillModal').then((m) => ({ default: m.DictationDrillModal }))
+);
+const StudyOptionsDrawerModal = React.lazy(() =>
+  import('./components/StudyOptionsDrawerModal').then((m) => ({ default: m.StudyOptionsDrawerModal }))
+);
 
 export default function App() {
   // Navigation State
@@ -176,6 +193,19 @@ export default function App() {
     activity: RandomActivity;
     isStartup: boolean;
   } | null>(null);
+  const randomLaunchToastTimerRef = useRef<number | null>(null);
+  const recoveryToastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (randomLaunchToastTimerRef.current !== null) {
+        window.clearTimeout(randomLaunchToastTimerRef.current);
+      }
+      if (recoveryToastTimerRef.current !== null) {
+        window.clearTimeout(recoveryToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const executeRandomActivity = useCallback((activity: RandomActivity, isStartup: boolean = false) => {
     // Stop any playing speech before switching
@@ -200,10 +230,10 @@ export default function App() {
     if (activity.targetTab === 'sentences') {
       setInitialVocabSubTab('sentences');
       setActiveTab('vocab');
-      setHomeViewMode('list');
+      handleSetHomeViewMode('list');
     } else if (activity.targetTab === 'vocab') {
       setInitialVocabSubTab('words');
-      setHomeViewMode('list');
+      handleSetHomeViewMode('list');
     }
 
     if (activity.openCurriculum) {
@@ -216,10 +246,13 @@ export default function App() {
     setRandomLaunchToast({ activity, isStartup });
 
     // Auto dismiss toast after 6 seconds
-    setTimeout(() => {
+    if (randomLaunchToastTimerRef.current !== null) {
+      window.clearTimeout(randomLaunchToastTimerRef.current);
+    }
+    randomLaunchToastTimerRef.current = window.setTimeout(() => {
       setRandomLaunchToast((prev) => (prev?.activity.id === activity.id ? null : prev));
     }, 6000);
-  }, []);
+  }, [handleSetHomeViewMode]);
 
   const handleTriggerRandomLaunch = useCallback((scope?: RandomScope) => {
     const activity = pickRandomActivity(scope || 'all');
@@ -363,8 +396,15 @@ export default function App() {
   const [showRecordingHistoryModal, setShowRecordingHistoryModal] = useState<boolean>(false);
   const [showFocusRoutine, setShowFocusRoutine] = useState<boolean>(false);
   const [focusRoutineMode, setFocusRoutineMode] = useState<'daily' | 'weak'>('daily');
+  const [showDictationModal, setShowDictationModal] = useState<boolean>(false);
+  const [dictationInitialMode, setDictationInitialMode] = useState<DictationTrackMode>('words');
   const [showJsonBackupModal, setShowJsonBackupModal] = useState<boolean>(false);
   const [showPetSanctuary, setShowPetSanctuary] = useState<boolean>(false);
+  const [showStudyOptionsDrawer, setShowStudyOptionsDrawer] = useState<boolean>(false);
+  const [openNotebookToken, setOpenNotebookToken] = useState<number>(0);
+  const [studyFilterState, setStudyFilterState] = useState<StudyDeckFilterState>(() =>
+    loadStudyDeckFilterState()
+  );
   const [petSyncTick, setPetSyncTick] = useState<number>(0);
   const [recordingHistoryInitialTarget, setRecordingHistoryInitialTarget] = useState<string | undefined>(undefined);
   const [surpriseNagState, setSurpriseNagState] = useState<{
@@ -736,11 +776,19 @@ export default function App() {
 
   useEffect(() => {
     const onPetOrExpUpdated = () => setPetSyncTick((t) => t + 1);
+    const onStudyFilterUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<StudyDeckFilterState>).detail;
+      if (detail) {
+        setStudyFilterState(detail);
+      }
+    };
     window.addEventListener(PET_UPDATED_EVENT, onPetOrExpUpdated);
     window.addEventListener(PRONUNCIATION_COMBO_EXP_UPDATED_EVENT, onPetOrExpUpdated);
+    window.addEventListener(STUDY_FILTER_UPDATED_EVENT, onStudyFilterUpdated);
     return () => {
       window.removeEventListener(PET_UPDATED_EVENT, onPetOrExpUpdated);
       window.removeEventListener(PRONUNCIATION_COMBO_EXP_UPDATED_EVENT, onPetOrExpUpdated);
+      window.removeEventListener(STUDY_FILTER_UPDATED_EVENT, onStudyFilterUpdated);
     };
   }, []);
 
@@ -1186,9 +1234,14 @@ export default function App() {
     localStorage.removeItem('wordloop_pronunciation_history');
     localStorage.removeItem('wordloop_seen_student_level');
     localStorage.removeItem(PET_STORAGE_KEY);
+    localStorage.removeItem(STUDY_FILTER_STORAGE_KEY);
+    localStorage.removeItem('wordloop_show_edu_tag');
+    localStorage.removeItem('wordloop_leitner_boxes');
+    localStorage.removeItem('wordloop_speed_quiz_highscore');
     resetPronunciationComboState();
     resetPronunciationBonusExp();
     resetPetState();
+    setStudyFilterState(saveStudyDeckFilterState({ ...DEFAULT_STUDY_DECK_FILTER }));
     void clearIndexedDbAppState();
     clearFirstUserGuideCompleted();
     setPendingFolderRecoveryName(null);
@@ -1269,10 +1322,11 @@ export default function App() {
         await handleApplyImportedState(nextState);
       } else {
         const text = await file.text();
-        const lines = text.split('\n').filter((l) => l.trim().length > 0);
+        const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
         if (lines.length <= 1) {
           setRecoveryToast('가져올 데이터가 없는 빈 CSV 파일입니다.');
-          setTimeout(() => setRecoveryToast(null), 3500);
+          if (recoveryToastTimerRef.current !== null) window.clearTimeout(recoveryToastTimerRef.current);
+          recoveryToastTimerRef.current = window.setTimeout(() => setRecoveryToast(null), 3500);
           return;
         }
 
@@ -1280,7 +1334,7 @@ export default function App() {
         const newVocabItems: VocabItem[] = [];
 
         for (let i = 1; i < lines.length; i++) {
-          const row = lines[i].split(',').map((cell) => cell.trim().replace(/^"|"$/g, ''));
+          const row = parseCsvRow(lines[i]);
           if (row.length >= 4) {
             const [type, wordOrText, ipaOrContext, meaning, pos, sentence, sentenceMeaning, level] = row;
             if (type === 'vocab' || (!type && wordOrText)) {
@@ -1307,11 +1361,13 @@ export default function App() {
         } else {
           setRecoveryToast('올바른 CSV 형식이 아닙니다.');
         }
-        setTimeout(() => setRecoveryToast(null), 3500);
+        if (recoveryToastTimerRef.current !== null) window.clearTimeout(recoveryToastTimerRef.current);
+        recoveryToastTimerRef.current = window.setTimeout(() => setRecoveryToast(null), 3500);
       }
     } catch (e: any) {
       setRecoveryToast('파일 가져오기 실패: ' + (e?.message || '파일 형식을 확인해주세요.'));
-      setTimeout(() => setRecoveryToast(null), 4000);
+      if (recoveryToastTimerRef.current !== null) window.clearTimeout(recoveryToastTimerRef.current);
+      recoveryToastTimerRef.current = window.setTimeout(() => setRecoveryToast(null), 4000);
     }
   }, [userProfile, vocabList, sentenceList, goals, history, totalRepeatsCount, handleApplyImportedState]);
 
@@ -1500,8 +1556,10 @@ export default function App() {
     showAddToHomeModal,
     showRecordingHistoryModal,
     showFocusRoutine,
+    showDictationModal,
     showJsonBackupModal,
     showPetSanctuary,
+    showStudyOptionsDrawer,
     showCurriculumModalFromApp,
     showProfileModal,
     showFirstUserGuide,
@@ -1647,6 +1705,10 @@ export default function App() {
         onOpenJsonBackup={() => setShowJsonBackupModal(true)}
         onOpenPetSanctuary={() => setShowPetSanctuary(true)}
         onOpenFirstUserGuide={() => setShowFirstUserGuide(true)}
+        onStartDictationDrill={() => {
+          setDictationInitialMode('words');
+          setShowDictationModal(true);
+        }}
       />
 
       {/* Crash Recovery Notification Toast */}
@@ -1832,9 +1894,15 @@ export default function App() {
               setFocusRoutineMode('weak');
               setShowFocusRoutine(true);
             }}
+            onStartDictationDrill={(mode) => {
+              setDictationInitialMode(mode || 'words');
+              setShowDictationModal(true);
+            }}
             onOpenJsonBackup={() => setShowJsonBackupModal(true)}
             onChangeMastery={handleUpdateVocabMastery}
             onOpenPetSanctuary={() => setShowPetSanctuary(true)}
+            onOpenStudyOptionsDrawer={() => setShowStudyOptionsDrawer(true)}
+            activeStudyFilterCount={countActiveStudyFilters(studyFilterState)}
           />
         )}
 
@@ -1866,6 +1934,8 @@ export default function App() {
               }}
               initialSubTab={initialVocabSubTab}
               initialOpenCurriculum={initialOpenCurriculum}
+              initialOpenNotebookToken={openNotebookToken}
+              onOpenJsonBackup={() => setShowJsonBackupModal(true)}
               onTriggerRandomLaunch={handleTriggerRandomLaunch}
               onSwitchToLauncherMode={() => handleSetHomeViewMode('launcher')}
             />
@@ -2016,6 +2086,73 @@ export default function App() {
             onUpdateVocabSrs={handleUpdateVocabSrs}
             onOpenPronunciation={handleOpenPronunciationModal}
             onRoutineComplete={(reviewedCount) => handleRoutineComplete(reviewedCount)}
+          />
+        )}
+
+        {showDictationModal && (
+          <DictationDrillModal
+            isOpen={showDictationModal}
+            initialMode={dictationInitialMode}
+            vocabList={vocabList}
+            sentenceList={sentenceList}
+            onClose={() => setShowDictationModal(false)}
+            onUpdateVocabSrs={handleUpdateVocabSrs}
+            onDrillComplete={({ totalCount, accuracyPct }) => {
+              const petRes = rewardPetStudyAction('game_round');
+              setRecoveryToast(
+                petRes.awarded
+                  ? `받아쓰기 ${totalCount}문제 완료 (정확도 ${accuracyPct}%) · 루미 보상 +${petRes.coinsDelta}코인`
+                  : `96kbps 받아쓰기 ${totalCount}문제(정확도 ${accuracyPct}%)를 완료했습니다!`
+              );
+              if (recoveryToastTimerRef.current !== null) {
+                window.clearTimeout(recoveryToastTimerRef.current);
+              }
+              recoveryToastTimerRef.current = window.setTimeout(() => setRecoveryToast(null), 4000);
+            }}
+          />
+        )}
+
+        {showStudyOptionsDrawer && (
+          <StudyOptionsDrawerModal
+            isOpen={showStudyOptionsDrawer}
+            onClose={() => setShowStudyOptionsDrawer(false)}
+            vocabList={vocabList}
+            sentenceListCount={sentenceList.length}
+            filterState={studyFilterState}
+            onUpdateFilterState={(patch) => {
+              setStudyFilterState((prev) => saveStudyDeckFilterState({ ...prev, ...patch }));
+            }}
+            onResetFilters={() => {
+              setStudyFilterState((prev) =>
+                saveStudyDeckFilterState({
+                  ...DEFAULT_STUDY_DECK_FILTER,
+                  sortOrder: prev.sortOrder,
+                })
+              );
+            }}
+            onExportData={handleExportData}
+            onOpenJsonBackup={() => setShowJsonBackupModal(true)}
+            onTriggerRandomLaunch={handleTriggerRandomLaunch}
+            onOpenFilteredVocabList={() => {
+              setInitialVocabSubTab('words');
+              setActiveTab('vocab');
+              handleSetHomeViewMode('list');
+            }}
+            onOpenNotebookWithFilter={() => {
+              setInitialVocabSubTab('words');
+              setActiveTab('vocab');
+              handleSetHomeViewMode('list');
+              setOpenNotebookToken((t) => t + 1);
+            }}
+            onStartDictationWithFilter={() => {
+              setDictationInitialMode(studyFilterState.onlyWeakWords ? 'weak' : 'words');
+              setShowDictationModal(true);
+            }}
+            onStartWeakWordDeck={() => {
+              setFocusRoutineMode('weak');
+              setShowFocusRoutine(true);
+            }}
+            showQuickLaunchActions={true}
           />
         )}
 
@@ -2275,7 +2412,7 @@ export default function App() {
             onClose={() => setShowCurriculumModalFromApp(false)}
             onAddVocabItems={handleAddAIItems}
             existingVocabList={vocabList}
-            showEduTag={true}
+            showEduTag={studyFilterState.showEduTag}
           />
         )}
 
@@ -2295,7 +2432,7 @@ export default function App() {
               setSurpriseNagState((prev) => ({ ...prev, isOpen: false }));
               setInitialVocabSubTab('words');
               setActiveTab('vocab');
-              setHomeViewMode('list');
+              handleSetHomeViewMode('list');
             }}
             userProfile={userProfile}
             completedGoalsCount={goals.filter((g) => g.isCompleted).length}

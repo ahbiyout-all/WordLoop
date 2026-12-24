@@ -1263,7 +1263,7 @@ function mapGeminiErrorStatus(error: any): { statusCode: number; message: string
 
 // 📦 Android APK Download & Metadata Endpoints
 const APK_PUBLIC_DIR = path.join(process.cwd(), "public", "downloads");
-let SERVER_APP_VERSION = "4.22.1";
+let SERVER_APP_VERSION = "4.28.1";
 try {
   const pkgData = JSON.parse(fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"));
   if (pkgData.version) SERVER_APP_VERSION = pkgData.version;

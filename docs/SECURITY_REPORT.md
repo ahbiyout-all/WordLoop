@@ -1,7 +1,7 @@
 # WordLoop 보안 점검 및 보안 강화 보고서 (Security Report)
 
-**문서 버전:** v4.22.1  
-**최종 점검일:** 2026-12-17  
+**문서 버전:** v4.28.1  
+**최종 점검일:** 2026-12-24  
 **대상 시스템:** WordLoop Web SPA (Vite/React 19), Express API 프록시(`server.ts`), PC 데스크톱(Electron) 및 Android 모바일 패키징
 
 ---
@@ -73,8 +73,14 @@ WordLoop는 사용자의 학습 기록, 녹음 오디오, 프로필 사진 및 G
 - **OpenCode Zen 개인 키 엄격 검증 (`server.ts`, `freeAiService.ts`, `ApiKeyModal.tsx`):** `validateOpenCodeKeyHeader()`로 공백·길이·문자셋을 서버/클라이언트 양단 검증하여 비유효 키를 HTTP `400`으로 거절하며, `usedPersonalKey`가 확인된 경우에만 개인 키를 로컬 저장소에 저장합니다.
 - **단어 경계 입력 살균 & 회귀 테스트 (`src/utils/serverHelpers.ts`, `tests/phase2-security-audit-regression.test.ts`):** `sanitizeInputText()`의 인라인 이벤트 핸들러 정규식을 `\bon\w+\s*=` 경계 매칭으로 보강해 XSS를 차단하면서도 `"lesson=2"` 등 정상 학습 문구를 보존하며, `TS-12`/`TS-13`/`TS-14` 단위테스트(총 41개 스위트 통과)로 XSS·프로토타입 오염·CSV 수식 인젝션·SSML 이스케이프·사설 IP 필터를 자동 검증합니다.
 
+### 2.9 8차 심층 감사 · 클라이언트 저장소 파싱 · CSV/압축 가져오기 · 오디오 수명주기 & 의존성 점검 (v4.23.0 ~ v4.28.1)
+- **라이트너 상자 안전 파싱 & 최고점 정수 가드 (`src/utils/studyFilterUtils.ts`, `QuizMode.tsx`):** `sanitizeLeitnerBoxes()`가 `localStorage`에서 복원한 매핑 객체의 `__proto__`/`constructor`/`prototype` 예약 키를 제거하고 `null`/`undefined`/`boolean`/빈 문자열을 건너뛰며, 유한 숫자만 `1~5` 정수로 클램핑합니다. `parseSafeNonNegativeInt()`는 `NaN`·음수·비숫자 문자열로 인한 최고점 손상을 차단합니다.
+- **비편향 셔플 & RFC-4180 CSV 파싱 (`studyFilterUtils.ts`, `QuizMode.tsx`, `App.tsx`, `VocabList.tsx`):** `shuffleArrayFisherYates()`로 퀴즈 무작위 출제 편향을 제거하고, `parseCsvRow()`가 쉼표·이스케이프 따옴표(`""`)가 포함된 CSV 인용 필드를 안전하게 분리하며, `VocabList` 파일 입력을 `.json,.json.gz,.gz,.csv`로 확장해 Schema v3 압축 백업을 직접 복원할 수 있도록 통일했습니다.
+- **오디오·타이머·드롭다운 자원 회수 (`DictationDrillModal.tsx`, `StudyOptionsDrawerModal.tsx`, `roomAmbienceService.ts`, `App.tsx`):** 모달 닫힘/언마운트 시 `speechService.stop()` 및 추적된 타이머(`focusTimerRef`, `randomLaunchToastTimerRef`, `recoveryToastTimerRef`) 해제를 보장하고, 오프라인 환경음 동적 오실레이터/크래클 노드에 `onended` `disconnect()`를 연결했습니다.
+- **의존성 & 실행 싱크 검증:** `bun audit` 결과 **338개 패키지 취약점 0건**, `src/` 및 `server.ts` 전역 검색 결과 `dangerouslySetInnerHTML`/`innerHTML`/`eval`/`new Function`/`window.open`/`window.alert` 실행 싱크 **0건**, `TS-01 ~ TS-21` **21개 스위트(77개 단위테스트) 전수 통과**를 확인했습니다.
+
 ---
 
-## 3. 🎯 점검 결론 (v4.22.1)
+## 3. 🎯 점검 결론 (v4.28.1)
 
-WordLoop v4.22.1은 14개 스위트(41건) 단위테스트로 검증된 보안·안정성 기반 위에, 단일비행·바이트 예산 캐시 기반 뉴럴 TTS 프록시, OpenCode Zen 키 엄격 검증·$0 무료 모델 자동 동기화, 고정 HTTPS 화이트리스트 기반 12종 무료 AI 소프트 가중치 로테이션(3티어 상태 분리·0% 실패율 우대)·일일 생존 점검·예비 풀 자동 교체, 발음/녹음 마이크 자원 완전 회수 및 콤보·EXP 3계층 백업/복구 검증, 모바일 뷰포트·안전영역 보호 및 4단계 온보딩 격리 저장, 확인 후 자동 셀프 교체 업데이터, 싱글톤 Web Audio 효과음 및 선점 취소(`onCancel`)가 보강된 TTS 지시봉 파이프라인, Cloud Run 프로덕션 무중단 헬스체크(`/healthz`), 날씨 프록시 사설 IP/좌표 경계 검증, APK 스트림 안전 종료 가드, 3계층 온디바이스 격리 저장 및 경로 격리된 로컬 파일 동기화, BYOK 엄격 격리, 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화 및 ESM 청크 무결성을 준수합니다.
+WordLoop v4.28.1은 **21개 스위트(77건) 단위테스트**와 **338개 의존성 취약점 0건**으로 검증된 보안·안정성 기반 위에, 프로토타입 오염·`NaN` 방어형 로컬 상태 파서(`sanitizeLeitnerBoxes`, `parseSafeNonNegativeInt`), RFC-4180 CSV 파싱 및 `.json.gz` 직접 복원, 비편향 Fisher-Yates 셔플, 오프라인 Web Audio 환경음·음성·타이머 누수 없는 수명주기, 단일비행·바이트 예산 캐시 기반 96kbps 뉴럴 TTS 프록시, OpenCode Zen 키 엄격 검증·$0 무료 모델 자동 동기화, 고정 HTTPS 화이트리스트 기반 12종 무료 AI 소프트 가중치 로테이션, 발음/녹음 마이크 자원 완전 회수 및 콤보·EXP 3계층 백업/복구 검증, 모바일 뷰포트·안전영역 보호, 확인 후 자동 셀프 교체 업데이터, Cloud Run 프로덕션 무중단 헬스체크(`/healthz`), 날씨 프록시 사설 IP/좌표 경계 검증, BYOK 엄격 격리 및 전 계층 `safeJsonParse` + `sanitizeDeepObject` 정화를 준수합니다.

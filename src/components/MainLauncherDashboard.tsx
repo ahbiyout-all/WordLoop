@@ -1,5 +1,6 @@
 import React from 'react';
 import { ActiveTab, UserProfile, VocabItem, SentenceItem, Goal, DailyGoalHistory } from '../types';
+import { DictationTrackMode } from '../utils/dictationUtils';
 import { TodayHub } from './TodayHub';
 
 interface MainLauncherDashboardProps {
@@ -18,9 +19,12 @@ interface MainLauncherDashboardProps {
   onOpenProfileModal?: () => void;
   onStartFocusRoutine?: () => void;
   onStartWeakWordDeck?: () => void;
+  onStartDictationDrill?: (mode?: DictationTrackMode) => void;
   onOpenJsonBackup?: () => void;
   onChangeMastery?: (id: string, level: 0 | 1 | 2) => void;
   onOpenPetSanctuary?: () => void;
+  onOpenStudyOptionsDrawer?: () => void;
+  activeStudyFilterCount?: number;
 }
 
 export const MainLauncherDashboard: React.FC<MainLauncherDashboardProps> = (props) => {

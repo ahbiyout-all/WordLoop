@@ -142,6 +142,12 @@ class RoomAmbienceService {
 
       osc.connect(env);
       env.connect(target);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          env.disconnect();
+        } catch {}
+      };
       osc.start(t0);
       osc.stop(t0 + pulseDur + 0.004);
     }
@@ -163,6 +169,13 @@ class RoomAmbienceService {
     src.connect(bp);
     bp.connect(gain);
     gain.connect(target);
+    src.onended = () => {
+      try {
+        src.disconnect();
+        bp.disconnect();
+        gain.disconnect();
+      } catch {}
+    };
     src.start(t0);
   }
 

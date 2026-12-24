@@ -1,18 +1,32 @@
 # WordLoop 자아성찰 및 심층 시스템 감사 보고서 (Self-Reflection & Deep Audit)
 
-**문서 작성일:** 2026-12-18  
-**대상 버전:** WordLoop v4.23.0 (`42300`)  
-**감사 범위:** 7차 전수 자아성찰 감사 이력 및 v4.23.0 구조 부채 해소(3,210단어/문장 윈도우 가상 스크롤 도입 · 취약 단어 집중 복습 덱 · Phase 3 단위테스트 `TS-15`)
+**문서 작성일:** 2026-12-24  
+**대상 버전:** WordLoop v4.28.1 (`42801`)  
+**감사 범위:** 8차 전수 자아성찰 및 심층 보안/안정성 감사(셔플 편향 제거 · 라이트너 프로토타입 방어 · 점수 `NaN` 방지 · RFC-4180 CSV 파싱 · `.json.gz` 파일 업로드 · 타이머/음성/Web Audio 누수 정리 · 필터 초기화·라벨 정합 · 전 문서/버전 동기화)
 
 ---
 
 ## Executive Summary (총괄 요약)
 
-v4.23.0에서는 기존 감사에서 주요 구조 개선 과제로 식별된 **(1) 3,210개 단어/문장 누적 append(`IntersectionObserver`) 렌더링 부채**를 `@tanstack/react-virtual` 반응형 윈도우 가상 스크롤(`useWindowVirtualizer`, 동적 `measureElement`, `groupIntoVirtualRows`)로 해소하고, **(2) 핵심 학습 루프·기억 정착 강화를 위한 취약 단어 집중 복습 덱**(오답 횟수·`again`/`hard` 평가·저 `easeFactor`·도래/학습 중 기반 우선순위, 사유 배지, 오답 1회 자동 재큐잉, `TodayHub`/`VocabList` 원터치 진입)을 100% 로컬 퍼스트(로그인 없음) 원칙 그대로 추가했습니다. Phase 3 단위테스트 `TS-15`를 포함해 **15개 스위트(45개 단위테스트) 전수 통과**를 유지합니다.
+v4.28.1에서는 `v4.24.0 ~ v4.28.0`(3D 수첩 넘기기, 영어 발음 정제/청킹/`WordBoundary`, 새 브랜드 아이콘, 루미의 학습 방 환경음 4종·간식 연출, 96kbps 받아쓰기 드릴, 단어장·퀴즈 정리 및 통합 학습 설정 드로어) 이후 누적된 **보안·정합성·리소스 수명주기·문서 드리프트**를 전수 감사해 일괄 수정했습니다. 주요 개선 사항으로 **(1) `QuizMode` 비편향 Fisher-Yates 셔플 전환 및 저장 데이터 안전 파싱(`sanitizeLeitnerBoxes`, `parseSafeNonNegativeInt`)**, **(2) RFC-4180 CSV 인용 필드 파서(`parseCsvRow`) 적용 및 `.json.gz` 직접 업로드 허용**, **(3) 모달 타이머·음성·Web Audio 동적 노드(`onended` disconnect) 누수 제거**, **(4) 필터 초기화·`homeViewMode` 저장·`CurriculumExplorerModal` 태그 연동·전체 초기화 키 누락·`9종 실전 퀴즈` 라벨 정합화**, **(5) 의존성 취약점 점검(`bun audit`: 338개 패키지 취약점 0건) 및 `docs/` 10종 문서·`README.md`·`server.ts` 폴백 버전 전면 동기화**를 완료했습니다. Phase 9 회귀 테스트(`TS-21`)를 포함해 **21개 스위트(77개 단위테스트) 전수 통과**를 유지합니다.
 
 ---
 
-## 0. 금번 v4.9.0 ~ v4.23.0 자아성찰 감사 및 수정 내역
+## 0. 금번 v4.9.0 ~ v4.28.1 자아성찰 감사 및 수정 내역
+
+### -0.11 8차 심층 감사 — 데이터 안전 파싱 · 셔플 공정성 · CSV 인용 필드 · 타이머/Web Audio 수명주기 · 상태/라벨 정합 & 전 문서 현행화 (`studyFilterUtils.ts`, `QuizMode.tsx`, `DictationDrillModal.tsx`, `StudyOptionsDrawerModal.tsx`, `VocabList.tsx`, `roomAmbienceService.ts`, `Navbar.tsx`, `TodayHub.tsx`, `App.tsx`, `server.ts`, `tests/phase9-audit-regression.test.ts`, `/docs/*`)
+- **발견한 결함:**
+  1. **라이트너 상자 raw `JSON.parse` 및 스피드 최고점 `NaN` 위험 (`QuizMode.tsx`):** `localStorage`에서 읽은 `wordloop_leitner_boxes`를 예약 키(`__proto__`, `constructor`, `prototype`) 필터 및 상자 범위(`1~5`) 검증 없이 상태에 반영했고, `wordloop_speed_quiz_highscore`도 `Number.isFinite`·비음수 검사 없이 `parseInt`만 수행했습니다.
+  2. **편향된 셔플 정렬 (`QuizMode.tsx`):** `applyQuizStudyOptions`와 `startSpeedQuiz` 2곳에서 `.sort(() => 0.5 - Math.random())`을 사용해 순열 분포 편향이 존재했습니다.
+  3. **CSV 인용 필드 훼손 및 `.json.gz` 선택 불가 (`App.tsx`, `VocabList.tsx`):** `handleImportData` CSV 분기가 `line.split(',')`을 사용해 쉼표/이스케이프 따옴표(`""`)가 포함된 문장을 잘못 분할했고, `VocabList` 파일 입력의 `accept` 속성이 `.json,.csv`에 머물러 압축 백업(`.json.gz`)을 직접 고를 수 없었습니다.
+  4. **중첩 타이머·음성 미리듣기·Web Audio 동적 노드 잔존 (`DictationDrillModal.tsx`, `StudyOptionsDrawerModal.tsx`, `roomAmbienceService.ts`, `App.tsx`):** 받아쓰기 모달의 중첩 포커스 타이머와 언마운트 시 음성 정지, 드로어 닫힘/언마운트 시 테스트 재생 정지, `App.tsx` 토스트 타이머 refs, `roomAmbienceService`의 풀벌레·장작불 동적 노드 `onended` disconnect가 누락되어 있었습니다.
+  5. **필터 초기화·`homeViewMode` 저장·태그/초기화 키·퀴즈 개수 라벨 불일치 (`VocabList.tsx`, `App.tsx`, `Navbar.tsx`, `TodayHub.tsx`):** `전체 초기화`가 `showEduTag`를 남겨 배지 숫자가 `1`로 유지되었고, 외부에서 `sortOrder`를 `'random'`으로 전환해도 랜덤 시드가 갱신되지 않았으며, `featuredRandomSentence`가 필터된 목록 밖 문장을 유지할 수 있었습니다. 또한 `App.tsx`의 일부 경로가 `setHomeViewMode('list')` 직접 호출로 저장소 동기화를 건너뛰고 `CurriculumExplorerModal`에 `showEduTag={true}`를 고정했으며 `handleResetAllData`가 필터/라이트너/최고점 키를 누락했습니다. `Navbar`/`TodayHub`에는 실제 9개 모드와 달리 `'8종 실전 퀴즈'`가 남아 있었습니다.
+  6. **광범위한 버전/문서 드리프트 (`server.ts`, `README.md`, `/docs/*`):** `server.ts` 폴백(`4.22.1`), `SECURITY_REPORT.md`/`DLL_SPECS.md`/`PLAYSTORE_LAUNCH_GUIDE.md`(`v4.22.1`), `SELF_REFLECTION_AUDIT.md`(`v4.23.0`), `ARCHITECTURE.md`/`USER_GUIDE.md`(`v4.25.0`), `README.md`(`4.25.0`·구 테스트 수) 등이 실제 코드와 어긋나 있었습니다.
+- **적용한 해결책:**
+  - `src/utils/studyFilterUtils.ts`에 `shuffleArrayFisherYates`, `sanitizeLeitnerBoxes`(단위테스트 중 `Number(null) === 0` 함정까지 검출해 `null`/`undefined`/`boolean`/빈 문자열 차단), `parseSafeNonNegativeInt`, `parseCsvRow` 순수 헬퍼 4종을 신설하고 `QuizMode.tsx`·`App.tsx`에 일괄 적용했습니다.
+  - `DictationDrillModal.tsx`(`focusTimerRef` 및 언마운트 정지), `StudyOptionsDrawerModal.tsx`(닫힘/언마운트 테스트 음성 정지 및 `hasOwnProperty` 검사), `roomAmbienceService.ts`(동적 오실레이터/버퍼 노드 `onended` disconnect), `App.tsx`(`randomLaunchToastTimerRef`, `recoveryToastTimerRef`, `handleSetHomeViewMode('list')`, `showEduTag` 전달, 전체 초기화 키 완결)를 보강했습니다.
+  - `VocabList.tsx`(`.json,.json.gz,.gz,.csv` 허용, 외부 랜덤 시드 갱신, 필터된 `featuredRandomSentence` 동기화, `showEduTag` 동반 초기화), `Navbar.tsx`/`TodayHub.tsx`(`9종 실전 퀴즈`), `server.ts` 폴백(`4.28.1`)을 교정하고 `tests/phase9-audit-regression.test.ts`(`TS-21`, 5건)를 추가했습니다.
+  - `bun audit`(338개 패키지 취약점 0건), 정적 싱크 검색(`dangerouslySetInnerHTML`/`innerHTML`/`eval`/`new Function`/`window.open`/`alert` 0건) 및 `/docs/*` 전 문서·`README.md`를 `v4.28.1 (42801)`로 동기화했습니다.
 
 ### -0.10 v4.23.0 구조 개선 — 3,210단어/문장 가상 스크롤 전환 & 취약 단어 집중 복습 덱 (`VocabList.tsx`, `virtualGridUtils.ts`, `srsEngineService.ts`, `FocusRoutinePlayer.tsx`, `TodayHub.tsx`, `App.tsx`, `tests/phase3-weak-deck-virtual.test.ts`)
 - **해소한 구조적 한계:**
@@ -208,19 +222,19 @@ v4.23.0에서는 기존 감사에서 주요 구조 개선 과제로 식별된 **
 
 감사 이후에도 장기적으로 개선을 이어가야 할 구조적 과제는 다음과 같습니다:
 1. **Web Speech Recognition의 브라우저 종속성:** Chrome/Safari 외 Firefox·일부 인앱 브라우저에서는 브라우저 STT가 제한되므로, 향후 Wasm 기반 경량 온디바이스 STT(Whisper/Vosk) 또는 오디오 업로드 기반 서버 판정 보조 경로 확대가 필요합니다.
-2. **3,210단어 전체 보기 시 리스트 가상화 미적용:** `VocabList.tsx`에서 전체 학년 필터 선택 시 DOM 노드 수가 증가하므로 `@tanstack/react-virtual` 기반 가상 스크롤 도입이 유효합니다.
-3. **모바일 인라인 `localStorage` 한도 근본 확장:** Compact v2로 5% 미만까지 압축했으나, 향후 장기 학습 통계·커스텀 오디오 히스토리까지 모두 IndexedDB로 일원화하는 백그라운드 스토리지 계층화가 이상적입니다.
+2. **모바일 인라인 `localStorage` 한도 근본 확장:** Compact v2로 대폭 압축하고 IndexedDB `media`/`kv`/`snapshots` 분리를 마쳤으나, 향후 장기 학습 통계·라이트너/퀴즈 이력까지 모두 IndexedDB로 일원화하는 백그라운드 스토리지 계층화가 이상적입니다.
+3. **E2E 자동화 CI 파이프라인 정례화:** 단위테스트(`TS-01 ~ TS-21`, 77건)는 `npm test`로 완비되어 있으며, 향후 GitHub Actions 단계에 헤드리스 브라우저 시나리오(단어장·퀴즈·받아쓰기·환경음) 자동 실행을 편입할 수 있습니다.
 
 ---
 
-## 3. 종합 품질 검증 지표 (v4.22.1 Verification)
+## 3. 종합 품질 검증 지표 (v4.28.1 Verification)
 
 | 검증 항목 | 상태 | 검증 근거 |
 | :--- | :---: | :--- |
-| **단위테스트 스위트 (`npm test`)** | **Verified** | `TS-01 ~ TS-14` 총 **14개 스위트 / 41개 테스트 전수 통과** (`0 fail`, `2,217.80ms`) |
-| **음성 선점 취소 · OS 보이스 비동기/성별 추론** | **Verified** | `onCancel`/`flushCancelledSpeakCallback()`, `onvoiceschanged` 리스너 통지 및 `inferOsVoiceGender()` 단어 경계 정규식 수정 완료 |
-| **혼합 언어 검색 · 정렬 null 안전성** | **Verified** | `vocabSearchUtils.ts`(`matchesVocabSearchQuery`) 적용으로 대소문자 혼합 검색 및 null 안전 정렬 보장 |
+| **단위테스트 스위트 (`npm test`)** | **Verified** | `TS-01 ~ TS-21` 총 **21개 스위트 / 77개 테스트 전수 통과** (`0 fail`) |
+| **8차 감사 데이터 안전성 · 셔플 공정성** | **Verified** | `sanitizeLeitnerBoxes`(예약 키/`null`/범위 방어), `parseSafeNonNegativeInt`(`NaN`/음수 차단), `shuffleArrayFisherYates`(비편향 순열), `parseCsvRow`(RFC-4180 인용 필드 파싱) 검증 완료 |
+| **타이머·음성·Web Audio 수명주기 & 상태 정합** | **Verified** | `DictationDrillModal`·`StudyOptionsDrawerModal`·`App.tsx` 타이머/음성 정리, `roomAmbienceService` 동적 노드 `onended` disconnect, `전체 초기화` 배지 `0` 복원, `9종 실전 퀴즈` 라벨 및 `homeViewMode` 저장 동기화 |
 | **뉴럴 TTS 단일비행·바이트예산 캐시 · OpenCode 키 검증** | **Verified** | `server.ts` `/api/tts/neural` 구두점 차단·`neuralTtsInFlight`·`24MB` LRU 퇴거 및 `/api/free-ai/opencode/test-key` 비유효 키 HTTP `400` 거절 |
 | **발음·녹음 수명주기 · 콤보 EXP · 3계층 복구** | **Verified** | `PronunciationModal`·`ShadowAudioRecorder` 자원 회수 및 `studentGamificationService`·`petCompanionService`·`persistentStorageEngine` 동기화 |
-| **공용 보안 헬퍼 · 정적 싱크 점검** | **Verified** | `src/utils/serverHelpers.ts` 분리, `sanitizeInputText` 단어 경계 수정(`lesson=2` 보존), `dangerouslySetInnerHTML`/`eval`/`window.alert` 0건 |
-| **TypeScript & Vite 프로덕션 빌드 (`compile_applet` + `lint_applet`)** | **Verified** | `v4.22.1` (`42201`) 기준 최종 빌드·린트 및 라이브 `/api/health`·`/api/free-ai/opencode/test-key` 검증 완료 |
+| **의존성 & 전역 정적 싱크 점검** | **Verified** | `bun audit` 결과 **338개 패키지 취약점 0건**, `dangerouslySetInnerHTML`/`innerHTML`/`eval`/`new Function`/`window.open`/`window.alert` **0건** |
+| **TypeScript · Vite 빌드 & 실브라우저 검증** | **Verified** | `v4.28.1` (`42801`) 기준 `compile_applet`·`lint_applet`(`tsc --noEmit`) 및 라이브 `/api/health`·TodayHub·드로어 초기화·VocabList·모바일(390×844) `BROWSER_ERRORS: []` 통과 |

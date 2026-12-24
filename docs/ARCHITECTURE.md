@@ -1,4 +1,4 @@
-# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.25.0)
+# WordLoop - 시스템 아키텍처 및 구조 설계서 (v4.28.1)
 
 ## 🏗 전체 시스템 구조 (Overview)
 
@@ -25,6 +25,10 @@
 │  │  • srsEngineService.ts       (SM-2 복습 간격 · 취약 단어 집중 덱)    │  │
 │  │  • virtualGridUtils.ts       (3,210단어 반응형 가상 행 분할)         │  │
 │  │  • notebookTurnUtils.ts      (스프링 물리·고무줄 저항·그림자 광원)   │  │
+│  │  • studyFilterUtils.ts       (공유 필터·Fisher-Yates·안전파서·CSV)   │  │
+│  │  • dictationUtils.ts         (96k 받아쓰기 정규화·Diff·힌트·큐)      │  │
+│  │  • roomAtmosphereUtils.ts    (조명·핫스팟·환경음5종·간식 보상 계산)  │  │
+│  │  • roomAmbienceService.ts    (오프라인 Web Audio 환경음·onended 정리)│  │
 │  │  • cognitiveGameEngine.ts    (ZPD 난이도 · JOL 보정 · 3단계 비계)     │  │
 │  │  • petCompanionService.ts    (5단계 펫·Hunger·Boost·Pokedex·스트릭)  │  │
 │  │  • petWeatherService.ts      (Open-Meteo·IP 기반 실시간 날씨 연동)    │  │
@@ -117,8 +121,8 @@
 - **선택적 개인 Gemini SDK (`@google/genai`) 및 엄격 BYOK 격리**:
   - `generateGeminiContent()`가 `["gemini-4-hydrogen", "gemini-3.1-flash-lite"]` 폴백 체인으로 호출하며, `gemini_byok` 모드에서는 개인 키 누락·인증 실패(`401`/`429`) 시 서버 키나 가짜 성공으로 우회하지 않습니다.
 - **동적 버전/APK 메타데이터 & 스키마 정규화**:
-  - `package.json`에서 버전(`4.22.1`)과 `computeVersionCodeFromSemver()` 기반 `SERVER_VERSION_CODE`(`42201`)를 동적 산출해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`(`sanitizeObjectDeep` 정화 포함)에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
-  - `src/utils/serverHelpers.ts`에 서버·단위테스트 공용 순수 헬퍼 15종을 분리해 `tests/*.test.ts`(14 suites / 41 tests)와 동일한 검증 로직을 재사용합니다.
+  - `package.json`에서 버전(`4.28.1`)과 `computeVersionCodeFromSemver()` 기반 `SERVER_VERSION_CODE`(`42801`)를 동적 산출해 `/api/health`(`Cache-Control: no-store`)와 `/api/apk/info`(`sanitizeObjectDeep` 정화 포함)에 일관되게 응답하며, 래핑 JSON 배열 언래핑(`unwrapArrayFromAiPayload`) 및 롤플레잉/음소 필드 정규화를 양단에 적용합니다.
+  - `src/utils/serverHelpers.ts`에 서버·단위테스트 공용 순수 헬퍼 15종을 분리해 `tests/*.test.ts`(21 suites / 77 tests)와 동일한 검증 로직을 재사용합니다.
   - 정적 웹 배포(GitHub Pages) 시 `vendor-react` 청크(`react`, `react-dom`, `scheduler`) 통합으로 ESM 순환 참조 부팅 오류를 차단하며, `/api/*` HTML 404 응답 시 `safeParseApiJson()`으로 안전 폴백합니다.
 
 ### 4. 레트로 아케이드 Web Audio 효과음(SFX) 아키텍처 (`sfxEngine.ts`)

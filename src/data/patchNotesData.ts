@@ -14,9 +14,95 @@ export { APP_VERSION };
 
 export const PATCH_NOTES_DATA: PatchNoteVersion[] = [
   {
-    version: '4.26.2',
+    version: '4.28.1',
     date: '2026-12',
     isLatest: true,
+    tagline: '8차 자아성찰 심층 감사 · 오류 수정 · 전 문서 & 버전(42801) 전면 동기화',
+    highlights: [
+      {
+        category: '🛡️ 데이터 안전성 · 파싱 · 셔플 알고리즘 강화 (`studyFilterUtils.ts` · `QuizMode.tsx`)',
+        items: [
+          '🔒 [라이트너 상자 안전 파서 & 최고점 보호]: `sanitizeLeitnerBoxes`로 저장 데이터 내 예약 키(`__proto__`, `constructor`, `prototype`)를 차단하고 상자 번호를 `1~5` 정수로 제한했으며, `parseSafeNonNegativeInt`로 스피드 퀴즈 최고점의 `NaN`·음수 손상을 원천 방지했습니다.',
+          '🎲 [비편향 Fisher-Yates 셔플 전환]: `QuizMode` 내 편향된 `.sort(() => 0.5 - Math.random())` 정렬 2곳을 비편향 `shuffleArrayFisherYates`로 교체해 출제 공정성과 순열 균일성을 확보했습니다.',
+          '📄 [RFC-4180 CSV 가져오기 & `.json.gz` 업로드 허용]: 쉼표와 이스케이프 따옴표(`""`)가 포함된 CSV 인용 필드를 정확히 파싱하는 `parseCsvRow`를 적용하고, `VocabList` 파일 선택기에 `.json.gz`/`.gz` 확장자를 추가해 압축 백업 직접 복원을 지원했습니다.',
+        ],
+      },
+      {
+        category: '🧹 타이머·오디오 누수 정리 & 상태 동기화 버그 수정',
+        items: [
+          '🎧 [모달·환경음 리소스 정리]: `DictationDrillModal` 중첩 포커스 타이머 추적·언마운트 음성 정지, `StudyOptionsDrawerModal` 닫힘/언마운트 테스트 재생 정지, `roomAmbienceService` 동적 풀벌레·장작불 노드 `onended` 연결 해제를 적용했습니다.',
+          '🔄 [필터 초기화·홈 보기·라벨 정합]: `전체 초기화` 시 `showEduTag`까지 함께 초기화되어 활성 배지가 `0`으로 내려가도록 수정하고, `App.tsx` 토스트 타이머·`homeViewMode` 저장·`CurriculumExplorerModal` 태그 연동·전체 초기화 키 누락을 바로잡았으며 `Navbar`/`TodayHub` 라벨을 실제 카탈로그와 동일한 `9종 실전 퀴즈`로 맞췄습니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 9 회귀 테스트(`TS-21`) & `docs/` 전 문서 현행화',
+        items: [
+          '✅ [21개 스위트 · 77개 단위테스트 (`tests/phase9-audit-regression.test.ts`)]: 셔플·라이트너 방어·점수 파서·CSV 인용 파싱·전체 필터 초기화를 검증하고 `docs/` 10종 문서와 `README.md`, `server.ts` 폴백 버전을 모두 `v4.28.1 (42801)`로 동기화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.28.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '단어장·퀴즈 탭 UI 대정리 & TodayHub·단어장 연동 통합 학습 설정 드로어',
+    highlights: [
+      {
+        category: '🎛️ 슬라이드오버 학습 설정 드로어 (`StudyOptionsDrawerModal.tsx` · `studyFilterUtils.ts`)',
+        items: [
+          '🗂️ [TodayHub · 단어장 양방향 실시간 동기화]: `TodayHub` 유틸리티 스트립의 `학습 필터 · 설정` 버튼과 `VocabList` 상단 `필터 · 옵션` 버튼이 동일한 슬라이드오버 드로어를 호출하며, 설정한 숙련도·취약 단어·북마크·A~Z·정렬·뜻 가리기·교육부 태그 상태가 즉시 동기화·저장됩니다.',
+          '⚡ [4개 전용 탭 & 즉시 학습 연결]: `필터·정렬` · `발음·속도` · `자동 실행` · `백업·복원` 탭으로 복잡한 인라인 옵션을 분리하고, `TodayHub`에서 호출 시 `단어장에서 보기` · `3D 수첩 넘기기` · `96k 듣기 받아쓰기` · `취약 단어 집중 복습`으로 바로 진입할 수 있습니다.',
+        ],
+      },
+      {
+        category: '🧹 단어장(VocabList) & 퀴즈 허브(QuizMode) 시각적 복잡도 해소',
+        items: [
+          '📖 [`VocabList.tsx` 단일 도구 막대 & 요약 라인]: 상단 대형 그라데이션 인사 배너, 중복 런처 버튼, 점멸 상태 점, 중첩 필터 바, 400줄대 내장 옵션 모달을 제거하고 `단어/문장 전환 · 3,000 어휘 DB · 필터·옵션 · 직접 추가` 및 `·` 구분 요약 줄로 정리했습니다.',
+          '🎯 [`QuizMode.tsx` 2단 그룹 카탈로그 & 접이식 필터]: 상단 히어로 배너와 9개 카드의 이모지·과잉 배지를 걷어내고 `핵심 실전 훈련` · `음성 회상 · 망각 관리` 2개 그룹의 단일 클릭 카드로 재구성했으며, 전체화면 퀴즈 상단 헤더를 한 줄로 통합하고 `필터·순서` 토글 패널을 추가했습니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 8 단위테스트(`TS-20`) 신설 & 전 문서 `v4.28.0` 동기화',
+        items: [
+          '✅ [20개 스위트 · 72개 단위테스트 (`tests/phase8-ui-streamline-drawer.test.ts`)]: 학습 필터 정규화·활성 카운트·교집합 필터링·`·` 요약 포맷·`localStorage` 레거시 교육부 태그 동기화·퀴즈 2그룹 9모드 무결성을 검증하고 버전·문서를 `v4.28.0 (42800)`으로 현행화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.27.0',
+    date: '2026-12',
+    isLatest: false,
+    tagline: '96kbps 뉴럴 TTS 영어 듣기 받아쓰기 드릴 & TodayHub/내비게이션 진입 동선 간소화',
+    highlights: [
+      {
+        category: '🎧 96kbps 뉴럴 음성 영어 듣기 받아쓰기 드릴 (`DictationDrillModal.tsx` · `dictationUtils.ts`)',
+        items: [
+          '✍️ [사지선다 없는 능동 청해 인출 & 3트랙 지원]: `단어 (SRS 우선)` · `문장 받아쓰기` · `취약 단어` 트랙으로 원어민 96kbps 음성을 듣고 직접 영어로 타이핑해 철자까지 완전 인출하도록 설계했습니다(다음 문제 오디오 백그라운드 프리페치 & `0.75x ~ 1.15x` 로컬 속도 조절 지원).',
+          '🔍 [단어·음절 근접 오타 정밀 피드백 & 2단계 점진 힌트]: 레벤슈타인 거리 및 문장 동적 정렬로 정확(`✓`) · 근접 오타(`~`) · 누락(`✕`) · 불필요 입력을 단어 단위로 시각화하며, `뜻·첫 글자 → 절반 철자` 2단계 힌트 및 `BatonTrackedText` 단어 클릭 재청취를 제공합니다.',
+          '🔁 [SM-2 SRS · 습관 · 루미 보상 자동 연동]: 첫 시도 무힌트 정답은 `Good`, 힌트/수정 통과는 `Hard`, 정답 확인은 `Again`으로 즉시 복습 일정에 반영하고 루미 코인·경험치를 지급합니다.',
+        ],
+      },
+      {
+        category: '🧭 TodayHub & 상단 내비게이션 동선 간소화 (`TodayHub.tsx` · `Navbar.tsx`)',
+        items: [
+          '🎯 [TodayHub 히어로 2단 액션 집중]: `오늘의 3분 루틴 시작` 주 CTA 아래 `96k 듣기 받아쓰기`와 `취약 단어` 드릴을 나란히 배치하고, 중복 보조 버튼을 간결한 링크(`단어장 열기 · 랜덤 모드`)와 3스텝 루틴(`01 복습 인출 → 02 청해 철자 → 03 습관 완성`)으로 정리했습니다.',
+          '🧹 [상단 탐색·도구 팝오버 중복 제거]: `탐색 · 게임` 메뉴 및 모바일 탐색 시트 최상단에 받아쓰기 드릴 진입 버튼을 배치하고, 우측 도구 팝오버에서 상단 바에 이미 노출된 중복 항목을 정리했습니다.',
+        ],
+      },
+      {
+        category: '🧪 Phase 7 단위테스트(`TS-19`) 신설 & 전 문서 `v4.27.0` 동기화',
+        items: [
+          '✅ [19개 스위트 · 67개 단위테스트 (`tests/phase7-dictation-drill.test.ts`)]: 따옴표/축약형 정규화, 근접 오타·문장 토큰 Diff 채점, 3단계 마스킹 힌트, SRS 큐 우선순위, 세션 보상 집계를 검증하고 버전·문서를 `v4.27.0 (42700)`으로 현행화했습니다.',
+        ],
+      },
+    ],
+  },
+  {
+    version: '4.26.2',
+    date: '2026-12',
+    isLatest: false,
     tagline: '루미의 학습 방 밤하늘 풀벌레 소리 · 장작불 모닥불 소리 업그레이드 & 상시 0~100% 환경음 볼륨 조절/저장',
     highlights: [
       {

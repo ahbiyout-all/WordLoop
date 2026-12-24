@@ -1,6 +1,6 @@
 # WordLoop 모듈 및 네이티브 패키지 명세서 (DLL & Module Specs)
 
-**문서 버전:** v4.22.1  
+**문서 버전:** v4.28.1  
 **프로젝트:** WordLoop AI Multi-Platform Suite  
 **레포지토리:** https://github.com/ahbiyout-all/WordLoop  
 **순수 창작 DLL 상세 기술 문서:** [/docs/NATIVE_DLL_ARCHITECTURE.md](./NATIVE_DLL_ARCHITECTURE.md)

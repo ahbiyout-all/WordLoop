@@ -40,6 +40,12 @@ import { ComboFeedbackOverlay } from './ComboFeedbackOverlay';
 import { ComboStreakDisplay } from './ComboStreakDisplay';
 import { playSfx } from '../services/sfxEngine';
 import { BatonTrackedText } from './BatonTrackedText';
+import {
+  QUIZ_CATALOG_GROUPS,
+  parseSafeNonNegativeInt,
+  sanitizeLeitnerBoxes,
+  shuffleArrayFisherYates,
+} from '../utils/studyFilterUtils';
 
 interface QuizModeProps {
   vocabList: VocabItem[];
@@ -104,7 +110,7 @@ const applyQuizStudyOptions = (
       a.word.localeCompare(b.word, 'en', { sensitivity: 'base' })
     );
   } else {
-    return [...filtered].sort(() => 0.5 - Math.random());
+    return shuffleArrayFisherYates(filtered);
   }
 };
 
@@ -185,13 +191,16 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
   // 1. LEITNER SYSTEM (라이트너 5단계 상자) STATE
   // ==========================================
   const [leitnerBoxes, setLeitnerBoxes] = useState<{ [id: string]: number }>(() => {
-    const saved = localStorage.getItem('wordloop_leitner_boxes');
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch {
-        // fallback
+    try {
+      const saved = localStorage.getItem('wordloop_leitner_boxes');
+      if (saved) {
+        const sanitized = sanitizeLeitnerBoxes(JSON.parse(saved));
+        if (Object.keys(sanitized).length > 0) {
+          return sanitized;
+        }
       }
+    } catch {
+      // fallback to initial boxes derived from mastery levels
     }
     const initial: { [id: string]: number } = {};
     vocabList.forEach((v) => {
@@ -219,8 +228,11 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
   const [speedCombo, setSpeedCombo] = useState<number>(0);
   const [speedMaxCombo, setSpeedMaxCombo] = useState<number>(0);
   const [speedHighScore, setSpeedHighScore] = useState<number>(() => {
-    const saved = localStorage.getItem('wordloop_speed_quiz_highscore');
-    return saved ? parseInt(saved, 10) : 0;
+    try {
+      return parseSafeNonNegativeInt(localStorage.getItem('wordloop_speed_quiz_highscore'), 0);
+    } catch {
+      return 0;
+    }
   });
   const speedIntervalRef = useRef<any>(null);
 
@@ -255,7 +267,7 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
     setSpeedMaxCombo(0);
     setIsSpeedActive(true);
     setCurrentIndex(0);
-    const shuffled = [...vocabList].sort(() => 0.5 - Math.random());
+    const shuffled = shuffleArrayFisherYates(vocabList);
     setSessionList(shuffled);
     if (shuffled.length > 0) {
       setOptions(getQuizOptions(shuffled[0], quizStructure));
@@ -813,269 +825,193 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
   const quizModesCatalog = [
     {
       id: 'flashcard' as QuizModeType,
-      title: '🎴 기본 플래시카드',
+      title: '기본 플래시카드',
       badge: '자율 학습',
-      badgeBg: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
-      desc: 'A~Z 정렬, 알파벳 믹스, 발음 청취 및 카드 뒤집기 자율 어휘 암기',
-      icon: <BookOpen className="w-5 h-5 text-emerald-500" />,
+      desc: 'A~Z 정렬, 발음 청취, 카드 뒤집기로 자율 어휘 암기',
+      icon: <BookOpen className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
     },
     {
       id: 'quiz' as QuizModeType,
-      title: '🧩 4지선다 실전 퀴즈',
+      title: '4지선다 실전 퀴즈',
       badge: '실전 테스트',
-      badgeBg: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20',
-      desc: '4개 객관식 뜻 중 정답을 고르며 마스터 등급 상승',
-      icon: <CheckCircle2 className="w-5 h-5 text-indigo-500" />,
+      desc: '4개 객관식 보기 중 정답을 고르며 마스터 등급 상승',
+      icon: <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
     },
     {
       id: 'review_quiz' as QuizModeType,
-      title: '🎯 취약 어휘 복습 퀴즈 (Review Quiz)',
-      badge: `취약 ${weakVocabCount}단어 집중`,
-      badgeBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-      desc: '마스터 등급 0~1단계(미암기·학습중) 취약 단어만 추출하여 맞출 때마다 실시간 승급 훈련',
-      icon: <Target className="w-5 h-5 text-rose-500" />,
+      title: '취약 어휘 복습 퀴즈',
+      badge: `취약 ${weakVocabCount}단어`,
+      desc: '0~1단계(미암기·학습중) 단어만 추출해 맞출 때마다 승급',
+      icon: <Target className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
     },
     {
       id: 'leitner' as QuizModeType,
-      title: '📦 라이트너 5단계 상자',
-      badge: '과학적 복습',
-      badgeBg: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
-      desc: '에빙하우스 주기 적용: 맞추면 상자 승급, 틀리면 1상자 복귀',
-      icon: <Box className="w-5 h-5 text-amber-500" />,
+      title: '라이트너 5단계 상자',
+      badge: '간격 반복',
+      desc: '에빙하우스 주기 적용: 맞추면 승급, 틀리면 1상자 복귀',
+      icon: <Box className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
     },
     {
       id: 'cloze' as QuizModeType,
-      title: '🧠 AI 맥락 예문 빈칸',
-      badge: '맥락 어휘',
-      badgeBg: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20',
-      desc: '실제 문장 맥락 속 가려진 빈칸 단어를 추론하며 실전 적응',
-      icon: <BrainCircuit className="w-5 h-5 text-purple-500" />,
+      title: '맥락 예문 빈칸',
+      badge: '문맥 추론',
+      desc: '실제 예문 속 가려진 단어를 문맥으로 추론',
+      icon: <BrainCircuit className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
     },
     {
       id: 'speed' as QuizModeType,
-      title: '⚡ 60초 스피드 타임어택',
+      title: '60초 스피드 타임어택',
       badge: '순발력 콤보',
-      badgeBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-      desc: '60초 동안 번개처럼 판단하여 콤보와 폭발적 점수를 달성',
-      icon: <Timer className="w-5 h-5 text-rose-500" />,
+      desc: '60초 제한 시간 내 빠르게 O/X를 판단해 콤보 달성',
+      icon: <Timer className="w-4 h-4 text-rose-600 dark:text-rose-400" />,
     },
     {
       id: 'speech_recall' as QuizModeType,
-      title: '🎙️ 발음 & 음성 회상',
+      title: '발음 & 음성 회상',
       badge: '청취 회상',
-      badgeBg: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20',
-      desc: '소리를 듣고 단어의 스펠링과 뜻을 머릿속으로 떠올리는 훈련',
-      icon: <Mic className="w-5 h-5 text-blue-500" />,
+      desc: '소리를 듣고 단어의 스펠링과 뜻을 떠올리는 훈련',
+      icon: <Mic className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
     },
     {
       id: 'forgetting_curve' as QuizModeType,
-      title: '📉 망각곡선 & 복습 분석',
-      badge: '학습 분석',
-      badgeBg: 'bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20',
-      desc: '망각 위험군 분석 및 망각 극복 맞춤 학습 세션',
-      icon: <TrendingDown className="w-5 h-5 text-teal-500" />,
+      title: '망각곡선 & 복습 분석',
+      badge: '망각 분석',
+      desc: '망각 위험군을 파악하고 맞춤 복습 세션을 진행',
+      icon: <TrendingDown className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
     },
     {
       id: 'wrong_notes' as QuizModeType,
-      title: '📓 오답노트 모음집',
+      title: '오답노트 모음집',
       badge: '약점 보완',
-      badgeBg: 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20',
-      desc: '틀린 단어들을 모아 집중 복습하고 마스터 등급으로 승급',
-      icon: <AlertTriangle className="w-5 h-5 text-rose-500" />,
+      desc: '틀린 단어만 모아 집중 복습하고 마스터 등급으로 승급',
+      icon: <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
     },
   ];
 
-  const activeModeItem = [
-    { id: 'flashcard', title: '🎴 기본 플래시카드' },
-    { id: 'quiz', title: '🧩 4지선다 실전 퀴즈' },
-    { id: 'review_quiz', title: '🎯 취약 어휘 복습 퀴즈 (Review Quiz)' },
-    { id: 'leitner', title: '📦 라이트너 5단계 상자' },
-    { id: 'cloze', title: '🧠 AI 맥락 예문 빈칸' },
-    { id: 'speed', title: '⚡ 60초 스피드 타임어택' },
-    { id: 'speech_recall', title: '🎙️ 발음 & 음성 회상' },
-    { id: 'forgetting_curve', title: '📉 망각곡선 분석' },
-    { id: 'wrong_notes', title: '📓 오답노트 모음집' },
-  ].find((m) => m.id === mode);
+  const activeModeItem = quizModesCatalog.find((m) => m.id === mode);
+  const activeAlphabetLabel =
+    selectedLetters.length === 26
+      ? 'A-Z 전체'
+      : selectedLetters.length === 1
+      ? `${selectedLetters[0]} 시작`
+      : `${selectedLetters[0]}-${selectedLetters[selectedLetters.length - 1]}`;
+  const activeMasteryLabel =
+    masteryFilter === 'all'
+      ? '전체'
+      : masteryFilter === 0
+      ? '미암기'
+      : masteryFilter === 1
+      ? '학습중'
+      : '완벽암기';
 
   return (
     <>
-      {/* 1. Quiz Mode Selection Catalog (Kept mounted so scroll position and layout remain stable) */}
-      <div className="space-y-3 max-w-5xl mx-auto py-1">
-        {/* Compact Banner Header */}
-        <div className="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white shadow-md border border-indigo-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-950 uppercase tracking-wider flex items-center gap-1">
-                <Sparkles className="w-3 h-3" />
-                스마트 어휘 센터
-              </span>
-              <span className="text-[11px] text-indigo-200 font-mono">총 {vocabList.length}개 단어 수록</span>
+      {/* 1. Streamlined Quiz Mode Catalog (Single-Elevation, Grouped) */}
+      <div className="space-y-6 max-w-5xl mx-auto py-1">
+        {/* Calm Single-Elevation Header */}
+        <header className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-medium text-slate-500 dark:text-slate-400 font-mono-tabular">
+              <span className="text-indigo-600 dark:text-indigo-400 font-semibold">실전 퀴즈 · 복습 센터</span>
+              <span>·</span>
+              <span>총 {vocabList.length.toLocaleString()}단어</span>
+              <span>·</span>
+              <span>취약 {weakVocabCount.toLocaleString()}단어</span>
+              <span>·</span>
+              <span>{quizModesCatalog.length}종 모드</span>
             </div>
-            <h2 className="text-base sm:text-lg font-black tracking-tight">🎯 원하는 학습 & 퀴즈 모드를 선택하세요</h2>
+            <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">
+              원하는 학습 · 퀴즈 모드를 선택하세요
+            </h2>
           </div>
-          <p className="text-[11px] text-indigo-200/90 shrink-0">
-            모드 선택 시 <strong className="text-amber-300 font-bold">100dvh 전체화면</strong>으로 자동 전환됩니다.
+          <p className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
+            모드 선택 시 100dvh 전체화면 집중 모드로 전환됩니다.
           </p>
-        </div>
+        </header>
 
-        {/* 8 Quiz Modes Catalog Grid (2x4 / 4x2 Responsive One-Screen Grid) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-          {quizModesCatalog.map((item) => {
-            const isRecentlyPlayed = lastPlayedQuizMode === item.id;
-            return (
-              <div
-                key={item.id}
-                id={`quiz-catalog-card-${item.id}`}
-                onClick={() => handleOpenMode(item.id)}
-                className={`group p-3 rounded-2xl bg-white dark:bg-slate-900 border transition-all duration-150 cursor-pointer flex flex-col justify-between space-y-2 hover:-translate-y-0.5 scroll-mt-24 ${
-                  isRecentlyPlayed
-                    ? 'border-indigo-500 dark:border-indigo-400 ring-2 ring-indigo-500/35 shadow-lg shadow-indigo-500/10'
-                    : 'border-slate-200 dark:border-slate-800 hover:border-indigo-500 dark:hover:border-indigo-400 shadow-sm hover:shadow-md'
-                }`}
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-1">
-                    <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 group-hover:scale-105 transition-transform">
-                      {item.icon}
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {isRecentlyPlayed && (
-                        <span className="px-1.5 py-0.5 rounded-md text-[9px] font-black bg-emerald-500 text-slate-950 shadow-xs">
-                          방금 플레이
-                        </span>
-                      )}
-                      <span className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold border ${item.badgeBg}`}>
-                        {item.badge}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div>
-                    <h3 className="font-extrabold text-xs sm:text-sm text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors truncate">
-                      {item.title}
-                    </h3>
-                    <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-snug line-clamp-2">
-                      {item.desc}
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleOpenMode(item.id);
-                  }}
-                  className={`w-full py-1.5 px-2.5 rounded-xl font-extrabold text-[11px] transition-all flex items-center justify-center gap-1 shadow-sm ${
-                    isRecentlyPlayed
-                      ? 'bg-indigo-600 text-white hover:bg-indigo-500'
-                      : 'bg-slate-100 dark:bg-slate-800 group-hover:bg-indigo-600 group-hover:text-white text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  <span>{isRecentlyPlayed ? '다시 시작' : '학습 시작'}</span>
-                  <Play className="w-3 h-3 fill-current" />
-                </button>
+        {/* Grouped Catalog Sections */}
+        {QUIZ_CATALOG_GROUPS.map((group) => {
+          const items = quizModesCatalog.filter((item) => group.modeIds.includes(item.id));
+          return (
+            <section key={group.id} className="space-y-3">
+              <div>
+                <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white">
+                  {group.title}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{group.subtitle}</p>
               </div>
-            );
-          })}
-        </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {items.map((item) => {
+                  const isRecentlyPlayed = lastPlayedQuizMode === item.id;
+                  return (
+                    <button
+                      type="button"
+                      key={item.id}
+                      id={`quiz-catalog-card-${item.id}`}
+                      onClick={() => handleOpenMode(item.id)}
+                      className={`group p-4 rounded-2xl bg-white dark:bg-slate-900 border text-left transition-colors cursor-pointer flex flex-col justify-between gap-3 scroll-mt-24 min-h-[124px] ${
+                        isRecentlyPlayed
+                          ? 'border-indigo-500 ring-1 ring-indigo-500/30'
+                          : 'border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 w-full">
+                        <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center shrink-0">
+                            {item.icon}
+                          </span>
+                          <span className="font-medium">{item.badge}</span>
+                        </div>
+                        {isRecentlyPlayed && (
+                          <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 shrink-0">
+                            최근 학습
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="font-display font-bold text-sm text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                          {item.title}
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug line-clamp-2">
+                          {item.desc}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
       </div>
 
-      {/* 2. Full-screen Modal View when a mode is active (Unified compact header + 100dvh layout) */}
+      {/* 2. Full-screen Modal View when a mode is active (Compact single header + collapsible filter panel) */}
       {selectedQuizMode !== null && (
     <div className="fixed inset-0 z-50 bg-slate-50 dark:bg-slate-950 overflow-hidden flex flex-col wl-fullscreen-safe select-none animate-in fade-in zoom-in-95 duration-200">
-      {/* Unified Compact Top Header Bar */}
-      <header className="shrink-0 max-w-5xl w-full mx-auto pb-1.5 sm:pb-2 mb-1 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
-          {/* Left: Back button & Active Mode Badge */}
-          <div className="flex items-center gap-1.5 min-w-0">
+      {/* Compact Single Top Header Bar */}
+      <header className="shrink-0 max-w-5xl w-full mx-auto pb-2 mb-1 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Left: Back button & Active Mode Title */}
+          <div className="flex items-center gap-2 min-w-0">
             <button
+              type="button"
               onClick={handleCloseFullscreen}
-              className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-extrabold text-[11px] sm:text-xs flex items-center gap-1 transition-all border border-slate-300 dark:border-slate-700 shrink-0"
+              className="min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 font-semibold text-xs flex items-center gap-1.5 border border-slate-200 dark:border-slate-700 shrink-0 cursor-pointer"
               title="퀴즈 목록으로 나가기"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>목록</span>
             </button>
 
-            <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 font-black text-xs border border-indigo-500/20 truncate">
-              <span>{activeModeItem?.title || '퀴즈 & 학습'}</span>
-            </div>
+            <h2 className="font-display font-bold text-sm text-slate-900 dark:text-white truncate">
+              {activeModeItem?.title || '퀴즈 & 학습'}
+            </h2>
           </div>
 
-          {/* Center: Inline Compact Mastery Filter Chips */}
-          {mode !== 'wrong_notes' && mode !== 'speed' && mode !== 'forgetting_curve' && mode !== 'review_quiz' && (
-            <div className="flex items-center gap-0.5 sm:gap-1 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-[10px] sm:text-[11px] overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => handleFilterChange('all')}
-                className={`px-2 py-0.5 rounded-lg font-bold transition-all whitespace-nowrap ${
-                  masteryFilter === 'all'
-                    ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                전체({vocabList.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => handleFilterChange(0)}
-                className={`px-2 py-0.5 rounded-lg font-bold transition-all whitespace-nowrap ${
-                  masteryFilter === 0
-                    ? 'bg-rose-500 text-white shadow-sm'
-                    : 'text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50'
-                }`}
-              >
-                🔴 미암기({vocabList.filter((v) => (v.masteryLevel ?? (v.isLearned ? 2 : 0)) === 0).length})
-              </button>
-              <button
-                type="button"
-                onClick={() => handleFilterChange(1)}
-                className={`px-2 py-0.5 rounded-lg font-bold transition-all whitespace-nowrap ${
-                  masteryFilter === 1
-                    ? 'bg-amber-500 text-slate-950 shadow-sm'
-                    : 'text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/50'
-                }`}
-              >
-                🟡 학습중({vocabList.filter((v) => (v.masteryLevel ?? (v.isLearned ? 2 : 0)) === 1).length})
-              </button>
-              <button
-                type="button"
-                onClick={() => handleFilterChange(2)}
-                className={`px-2 py-0.5 rounded-lg font-bold transition-all whitespace-nowrap ${
-                  masteryFilter === 2
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                    : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50'
-                }`}
-              >
-                🟢 완벽({vocabList.filter((v) => (v.masteryLevel ?? (v.isLearned ? 2 : 0)) === 2).length})
-              </button>
-            </div>
-          )}
-
-          {/* When in Review Quiz mode: Show specialized Weak Vocab Progress Indicator */}
-          {mode === 'review_quiz' && (
-            <div className="flex items-center gap-1 sm:gap-1.5 p-1 rounded-xl bg-rose-500/10 border border-rose-500/30 text-[10px] sm:text-[11px] overflow-x-auto no-scrollbar">
-              <span className="font-black text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                <Target className="w-3.5 h-3.5" />
-                <span>취약 어휘(0~1단계) 집중 복습</span>
-              </span>
-              <span className="px-1.5 py-0.5 rounded-md bg-rose-500 text-white font-extrabold text-[9px]">
-                🔴 미암기 {level0Count}
-              </span>
-              <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-slate-950 font-extrabold text-[9px]">
-                🟡 학습중 {level1Count}
-              </span>
-              {promotedCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-md bg-emerald-500 text-slate-950 font-extrabold text-[9px] animate-pulse">
-                  🚀 승급 +{promotedCount}
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* Right: Combo Streak, Progress & Score Badge */}
+          {/* Right: Combo, Score, Progress & Single Filter Drawer Toggle */}
           <div className="flex items-center gap-1.5 shrink-0 text-xs">
-            {/* Combo Streak Display with scaling text size */}
             <ComboStreakDisplay
               combo={mode === 'speed' ? speedCombo : learningCombo}
               maxCombo={mode === 'speed' ? speedMaxCombo : maxLearningCombo}
@@ -1083,152 +1019,211 @@ export const QuizMode: React.FC<QuizModeProps> = ({ vocabList, onChangeMastery, 
             />
 
             {(mode === 'quiz' || mode === 'review_quiz') && (
-              <span className="px-2 py-0.5 sm:py-1 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 font-black">
-                ⭐ {quizScore}점
+              <span className="px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 font-bold font-mono-tabular">
+                {quizScore}점
               </span>
             )}
-            <span className="px-2 py-0.5 sm:py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold font-mono text-[11px] sm:text-xs">
+
+            <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold font-mono-tabular">
               {sessionList.length > 0 ? `${Math.min(currentIndex + 1, sessionList.length)} / ${sessionList.length}` : '0 / 0'}
             </span>
+
+            <button
+              type="button"
+              onClick={() => setIsOptionsPanelOpen((prev) => !prev)}
+              className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                isOptionsPanelOpen
+                  ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-400'
+              }`}
+              title="암기 단계, 시작 알파벳, 출제 순서 설정"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {activeMasteryLabel} · {activeAlphabetLabel} · {deliveryOrder === 'sequential' ? '순차' : '랜덤'}
+              </span>
+              <span className="sm:hidden">필터·순서</span>
+            </button>
           </div>
         </div>
-      </header>
 
-      {/* Universal Alphabet Filter & Delivery Order Bar (A-Z 시작 알파벳 & 순차/랜덤 출제) */}
-      <div className="shrink-0 max-w-5xl w-full mx-auto mb-1">
-        <div className="flex flex-wrap items-center justify-between gap-1.5 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm text-xs">
-          {/* Alphabet Preset / Single Letter Quick View */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 min-w-0 flex-1">
-            <span className="text-[10px] font-black text-slate-500 dark:text-slate-400 shrink-0 px-1 flex items-center gap-0.5">
-              <Sparkles className="w-3 h-3 text-indigo-500" />
-              <span>시작 알파벳:</span>
+        {/* Review Quiz Focused Progress Strip (Quiet Unboxed Metadata) */}
+        {mode === 'review_quiz' && (
+          <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-400 font-mono-tabular">
+            <span className="font-semibold text-rose-600 dark:text-rose-400">
+              취약 어휘 집중 복습
             </span>
-
-            <button
-              onClick={() => handleSelectSingleLetter('ALL')}
-              className={`px-2 py-0.5 rounded-lg text-[11px] font-black transition-all shrink-0 ${
-                selectedLetters.length === 26
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-              }`}
-            >
-              전체 A~Z
-            </button>
-
-            {/* Presets */}
-            {(['A-E', 'F-J', 'K-O', 'P-T', 'U-Z'] as const).map((preset) => {
-              const isPresetActive =
-                selectedLetters.length === 5 &&
-                ((preset === 'A-E' && selectedLetters[0] === 'A') ||
-                  (preset === 'F-J' && selectedLetters[0] === 'F') ||
-                  (preset === 'K-O' && selectedLetters[0] === 'K') ||
-                  (preset === 'P-T' && selectedLetters[0] === 'P') ||
-                  (preset === 'U-Z' && selectedLetters[0] === 'U'));
-              return (
-                <button
-                  key={preset}
-                  onClick={() => handleSelectPreset(preset)}
-                  className={`px-1.5 py-0.5 rounded-lg text-[10px] font-bold transition-all shrink-0 ${
-                    isPresetActive
-                      ? 'bg-purple-600 text-white shadow-sm'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                  }`}
-                >
-                  {preset}
-                </button>
-              );
-            })}
-
-            {/* Toggle Full A-Z Bar Button */}
-            <button
-              onClick={() => setIsOptionsPanelOpen(!isOptionsPanelOpen)}
-              className="px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-indigo-600 dark:text-indigo-400 shrink-0 flex items-center gap-0.5"
-            >
-              <span>A~Z 선택기</span>
-              <SlidersHorizontal className="w-2.5 h-2.5" />
-            </button>
-          </div>
-
-          {/* Sequential vs Random Delivery Order Switch */}
-          <div className="flex items-center gap-1 shrink-0 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
-            <button
-              onClick={() => handleSetDeliveryOrder('sequential')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-black transition-all flex items-center gap-1 ${
-                deliveryOrder === 'sequential'
-                  ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-              title="A-Z 및 등록 순서대로 순차 출제"
-            >
-              <span>🔄 순차 출제</span>
-            </button>
-            <button
-              onClick={() => handleSetDeliveryOrder('random')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-black transition-all flex items-center gap-1 ${
-                deliveryOrder === 'random'
-                  ? 'bg-white dark:bg-slate-900 text-purple-600 dark:text-purple-400 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-              title="무작위 랜덤 출제"
-            >
-              <span>🎲 랜덤 출제</span>
-            </button>
-            {deliveryOrder === 'random' && (
-              <button
-                onClick={handleReshuffleSession}
-                className="p-1 rounded-md text-purple-600 hover:bg-purple-100 dark:hover:bg-purple-950 transition-colors"
-                title="문제 순서 다시 섞기"
-              >
-                <RefreshCw className="w-3 h-3" />
-              </button>
+            <span>·</span>
+            <span>미암기 {level0Count}</span>
+            <span>·</span>
+            <span>학습중 {level1Count}</span>
+            {promotedCount > 0 && (
+              <>
+                <span>·</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  승급 +{promotedCount}
+                </span>
+              </>
             )}
           </div>
-        </div>
+        )}
+      </header>
 
-        {/* Collapsible Full A~Z Alphabet Grid */}
-        {isOptionsPanelOpen && (
-          <div className="p-2 mt-1 rounded-xl bg-white dark:bg-slate-900 border border-indigo-500/20 shadow-md animate-in fade-in zoom-in-95 duration-150 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              <span>🔤 개별 시작 알파벳 선택 (클릭 시 해당 글자로 시작하는 단어만 출제)</span>
+      {/* Collapsible Unified Study Filter & Delivery Options Drawer */}
+      {isOptionsPanelOpen && (
+        <div className="shrink-0 max-w-5xl w-full mx-auto mb-2 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 animate-in fade-in duration-150">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Mastery Filter */}
+            {mode !== 'wrong_notes' && mode !== 'speed' && mode !== 'forgetting_curve' && mode !== 'review_quiz' && (
+              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                {[
+                  { id: 'all' as const, label: `전체 (${vocabList.length})` },
+                  { id: 0 as const, label: `미암기 (${level0Count})` },
+                  { id: 1 as const, label: `학습중 (${level1Count})` },
+                  {
+                    id: 2 as const,
+                    label: `완벽 (${vocabList.filter((v) => (v.masteryLevel ?? (v.isLearned ? 2 : 0)) === 2).length})`,
+                  },
+                ].map((opt) => (
+                  <button
+                    key={String(opt.id)}
+                    type="button"
+                    onClick={() => handleFilterChange(opt.id)}
+                    className={`min-h-[36px] px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap border cursor-pointer ${
+                      masteryFilter === opt.id
+                        ? 'border-indigo-500 bg-indigo-600 text-white'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Sequential vs Random Delivery Order */}
+            <div className="flex items-center gap-1.5 ml-auto">
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
+                <button
+                  type="button"
+                  onClick={() => handleSetDeliveryOrder('sequential')}
+                  className={`min-h-[34px] px-2.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    deliveryOrder === 'sequential'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  순차 출제
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetDeliveryOrder('random')}
+                  className={`min-h-[34px] px-2.5 rounded-md text-xs font-semibold whitespace-nowrap cursor-pointer ${
+                    deliveryOrder === 'random'
+                      ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  랜덤 출제
+                </button>
+              </div>
+              {deliveryOrder === 'random' && (
+                <button
+                  type="button"
+                  onClick={handleReshuffleSession}
+                  className="min-h-[36px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-indigo-400 inline-flex items-center gap-1 cursor-pointer"
+                  title="문제 순서 다시 섞기"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>다시 섞기</span>
+                </button>
+              )}
               <button
+                type="button"
                 onClick={() => setIsOptionsPanelOpen(false)}
-                className="text-[10px] text-slate-400 hover:text-slate-600"
+                aria-label="필터 패널 닫기"
+                className="min-h-[36px] min-w-[36px] rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center cursor-pointer"
               >
-                닫기 ✕
+                <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="grid grid-cols-7 sm:grid-cols-13 gap-1">
+          </div>
+
+          {/* Alphabet Presets + Compact A-Z Picker */}
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 shrink-0">
+                시작 알파벳:
+              </span>
+              <button
+                type="button"
+                onClick={() => handleSelectSingleLetter('ALL')}
+                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold shrink-0 border cursor-pointer ${
+                  selectedLetters.length === 26
+                    ? 'border-indigo-500 bg-indigo-600 text-white'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                전체 A–Z
+              </button>
+              {(['A-E', 'F-J', 'K-O', 'P-T', 'U-Z'] as const).map((preset) => {
+                const isPresetActive =
+                  selectedLetters.length === 5 &&
+                  ((preset === 'A-E' && selectedLetters[0] === 'A') ||
+                    (preset === 'F-J' && selectedLetters[0] === 'F') ||
+                    (preset === 'K-O' && selectedLetters[0] === 'K') ||
+                    (preset === 'P-T' && selectedLetters[0] === 'P') ||
+                    (preset === 'U-Z' && selectedLetters[0] === 'U'));
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => handleSelectPreset(preset)}
+                    className={`min-h-[34px] px-2.5 rounded-lg text-xs font-semibold shrink-0 border cursor-pointer ${
+                      isPresetActive
+                        ? 'border-indigo-500 bg-indigo-600 text-white'
+                        : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-9 sm:grid-cols-13 gap-1">
               {ALL_ALPHABETS.map((letter) => {
                 const count = vocabList.filter(
                   (v) => v.word.trim().charAt(0).toUpperCase() === letter
                 ).length;
                 const isSelected = selectedLetters.length === 1 && selectedLetters[0] === letter;
-                const isMultiSelected = selectedLetters.length > 1 && selectedLetters.length < 26 && selectedLetters.includes(letter);
+                const isMultiSelected =
+                  selectedLetters.length > 1 &&
+                  selectedLetters.length < 26 &&
+                  selectedLetters.includes(letter);
                 return (
                   <button
                     key={letter}
+                    type="button"
                     onClick={() => handleSelectSingleLetter(letter)}
-                    className={`py-1 rounded-lg text-xs font-black transition-all flex flex-col items-center justify-center ${
-                      isSelected
-                        ? 'bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-400'
-                        : isMultiSelected
-                        ? 'bg-purple-500 text-white'
-                        : count > 0
-                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 dark:hover:bg-indigo-950'
-                        : 'bg-slate-50 dark:bg-slate-900/50 text-slate-300 dark:text-slate-700 cursor-not-allowed opacity-50'
-                    }`}
                     disabled={count === 0}
-                    title={`${letter}로 시작하는 단어 (${count}개)`}
+                    title={`${letter}로 시작 (${count}개)`}
+                    className={`min-h-[34px] rounded-lg text-xs font-bold border transition-colors ${
+                      isSelected || isMultiSelected
+                        ? 'border-indigo-500 bg-indigo-600 text-white cursor-pointer'
+                        : count > 0
+                        ? 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-indigo-400 cursor-pointer'
+                        : 'border-transparent bg-slate-50 dark:bg-slate-900/40 text-slate-300 dark:text-slate-700 cursor-not-allowed'
+                    }`}
                   >
-                    <span>{letter}</span>
-                    <span className="text-[8px] font-normal opacity-75">{count}</span>
+                    {letter}
                   </button>
                 );
               })}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Main Single-Screen Content View (Fills remaining height, no nested scrollbar) */}
       <div className="flex-1 max-w-4xl w-full mx-auto flex flex-col justify-center min-h-0 py-1 overflow-y-auto no-scrollbar">

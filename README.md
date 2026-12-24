@@ -1,6 +1,6 @@
-# 🔤 WordLoop (v4.26.2)
+# 🔤 WordLoop (v4.28.1)
 
-**WordLoop**는 **루미의 살아 숨 쉬는 학습 방(오프라인 환경음 4종[빗소리·모닥불·밤하늘 풀벌레·산들바람] & 0~100% 볼륨 조절·간식 던지기/포만감 보상 연출·투명 컷아웃 디오라마·시간대별 조명·책상/창문/간식 핫스팟·방 즉시 전환)**과 **새 종이 수첩·에메랄드 루프 리본 브랜드 아이콘**, 초·중·고·수능 3,210개 필수 어휘(**전체 화면 3D 단어 수첩 넘기기(스프링 물리·다층 그림자)**·반응형 윈도우 가상 스크롤·시작 시 랜덤 정렬·학년별 맞춤형 실전 예문 포함)와 **취약 단어 집중 복습 덱(오답 재큐잉·사유 배지·취약 필터)**, **96kbps 스튜디오 뉴럴 원어민 남/여 영어 음성 10종(실제 WordBoundary 지시봉 정밀 동기화·영어 발음 정제·장문 청킹·프리페치)**, **OpenCode Zen 직접 엔진·$0 무료 모델 자동 동기화**, **18개 스위트(62건) 단위테스트 검증**, **90점↑ 연속 발음 콤보 미터 & 학생 EXP·펫 보상 연동**, **발음 3단계 시각 피드백·3스텝 가이드 아이콘**, **모바일 화면 비율 자동 인식·안전 영역(웹 & Android APK)**, **첫 사용자 4단계 인터랙티브 가이드**, **레트로 아케이드 29종 SFX(종이 넘김 포함)**, **확인 후 자동 셀프 교체 업데이터**, **API 키 없는 12종(활성 6대 + 예비 6대) 무료 AI 소프트 가중치 자동 로테이션 · 예비 풀 자동 교체 · 최근 30건 시스템 로그 탭**, **학습 연동 5단계 진화 펫 생츄어리**, **3계층 로컬 파일 시스템·IndexedDB 자동 저장 및 Gzip 동기화**, **TodayHub 3분 집중 루틴**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **학습과학 16종 인지게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 100% 로컬 퍼스트(로그인 없음) 온디바이스 영어 학습 플랫폼입니다.
+**WordLoop**는 **8차 자아성찰 심층 감사 기반 안정성·보안 강화(비편향 Fisher-Yates 셔플, 라이트너 안전 파서, 최고점 `NaN` 방어, RFC-4180 CSV 파싱·`.json.gz` 직접 업로드, 오디오/타이머 누수 정리, 전체 필터 초기화·`9종 실전 퀴즈` 라벨 정합)**, **단어장·퀴즈 탭 UI 대정리 & TodayHub·단어장 양방향 연동 슬라이드오버 학습 설정 드로어**, **96kbps 뉴럴 TTS 영어 듣기 받아쓰기 드릴(단어·문장·취약 단어 트랙, 단어별 철자/오타 정밀 피드백, 2단계 점진 힌트 & SM-2·루미 자동 연동)**, **간소화된 TodayHub/상단 내비게이션 진입 동선**, **루미의 살아 숨 쉬는 학습 방(오프라인 환경음 4종[빗소리·모닥불·밤하늘 풀벌레·산들바람] & 0~100% 볼륨 조절·간식 던지기/포만감 보상 연출·투명 컷아웃 디오라마·시간대별 조명·핫스팟·방 즉시 전환)**과 **새 종이 수첩·에메랄드 루프 리본 브랜드 아이콘**, 초·중·고·수능 3,210개 필수 어휘(**전체 화면 3D 단어 수첩 넘기기(스프링 물리·다층 그림자)**·반응형 윈도우 가상 스크롤·시작 시 랜덤 정렬·학년별 맞춤형 실전 예문 포함), **취약 단어 집중 복습 덱**, **96kbps 스튜디오 뉴럴 원어민 남/여 영어 음성 10종(실제 WordBoundary 지시봉 정밀 동기화·영어 발음 정제·장문 청킹·프리페치)**, **OpenCode Zen 직접 엔진·$0 무료 모델 자동 동기화**, **21개 스위트(77건) 단위테스트 검증**, **90점↑ 연속 발음 콤보 미터**, **모바일 화면 비율 자동 인식·안전 영역**, **레트로 아케이드 28종 SFX**, **API 키 없는 12종 무료 AI 자동 로테이션**, **3계층 로컬 파일 시스템·IndexedDB 자동 저장**, **SM-2 간격 반복(SRS)**, **AI 음소(Phoneme) 단위 발음 교정 리포트**, **학습과학 16종 인지게임**, 그리고 **원어민 AI 대화형 롤플레잉**을 하나로 통합한 100% 로컬 퍼스트(로그인 없음) 온디바이스 영어 학습 플랫폼입니다.
 
 - **🌐 웹 애플리케이션 바로가기 (GitHub Pages):** [https://ahbiyout-all.github.io/WordLoop/](https://ahbiyout-all.github.io/WordLoop/)
 - **📁 GitHub Repository:** [https://github.com/ahbiyout-all/WordLoop](https://github.com/ahbiyout-all/WordLoop)
@@ -49,7 +49,7 @@ npm install
 # 2. 개발 서버 실행 (Port 3000)
 npm run dev
 
-# 3. 단위테스트 실행 (TS-01 ~ TS-18, 62 tests)
+# 3. 단위테스트 실행 (TS-01 ~ TS-21, 77 tests)
 npm test
 
 # 4. 타입 검사 (Strict Lint)
@@ -63,7 +63,7 @@ npm run build
 
 ## 💻 기기별 빌드 및 GitHub 자동 배포 파이프라인
 
-WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.25.0`)으로 동기화합니다.
+WordLoop는 `package.json`, `src/constants/version.ts`, `metadata.json`, `docs/PATCH_NOTES.md`, `src/data/patchNotesData.ts`를 단일 버전 기준(`4.28.1`)으로 동기화합니다.
 
 - **Windows PC 데스크톱 앱 (`.exe`)**: `npm run build:pc` 또는 `build-pc.bat`
 - **안드로이드 모바일 앱 (`.apk`)**: `npm run build:android` 또는 `build-android.bat`
@@ -79,25 +79,25 @@ WordLoop/
 ├── .github/workflows/          # GitHub Actions CI/CD (Web/PC/Android/iOS 자동 빌드)
 ├── docs/                       # 프로젝트 표준 문서
 │   ├── README.md               # 프로젝트 핵심 기능 및 스택 요약
-│   ├── ARCHITECTURE.md         # v4.22.1 뉴럴 TTS·OpenCode·발음콤보·안전영역·무료AI·3계층 저장소 아키텍처
-│   ├── USER_GUIDE.md           # 첫 사용자 가이드 · 뉴럴 음성 · 발음 콤보 · 오늘 학습 · 무료 AI 상태판 · 펫 · 저장소 가이드
-│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서 (v4.22.1)
-│   ├── SELF_REFLECTION_AUDIT.md# 7차 자아성찰 및 심층 감사 보고서 (v4.22.1)
-│   ├── TEST_SCENARIOS.md       # 단위테스트 시나리오 및 41/41 통과 이력 (v4.22.1)
+│   ├── ARCHITECTURE.md         # v4.28.1 통합 설정·받아쓰기·환경음·뉴럴 TTS·안전영역·3계층 저장소 아키텍처
+│   ├── USER_GUIDE.md           # 첫 사용자 가이드 · 받아쓰기 · 통합 설정 드로어 · 펫 환경음 · 저장소 가이드
+│   ├── SECURITY_REPORT.md      # 보안 점검 및 강화 보고서 (v4.28.1, 의존성 취약점 0건)
+│   ├── SELF_REFLECTION_AUDIT.md# 8차 자아성찰 및 심층 감사 보고서 (v4.28.1)
+│   ├── TEST_SCENARIOS.md       # 단위테스트 시나리오 및 77/77 통과 이력 (v4.28.1)
 │   ├── PATCH_NOTES.md          # 버전별 패치 노트
 │   └── WorkLog.md              # 마일스톤 작업 이력
 ├── electron/                   # PC 데스크톱 Electron 래퍼 및 샌드박스 FS IPC (main.cjs, preload.cjs)
 ├── scripts/                    # 멀티플랫폼 빌드 및 GitHub 동기화 스크립트
-├── tests/                      # node:test + tsx 단위테스트 스위트 (TS-01 ~ TS-14, 41건)
+├── tests/                      # node:test + tsx 단위테스트 스위트 (TS-01 ~ TS-21, 77건)
 ├── src/
-│   ├── components/             # TodayHub, PronunciationModal, VoiceSelectorPanel, FirstUserGuideModal 등
+│   ├── components/             # TodayHub, StudyOptionsDrawerModal, DictationDrillModal, PronunciationModal 등
 │   ├── constants/              # version.ts, neuralVoices.ts
 │   ├── data/                   # 3,210개 교육과정 어휘, 시나리오, 패치노트 데이터
-│   ├── services/               # speechService, freeAiService, deviceViewportService, petCompanionService 등
-│   ├── utils/                  # serverHelpers, vocabSearchUtils, phonemeAnalysisUtils, speechBatonUtils 등
+│   ├── services/               # speechService, roomAmbienceService, freeAiService, petCompanionService 등
+│   ├── utils/                  # studyFilterUtils, dictationUtils, roomAtmosphereUtils, serverHelpers 등
 │   └── App.tsx                 # 메인 라우트 및 전역 상태/영속성 조율
 ├── server.ts                   # Express 프록시 (/api/tts/neural, /api/free-ai/*, /api/ai/* + Origin/Rate-Limit 보안)
-└── package.json                # 의존성 및 버전 정보 (v4.22.1)
+└── package.json                # 의존성 및 버전 정보 (v4.28.1)
 ```
 
 ---

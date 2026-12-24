@@ -21,9 +21,12 @@ import {
   Shield,
   Coins,
   ArrowUpCircle,
+  Ear,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { ActiveTab, UserProfile, VocabItem, SentenceItem, Goal, DailyGoalHistory } from '../types';
 import { speechService } from '../services/speechService';
+import { DictationTrackMode } from '../utils/dictationUtils';
 import { getCleanKoreanMeaning } from '../utils/meaningUtils';
 import { calculateStudentLevel } from '../services/studentGamificationService';
 import {
@@ -61,9 +64,12 @@ interface TodayHubProps {
   onOpenProfileModal?: () => void;
   onStartFocusRoutine: () => void;
   onStartWeakWordDeck?: () => void;
+  onStartDictationDrill?: (mode?: DictationTrackMode) => void;
   onOpenJsonBackup?: () => void;
   onChangeMastery?: (id: string, level: 0 | 1 | 2) => void;
   onOpenPetSanctuary?: () => void;
+  onOpenStudyOptionsDrawer?: () => void;
+  activeStudyFilterCount?: number;
 }
 
 export const TodayHub: React.FC<TodayHubProps> = ({
@@ -82,9 +88,12 @@ export const TodayHub: React.FC<TodayHubProps> = ({
   onOpenProfileModal,
   onStartFocusRoutine,
   onStartWeakWordDeck,
+  onStartDictationDrill,
   onOpenJsonBackup,
   onChangeMastery,
   onOpenPetSanctuary,
+  onOpenStudyOptionsDrawer,
+  activeStudyFilterCount = 0,
 }) => {
   const userName = userProfile?.name || '학습자';
   const streak = userProfile?.streakDays || 1;
@@ -205,7 +214,7 @@ export const TodayHub: React.FC<TodayHubProps> = ({
     },
     {
       id: 'quiz',
-      title: '8종 실전 퀴즈',
+      title: '9종 실전 퀴즈',
       desc: '취약 복습 · 망각곡선 · 오답노트',
       icon: CheckCircle2,
       onClick: () => onNavigateTab('quiz'),
@@ -317,45 +326,61 @@ export const TodayHub: React.FC<TodayHubProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row md:flex-col gap-2 shrink-0">
+          <div className="flex flex-col gap-2 shrink-0 md:min-w-[272px]">
             <button
               type="button"
               onClick={onStartFocusRoutine}
-              className="min-h-[48px] px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="min-h-[48px] px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Play className="w-4 h-4 fill-current" />
+              <Play className="w-4 h-4 fill-current shrink-0" />
               <span>오늘의 3분 루틴 시작</span>
             </button>
-            {onStartWeakWordDeck && (
-              <button
-                type="button"
-                onClick={onStartWeakWordDeck}
-                className={`min-h-[44px] px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                  weakStats.lapsedCount > 0
-                    ? 'border-amber-400 dark:border-amber-600/80 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
-                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span>취약 단어 집중 복습</span>
-                <span className="font-mono-tabular opacity-80">({weakStats.totalWeakCount})</span>
-              </button>
-            )}
-            <div className="grid grid-cols-2 gap-2">
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {onStartDictationDrill && (
+                <button
+                  type="button"
+                  onClick={() => onStartDictationDrill('words')}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/70 dark:bg-indigo-950/35 hover:bg-indigo-100/80 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Ear className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                  <span>96k 듣기 받아쓰기</span>
+                </button>
+              )}
+
+              {onStartWeakWordDeck && (
+                <button
+                  type="button"
+                  onClick={onStartWeakWordDeck}
+                  className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    weakStats.lapsedCount > 0
+                      ? 'border-amber-400 dark:border-amber-600/80 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+                      : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>취약 단어</span>
+                  <span className="font-mono-tabular opacity-80">({weakStats.totalWeakCount})</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
               <button
                 type="button"
                 onClick={onSwitchToListMode}
-                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+                className="min-h-[36px] px-1.5 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium transition-colors cursor-pointer whitespace-nowrap"
               >
                 단어장 열기
               </button>
+              <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">·</span>
               <button
                 type="button"
                 onClick={onTriggerRandomLaunch}
-                className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                className="min-h-[36px] px-1.5 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Shuffle className="w-3.5 h-3.5" />
-                <span>랜덤 시작</span>
+                <span>랜덤 모드</span>
               </button>
             </div>
           </div>
@@ -369,7 +394,7 @@ export const TodayHub: React.FC<TodayHubProps> = ({
             className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-left transition-colors cursor-pointer"
           >
             <div className="text-[11px] font-mono-tabular text-indigo-600 dark:text-indigo-400 font-semibold">
-              STEP 01
+              01 · 복습 인출
             </div>
             <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
               SRS 복습 큐 확인
@@ -381,30 +406,30 @@ export const TodayHub: React.FC<TodayHubProps> = ({
 
           <button
             type="button"
-            onClick={onOpenDailyQuest}
+            onClick={() => (onStartDictationDrill ? onStartDictationDrill('words') : onOpenDailyQuest())}
             className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-left transition-colors cursor-pointer"
           >
             <div className="text-[11px] font-mono-tabular text-cyan-600 dark:text-cyan-400 font-semibold">
-              STEP 02
+              02 · 청해 철자
             </div>
             <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-              일일 3분 퀘스트
+              96kbps 듣기 받아쓰기
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              단어 · 발음 · 미니퀴즈 미션
+              원어민 발음 듣고 직접 철자 입력
             </div>
           </button>
 
           <button
             type="button"
-            onClick={() => onNavigateTab('stats')}
+            onClick={onOpenDailyQuest}
             className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 hover:border-indigo-400 text-left transition-colors cursor-pointer"
           >
             <div className="text-[11px] font-mono-tabular text-emerald-600 dark:text-emerald-400 font-semibold">
-              STEP 03
+              03 · 습관 완성
             </div>
             <div className="text-sm font-bold text-slate-900 dark:text-white mt-0.5">
-              학습 잔디 & 불꽃 확인
+              일일 퀘스트 & 완료 현황
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-mono-tabular">
               완료 암기 {srsSummary.masteredCount.toLocaleString()} / {vocabList.length.toLocaleString()}개
@@ -636,15 +661,32 @@ export const TodayHub: React.FC<TodayHubProps> = ({
 
       {/* 3. Progressive Disclosure: Explore All Modes & Tools */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-sm font-bold text-slate-700 dark:text-slate-300">
             학습 확장 · 도구 탐색
           </h2>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {onOpenStudyOptionsDrawer && (
+              <button
+                type="button"
+                id="todayhub-open-study-drawer-btn"
+                onClick={onOpenStudyOptionsDrawer}
+                className={`min-h-[36px] inline-flex items-center gap-1.5 font-medium whitespace-nowrap cursor-pointer ${
+                  activeStudyFilterCount > 0
+                    ? 'text-indigo-600 dark:text-indigo-400 font-semibold'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>
+                  학습 필터 · 설정{activeStudyFilterCount > 0 ? ` (${activeStudyFilterCount})` : ''}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenCurriculumModal}
-              className="min-h-[36px] inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium cursor-pointer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium whitespace-nowrap cursor-pointer"
             >
               <Compass className="w-3.5 h-3.5" />
               <span>3,000 커리큘럼 탐색기</span>
@@ -653,7 +695,7 @@ export const TodayHub: React.FC<TodayHubProps> = ({
               <button
                 type="button"
                 onClick={onOpenJsonBackup}
-                className="min-h-[36px] inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium cursor-pointer"
+                className="min-h-[36px] inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 font-medium whitespace-nowrap cursor-pointer"
               >
                 <HardDrive className="w-3.5 h-3.5" />
                 <span>백업 ({storageStats.usagePercent}%)</span>
